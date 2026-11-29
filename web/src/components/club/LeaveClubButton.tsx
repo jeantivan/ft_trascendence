@@ -22,20 +22,30 @@ export function LeaveClubButton({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function openModal() {
+    setError(null);
+    setOpen(true);
+  }
+
   function confirm() {
+    setError(null);
     startTransition(async () => {
-      const result = await leaveClubAction(orgId);
-      if (result.success) {
-        setOpen(false);
-      } else {
-        setError(result.error);
+      try {
+        const result = await leaveClubAction(orgId);
+        if (result.success) {
+          setOpen(false);
+        } else {
+          setError(result.error);
+        }
+      } catch {
+        setError("No se pudo abandonar el club. Inténtalo de nuevo.");
       }
     });
   }
 
   return (
     <>
-      <Button variant="destructive" onClick={() => setOpen(true)}>
+      <Button variant="destructive" onClick={openModal}>
         Abandonar club
       </Button>
       <Modal

@@ -351,7 +351,9 @@ export class InMemoryOrganizationRepository implements OrganizationRepository {
       .filter(([, club]) => club.members.has(userId))
       .map(([orgId, club]) => {
         const role = club.members.get(userId) as Role;
-        const otherManagers = [...club.members].filter(([id, r]) => id !== userId && r === "manager");
+        const otherManagers = [...club.members].filter(
+          ([id, r]) => id !== userId && r === "manager" && !this.blocked.has(id),
+        );
         return { orgId, name: club.data.name, role, isLastManager: role === "manager" && otherManagers.length === 0 };
       })
       .sort((a, b) => a.name.localeCompare(b.name));

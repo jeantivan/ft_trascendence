@@ -731,6 +731,14 @@ export function runOrganizationRepositoryContract(
         expect((await repo.listUserClubs(otherManagerId)).map((club) => club.orgId)).toEqual([orgId]);
       });
 
+      it("listUserClubs does not count a blocked Manager as another Manager", async () => {
+        const { repo, adminId, managerId, athleteId, orgId, blockUser } = await clubWithAthlete();
+        await repo.assignManager(adminId, orgId, athleteId);
+        await blockUser(athleteId);
+
+        expect(await repo.listUserClubs(managerId)).toMatchObject([{ orgId, role: "manager", isLastManager: true }]);
+      });
+
       it("listUserClubs is empty for a user with none", async () => {
         const { repo, userId } = await setup();
 

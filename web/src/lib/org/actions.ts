@@ -453,7 +453,8 @@ export async function answerInvitationAction(
 
 // Bind the club: leaveClubAction.bind(null, orgId). No fields. Manager or athlete of the club
 // (an Admin account is not a member). Leaving never blocks, not even the last Manager: the
-// Admins are warned. Someone already out (expelled meanwhile) gets the same result as leaving.
+// Admins are warned. Someone expelled between loading the page and confirming no longer passes
+// requireOrgRole (404); NotMemberError below only covers an expulsion landing after that check.
 export async function leaveClubAction(orgId: string): Promise<MembershipRequestActionResult> {
   const { user } = await requireOrgRole(orgId, ORG_ROLES["membership.leave"]);
 

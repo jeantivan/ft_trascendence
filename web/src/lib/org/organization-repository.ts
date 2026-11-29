@@ -186,8 +186,7 @@ export interface UserClub {
   orgId: string;
   name: string;
   role: "athlete" | "manager";
-  // A Manager with no other Manager in the club: leaving leaves it without one
-  // Known limit: a blocked Manager still counts as "another Manager" (#292)
+  // A Manager with no other active Manager in the club: leaving leaves it without one
   isLastManager: boolean;
 }
 
@@ -702,7 +701,7 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
         organization: {
           select: {
             name: true,
-            _count: { select: { memberships: { where: { role: "manager", userId: { not: userId } } } } },
+            _count: { select: { memberships: { where: { role: "manager", userId: { not: userId }, user: { blockedAt: null } } } } },
           },
         },
       },
