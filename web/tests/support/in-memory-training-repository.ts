@@ -12,13 +12,18 @@ import {
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
   SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
 } from "@/lib/training/errors";
 import { excludeSubstitutedGroupSessions } from "@/lib/training/schedule";
-import { computeScheduledAtUtc } from "@/lib/training/units";
+import {
+  areSessionMetricsConsistent,
+  computeScheduledAtUtc,
+  INCONSISTENT_SESSION_METRICS_MESSAGE,
+} from "@/lib/training/units";
 import type {
   AssignTrainingTemplateInput,
   CreateCustomizedSessionInput,
@@ -103,6 +108,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
   private athleteGroups: Map<string, Set<string>> = new Map();
   private groupTemplates: Map<string, Set<string>> = new Map();
   private sessionLogs: Set<string> = new Set();
+  private linkedEvents: Array<{ sessionId: string | null; cancelledAt: Date | null }> = [];
   public copiedSessions: StoredSession[] = [];
 
   addOrganization(orgId: string, timezone = "Europe/Madrid"): void {
@@ -182,6 +188,13 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
   seedSessionLog(sessionId: string, athleteId: string): void {
     this.sessionLogs.add(`${normalizeId(sessionId)}:${normalizeId(athleteId)}`);
+  }
+
+  seedLinkedEvent(sessionId: string, cancelledAt: Date | null = null): void {
+    this.linkedEvents.push({
+      sessionId: normalizeId(sessionId),
+      cancelledAt,
+    });
   }
 
   seedTemplateAssignment(groupId: string, templateId: string): void {
@@ -782,6 +795,35 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       normalizedOrgId,
       sessionId
     );
+
+    const hasMetricUpdate =
+      input.targetDistanceM !== undefined ||
+      input.targetDurationS !== undefined ||
+      input.targetPaceSPerKm !== undefined;
+    if (hasMetricUpdate) {
+      const nextDistanceM =
+        input.targetDistanceM !== undefined
+          ? input.targetDistanceM
+          : session.targetDistanceM;
+      const nextDurationS =
+        input.targetDurationS !== undefined
+          ? input.targetDurationS
+          : session.targetDurationS;
+      const nextPaceSPerKm =
+        input.targetPaceSPerKm !== undefined
+          ? input.targetPaceSPerKm
+          : session.targetPaceSPerKm;
+      if (
+        !areSessionMetricsConsistent(
+          nextDistanceM,
+          nextPaceSPerKm,
+          nextDurationS
+        )
+      ) {
+        throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+      }
+    }
+
     const previous = this.copiedSessions[index];
 
     const timezone = this.orgTimezones.get(normalizedOrgId) ?? "Europe/Madrid";
@@ -827,12 +869,29 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       orgId,
       sessionId
     );
+    const hasActiveLinkedEvent = this.linkedEvents.some(
+      (event) => event.sessionId === session.id && event.cancelledAt === null
+    );
+    if (hasActiveLinkedEvent) {
+      throw new TrainingConflictError(
+        "No se puede eliminar una sesión enlazada a un Event sin cancelar",
+        SESSION_LINKED_TO_EVENT
+      );
+    }
+
     const [removed] = this.copiedSessions.splice(index, 1);
     const affectedChildren: StoredSession[] = [];
     for (const child of this.copiedSessions) {
       if (child.customizesSessionId === session.id) {
         affectedChildren.push(child);
         child.customizesSessionId = null;
+      }
+    }
+    const affectedEvents: Array<{ sessionId: string | null; cancelledAt: Date | null }> = [];
+    for (const event of this.linkedEvents) {
+      if (event.sessionId === session.id) {
+        affectedEvents.push(event);
+        event.sessionId = null;
       }
     }
 
@@ -842,6 +901,9 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       this.copiedSessions.splice(index, 0, removed);
       for (const child of affectedChildren) {
         child.customizesSessionId = session.id;
+      }
+      for (const event of affectedEvents) {
+        event.sessionId = session.id;
       }
       throw error;
     }

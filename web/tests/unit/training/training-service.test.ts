@@ -6,6 +6,7 @@ import {
 import { TrainingService } from "@/lib/training/training-service";
 import {
   SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
@@ -802,6 +803,44 @@ describe("TrainingService", () => {
       await expect(
         service.deleteManagerSession(MANAGER_1, ORG_A, freeSession.id)
       ).rejects.toThrow(TrainingForbiddenError);
+
+      // Inconsistent metrics fail validation (400) on create and partial update
+      await expect(
+        service.createCustomizedSession(MANAGER_1, ORG_A, {
+          athleteId: ATHLETE_1,
+          sessionType: "rodaje",
+          scheduledAt: "2026-10-12",
+          targetDistanceM: 12000,
+          targetPaceSPerKm: 300,
+          targetDurationS: 3000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      const metricSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+        scheduledAt: new Date("2026-10-13T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await expect(
+        service.updateManagerSession(MANAGER_1, ORG_A, metricSession.id, {
+          targetDistanceM: 12000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Session linked to an active Event fails delete with 409 SESSION_LINKED_TO_EVENT
+      repo.seedLinkedEvent(metricSession.id, null);
+      await expect(
+        service.deleteManagerSession(MANAGER_1, ORG_A, metricSession.id)
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof TrainingConflictError &&
+          err.code === SESSION_LINKED_TO_EVENT
+      );
 
       // Empty update fails validation (400)
       await expect(

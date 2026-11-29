@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
   SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
@@ -60,6 +61,11 @@ export interface TrainingRepositoryFixture {
   seedTemplateAssignment(groupId: string, templateId: string): Promise<void>;
   seedSession(input: SeedSessionInput): Promise<TrainingSessionData>;
   seedSessionLog(sessionId: string, athleteId: string): Promise<void>;
+  seedLinkedEvent(
+    orgId: string,
+    sessionId: string,
+    cancelledAt?: Date | null
+  ): Promise<void>;
   removeMember(orgId: string, userId: string): Promise<void>;
   setMemberRole(
     orgId: string,
@@ -1275,6 +1281,75 @@ export function runTrainingRepositoryContract(
       ]);
     });
 
+    it("validates merged target metrics on partial updateManagerSession only when a metric field is provided", async () => {
+      const { repo, orgId, groupId, seedSession } = getFixture();
+
+      // 10 km · 5:00/km · 50:00 (consistent)
+      const session = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+        scheduledAt: new Date("2026-10-15T08:00:00.000Z"),
+        groupId,
+      });
+
+      // Changing only distance to 12 km conflicts with stored 5:00/km + 50:00
+      let notified = false;
+      await expect(
+        repo.updateManagerSession(
+          orgId,
+          session.id,
+          { targetDistanceM: 12000 },
+          async () => {
+            notified = true;
+          }
+        )
+      ).rejects.toThrow(TrainingValidationError);
+      expect(notified).toBe(false);
+
+      // Clearing one metric with explicit null leaves a consistent 2-tuple
+      const cleared = await repo.updateManagerSession(orgId, session.id, {
+        targetDistanceM: 12000,
+        targetDurationS: null,
+      });
+      expect(cleared).toMatchObject({
+        targetDistanceM: 12000,
+        targetPaceSPerKm: 300,
+        targetDurationS: null,
+      });
+
+      // Providing consistent duration again succeeds (12 km · 5:00/km · 60:00)
+      const consistent = await repo.updateManagerSession(orgId, session.id, {
+        targetDurationS: 3600,
+      });
+      expect(consistent).toMatchObject({
+        targetDistanceM: 12000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3600,
+      });
+
+      // Legacy/pre-existing inconsistent metrics do not block non-metric edits
+      const legacyInconsistent = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 12000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+        scheduledAt: new Date("2026-10-16T08:00:00.000Z"),
+        groupId,
+      });
+      const renamedType = await repo.updateManagerSession(
+        orgId,
+        legacyInconsistent.id,
+        { sessionType: "intervalos" }
+      );
+      expect(renamedType.sessionType).toBe("intervalos");
+    });
+
     it("enforces SESSION_ALREADY_LOGGED (409), 403 on active athlete free sessions, and 404 on former-member or other-club sessions", async () => {
       const {
         repo,
@@ -1381,6 +1456,61 @@ export function runTrainingRepositoryContract(
       await expect(
         repo.deleteManagerSession(orgId, otherClubSession.id)
       ).rejects.toThrow(TrainingNotFoundError);
+    });
+
+    it("blocks deleting a session linked to an uncancelled Event (409 SESSION_LINKED_TO_EVENT) while allowing updates and deletes when only cancelled Events exist", async () => {
+      const { repo, orgId, groupId, seedSession, seedLinkedEvent } =
+        getFixture();
+
+      const linkedToActiveEvent = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        scheduledAt: new Date("2026-11-10T08:00:00.000Z"),
+        groupId,
+      });
+      await seedLinkedEvent(orgId, linkedToActiveEvent.id, null);
+
+      // Deleting while linked to an uncancelled Event fails with 409 SESSION_LINKED_TO_EVENT
+      let notifiedOnBlockedDelete = false;
+      await expect(
+        repo.deleteManagerSession(orgId, linkedToActiveEvent.id, async () => {
+          notifiedOnBlockedDelete = true;
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof TrainingConflictError &&
+          err.code === SESSION_LINKED_TO_EVENT
+      );
+      expect(notifiedOnBlockedDelete).toBe(false);
+
+      // Updating the same session is still allowed
+      const updated = await repo.updateManagerSession(
+        orgId,
+        linkedToActiveEvent.id,
+        { sessionType: "intervalos" }
+      );
+      expect(updated.sessionType).toBe("intervalos");
+
+      // A session linked only to a cancelled Event can be deleted
+      const linkedToCancelledEvent = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-11-11T08:00:00.000Z"),
+        groupId,
+      });
+      await seedLinkedEvent(
+        orgId,
+        linkedToCancelledEvent.id,
+        new Date("2026-11-09T12:00:00.000Z")
+      );
+      await repo.deleteManagerSession(orgId, linkedToCancelledEvent.id);
+
+      const remainingIds = (await repo.listClubSessions(orgId)).map((s) => s.id);
+      expect(remainingIds).toContain(linkedToActiveEvent.id);
+      expect(remainingIds).not.toContain(linkedToCancelledEvent.id);
     });
 
     it("rolls back createCustomizedSession, updateManagerSession, and deleteManagerSession when callbacks throw", async () => {

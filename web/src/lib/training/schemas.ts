@@ -4,6 +4,7 @@ import { idSchema } from "@/lib/org/schemas";
 import type { RpeValue } from "./rpe";
 import {
   areSessionMetricsConsistent,
+  INCONSISTENT_SESSION_METRICS_MESSAGE,
   MAX_DAY_OFFSET,
   MAX_DURATION_SECONDS,
   MAX_PACE_SECONDS,
@@ -54,7 +55,7 @@ export const templateSessionSchema = z
         session.targetDurationS,
       ),
     {
-      message: "La distancia, el ritmo y la duración no son coherentes entre sí",
+      message: INCONSISTENT_SESSION_METRICS_MESSAGE,
       path: ["targetDurationS"],
     },
   );
@@ -112,7 +113,19 @@ export const createCustomizedSessionSchema = z
     targetDurationS: optionalPositiveInt(MAX_DURATION_SECONDS),
     targetPaceSPerKm: optionalPositiveInt(MAX_PACE_SECONDS),
   })
-  .strict();
+  .strict()
+  .refine(
+    (session) =>
+      areSessionMetricsConsistent(
+        session.targetDistanceM,
+        session.targetPaceSPerKm,
+        session.targetDurationS,
+      ),
+    {
+      message: INCONSISTENT_SESSION_METRICS_MESSAGE,
+      path: ["targetDurationS"],
+    },
+  );
 
 export type CreateCustomizedSessionPayload = z.infer<
   typeof createCustomizedSessionSchema
@@ -135,6 +148,18 @@ export const updateManagerSessionSchema = z
       data.targetDurationS !== undefined ||
       data.targetPaceSPerKm !== undefined,
     { message: "Debe proporcionar al menos un campo para actualizar" },
+  )
+  .refine(
+    (data) =>
+      areSessionMetricsConsistent(
+        data.targetDistanceM,
+        data.targetPaceSPerKm,
+        data.targetDurationS,
+      ),
+    {
+      message: INCONSISTENT_SESSION_METRICS_MESSAGE,
+      path: ["targetDurationS"],
+    },
   );
 
 export type UpdateManagerSessionPayload = z.infer<

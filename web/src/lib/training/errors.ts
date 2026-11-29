@@ -44,10 +44,12 @@ export class TrainingValidationError extends Error {
 export const SESSION_ALREADY_LOGGED = "SESSION_ALREADY_LOGGED" as const;
 export const CUSTOMIZED_SESSION_ALREADY_EXISTS =
   "CUSTOMIZED_SESSION_ALREADY_EXISTS" as const;
+export const SESSION_LINKED_TO_EVENT = "SESSION_LINKED_TO_EVENT" as const;
 
 export type TrainingConflictCode =
   | typeof SESSION_ALREADY_LOGGED
-  | typeof CUSTOMIZED_SESSION_ALREADY_EXISTS;
+  | typeof CUSTOMIZED_SESSION_ALREADY_EXISTS
+  | typeof SESSION_LINKED_TO_EVENT;
 
 export class TrainingConflictError extends Error {
   readonly code?: TrainingConflictCode;

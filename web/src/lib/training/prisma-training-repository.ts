@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { isDbId } from "@/lib/permissions/is-db-id";
 import { normalizeId } from "@/lib/org/schemas";
-import { computeScheduledAtUtc } from "@/lib/training/units";
+import {
+  areSessionMetricsConsistent,
+  computeScheduledAtUtc,
+  INCONSISTENT_SESSION_METRICS_MESSAGE,
+} from "@/lib/training/units";
 import type {
   Prisma,
   PrismaClient,
@@ -13,6 +17,7 @@ import { isDuplicateTemplateAssignment } from "./duplicate-assignment";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
   SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
@@ -149,13 +154,16 @@ interface LockedSessionRow {
   origin: SessionOrigin;
   groupId: string | null;
   athleteId: string | null;
+  targetDistanceM: number | null;
+  targetDurationS: number | null;
+  targetPaceSPerKm: number | null;
 }
 
 // Locks the TrainingSession row FOR UPDATE inside the transaction.
-// Why FOR UPDATE (not FOR NO KEY UPDATE): inserting a SessionLog takes a FOR KEY SHARE
-// lock on sessions(id) via its foreign key. Only FOR UPDATE conflicts with FOR KEY SHARE,
-// so concurrent Manager edits/deletes/customizations and Athlete SessionLog inserts
-// serialize cleanly without bypassing the SESSION_ALREADY_LOGGED guard.
+// Why FOR UPDATE (not FOR NO KEY UPDATE): inserting a SessionLog or linking an Event
+// takes a FOR KEY SHARE lock on sessions(id) via its foreign key. Only FOR UPDATE
+// conflicts with FOR KEY SHARE, so concurrent Manager writes and Athlete SessionLog /
+// Event links serialize cleanly without bypassing the conflict guards.
 async function lockSessionForWrite(
   tx: Prisma.TransactionClient,
   orgId: string,
@@ -172,7 +180,10 @@ async function lockSessionForWrite(
       org_id AS "orgId",
       origin,
       group_id AS "groupId",
-      athlete_id AS "athleteId"
+      athlete_id AS "athleteId",
+      target_distance_m AS "targetDistanceM",
+      target_duration_s AS "targetDurationS",
+      target_pace_s_per_km AS "targetPaceSPerKm"
     FROM sessions
     WHERE id = ${normalizedSessionId}::uuid
     FOR UPDATE
@@ -871,6 +882,34 @@ export class PrismaTrainingRepository implements TrainingRepository {
         normalizedSessionId
       );
 
+      const hasMetricUpdate =
+        input.targetDistanceM !== undefined ||
+        input.targetDurationS !== undefined ||
+        input.targetPaceSPerKm !== undefined;
+      if (hasMetricUpdate) {
+        const nextDistanceM =
+          input.targetDistanceM !== undefined
+            ? input.targetDistanceM
+            : session.targetDistanceM;
+        const nextDurationS =
+          input.targetDurationS !== undefined
+            ? input.targetDurationS
+            : session.targetDurationS;
+        const nextPaceSPerKm =
+          input.targetPaceSPerKm !== undefined
+            ? input.targetPaceSPerKm
+            : session.targetPaceSPerKm;
+        if (
+          !areSessionMetricsConsistent(
+            nextDistanceM,
+            nextPaceSPerKm,
+            nextDurationS
+          )
+        ) {
+          throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+        }
+      }
+
       const scheduledAt =
         input.scheduledAt !== undefined
           ? await resolveClubScheduledAt(tx, normalizedOrgId, input.scheduledAt)
@@ -921,6 +960,22 @@ export class PrismaTrainingRepository implements TrainingRepository {
         normalizedOrgId,
         normalizedSessionId
       );
+
+      // Guarded by lockSessionForWrite (FOR UPDATE): linking an Event acquires
+      // FOR KEY SHARE on sessions(id), so concurrent Event creation/edits serialize here.
+      const activeLinkedEvent = await tx.event.findFirst({
+        where: {
+          sessionId: session.id,
+          cancelledAt: null,
+        },
+        select: { id: true },
+      });
+      if (activeLinkedEvent) {
+        throw new TrainingConflictError(
+          "No se puede eliminar una sesión enlazada a un Event sin cancelar",
+          SESSION_LINKED_TO_EVENT
+        );
+      }
 
       await tx.trainingSession.delete({
         where: { id: session.id },

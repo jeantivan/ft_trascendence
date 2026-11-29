@@ -506,8 +506,8 @@ export class TrainingService {
     );
   }
 
-  // Known limit (#238): concurrent group membership edits, account deletions, club
-  // purges, or Event creation linking this session in the same millisecond can race on FK locks.
+  // Known limit (#238): concurrent group membership edits, account deletions, or club
+  // purges in the same millisecond as a Manager session delete can race on FK locks.
   async deleteManagerSession(
     actorId: string,
     orgId: string,

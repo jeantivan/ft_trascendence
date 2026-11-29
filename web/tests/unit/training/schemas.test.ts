@@ -317,10 +317,25 @@ describe("createCustomizedSessionSchema", () => {
       scheduledAt: "2026-06-16",
       targetDistanceM: 8000,
       targetDurationS: 2400,
-      targetPaceSPerKm: 280,
+      targetPaceSPerKm: 300,
     });
     expect(adapted.customizesSessionId).toBe(GROUP_SESSION_ID);
     expect(adapted.targetDistanceM).toBe(8000);
+  });
+
+  it("rejects inconsistent distance, pace, and duration targets", () => {
+    const result = createCustomizedSessionSchema.safeParse({
+      athleteId: ATHLETE_ID,
+      sessionType: "rodaje",
+      scheduledAt: "2026-06-16",
+      targetDistanceM: 12000,
+      targetPaceSPerKm: 300,
+      targetDurationS: 3000,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["targetDurationS"]);
+    }
   });
 
   it("rejects invalid dates, pre-1970 years, invalid IDs, and unexpected keys", () => {
@@ -368,6 +383,33 @@ describe("updateManagerSessionSchema", () => {
     });
     expect("targetDurationS" in partial).toBe(false);
     expect("scheduledAt" in partial).toBe(false);
+  });
+
+  it("rejects inconsistent metrics when all three are provided and allows partial metric updates", () => {
+    const inconsistent = updateManagerSessionSchema.safeParse({
+      targetDistanceM: 12000,
+      targetPaceSPerKm: 300,
+      targetDurationS: 3000,
+    });
+    expect(inconsistent.success).toBe(false);
+    if (!inconsistent.success) {
+      expect(inconsistent.error.issues[0]?.path).toEqual(["targetDurationS"]);
+    }
+
+    expect(
+      updateManagerSessionSchema.safeParse({
+        targetDistanceM: 12000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3600,
+      }).success,
+    ).toBe(true);
+
+    // Partial updates pass schema validation; merged consistency is enforced in the repository.
+    expect(
+      updateManagerSessionSchema.safeParse({
+        targetDistanceM: 12000,
+      }).success,
+    ).toBe(true);
   });
 
   it("rejects empty payloads, invalid dates, and disallowed fields", () => {

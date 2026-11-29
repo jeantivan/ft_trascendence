@@ -15,7 +15,10 @@ import {
   updateManagerSessionAction,
   deleteManagerSessionAction,
 } from "@/lib/training/actions";
-import { SESSION_ALREADY_LOGGED } from "@/lib/training/errors";
+import {
+  SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
+} from "@/lib/training/errors";
 import {
   CUSTOMIZED_SESSION_CREATED,
   TRAINING_SESSION_DELETED,
@@ -720,6 +723,28 @@ describe("Training Server Actions", () => {
       expect(blockedDelete.success).toBe(false);
       if (!blockedDelete.success) {
         expect(blockedDelete.code).toBe(SESSION_ALREADY_LOGGED);
+      }
+
+      // Session linked to an uncancelled Event returns { success: false, code: SESSION_LINKED_TO_EVENT }
+      const eventSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-10-22T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      repo.seedLinkedEvent(eventSession.id, null);
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const blockedByEvent = await deleteManagerSessionAction(
+        ORG_A,
+        eventSession.id
+      );
+      expect(blockedByEvent.success).toBe(false);
+      if (!blockedByEvent.success) {
+        expect(blockedByEvent.code).toBe(SESSION_LINKED_TO_EVENT);
       }
 
       // Unlogged session can be deleted and emits TRAINING_SESSION_DELETED
