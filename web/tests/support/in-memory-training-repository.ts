@@ -27,6 +27,7 @@ import {
 import type {
   AssignTrainingTemplateInput,
   CreateCustomizedSessionInput,
+  CreateFreeSessionInput,
   CreateTrainingTemplateInput,
   CustomizedSessionCreateCallback,
   TemplateSessionData,
@@ -37,6 +38,7 @@ import type {
   TrainingSessionMutationCallback,
   TrainingSessionMutationTarget,
   TrainingTemplateData,
+  UpdateFreeSessionInput,
   UpdateManagerSessionInput,
   UpdateTrainingTemplateInput,
 } from "@/lib/training/types";
@@ -784,50 +786,44 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     return { ...record };
   }
 
-  async updateManagerSession(
-    orgId: string,
-    sessionId: string,
-    input: UpdateManagerSessionInput,
-    afterWrite?: TrainingSessionMutationCallback
-  ): Promise<TrainingSessionData> {
-    const normalizedOrgId = normalizeId(orgId);
-    const { index, session, target } = this.resolveManagerWritableSession(
-      normalizedOrgId,
-      sessionId
-    );
-
+  private assertMergedMetricsConsistent(
+    session: TrainingSessionData,
+    input: UpdateManagerSessionInput
+  ): void {
     const hasMetricUpdate =
       input.targetDistanceM !== undefined ||
       input.targetDurationS !== undefined ||
       input.targetPaceSPerKm !== undefined;
-    if (hasMetricUpdate) {
-      const nextDistanceM =
-        input.targetDistanceM !== undefined
-          ? input.targetDistanceM
-          : session.targetDistanceM;
-      const nextDurationS =
-        input.targetDurationS !== undefined
-          ? input.targetDurationS
-          : session.targetDurationS;
-      const nextPaceSPerKm =
-        input.targetPaceSPerKm !== undefined
-          ? input.targetPaceSPerKm
-          : session.targetPaceSPerKm;
-      if (
-        !areSessionMetricsConsistent(
-          nextDistanceM,
-          nextPaceSPerKm,
-          nextDurationS
-        )
-      ) {
-        throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
-      }
+    if (!hasMetricUpdate) {
+      return;
     }
 
-    const previous = this.copiedSessions[index];
+    const nextDistanceM =
+      input.targetDistanceM !== undefined
+        ? input.targetDistanceM
+        : session.targetDistanceM;
+    const nextDurationS =
+      input.targetDurationS !== undefined
+        ? input.targetDurationS
+        : session.targetDurationS;
+    const nextPaceSPerKm =
+      input.targetPaceSPerKm !== undefined
+        ? input.targetPaceSPerKm
+        : session.targetPaceSPerKm;
+    if (
+      !areSessionMetricsConsistent(nextDistanceM, nextPaceSPerKm, nextDurationS)
+    ) {
+      throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+    }
+  }
 
-    const timezone = this.orgTimezones.get(normalizedOrgId) ?? "Europe/Madrid";
-    const updated: TrainingSessionData = {
+  private applySessionUpdate(
+    orgId: string,
+    session: TrainingSessionData,
+    input: UpdateManagerSessionInput
+  ): TrainingSessionData {
+    const timezone = this.orgTimezones.get(orgId) ?? "Europe/Madrid";
+    return {
       ...session,
       sessionType:
         input.sessionType !== undefined ? input.sessionType : session.sessionType,
@@ -848,6 +844,24 @@ export class InMemoryTrainingRepository implements TrainingRepository {
           ? input.targetPaceSPerKm
           : session.targetPaceSPerKm,
     };
+  }
+
+  async updateManagerSession(
+    orgId: string,
+    sessionId: string,
+    input: UpdateManagerSessionInput,
+    afterWrite?: TrainingSessionMutationCallback
+  ): Promise<TrainingSessionData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const { index, session, target } = this.resolveManagerWritableSession(
+      normalizedOrgId,
+      sessionId
+    );
+
+    this.assertMergedMetricsConsistent(session, input);
+
+    const previous = this.copiedSessions[index];
+    const updated = this.applySessionUpdate(normalizedOrgId, session, input);
 
     this.copiedSessions[index] = updated;
     try {
@@ -906,6 +920,143 @@ export class InMemoryTrainingRepository implements TrainingRepository {
         event.sessionId = session.id;
       }
       throw error;
+    }
+  }
+
+  private resolveAthleteWritableFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
+  ): { index: number; session: TrainingSessionData } {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    let index = -1;
+    let session: TrainingSessionData | null = null;
+    for (let i = 0; i < this.copiedSessions.length; i++) {
+      const stored = this.copiedSessions[i];
+      if (stored.id === normalizedSessionId) {
+        session = toClubSessionData(stored, normalizedOrgId);
+        index = i;
+        break;
+      }
+    }
+
+    if (!session || index === -1) {
+      throw new TrainingNotFoundError();
+    }
+
+    if (session.origin === "free") {
+      if (session.athleteId === normalizedAthleteId) {
+        return { index, session };
+      }
+      throw new TrainingNotFoundError();
+    }
+
+    if (session.origin === "customized") {
+      if (session.athleteId === normalizedAthleteId) {
+        throw new TrainingForbiddenError(
+          "Solo puedes modificar o eliminar tus propias Free Sessions"
+        );
+      }
+      throw new TrainingNotFoundError();
+    }
+
+    const memberGroups =
+      this.athleteGroups.get(normalizedAthleteId) ?? new Set<string>();
+    const isVisibleGroupTemplate =
+      session.groupId !== null &&
+      memberGroups.has(session.groupId) &&
+      this.groups.get(session.groupId) === normalizedOrgId;
+    const isLoggedTemplate =
+      session.athleteId === null &&
+      this.sessionLogs.has(`${session.id}:${normalizedAthleteId}`);
+
+    if (isVisibleGroupTemplate || isLoggedTemplate) {
+      throw new TrainingForbiddenError(
+        "Solo puedes modificar o eliminar tus propias Free Sessions"
+      );
+    }
+    throw new TrainingNotFoundError();
+  }
+
+  async createFreeSession(
+    input: CreateFreeSessionInput,
+    _tx?: Prisma.TransactionClient
+  ): Promise<TrainingSessionData> {
+    void _tx;
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+
+    if (
+      !areSessionMetricsConsistent(
+        input.targetDistanceM,
+        input.targetPaceSPerKm,
+        input.targetDurationS
+      )
+    ) {
+      throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+    }
+
+    const timezone = this.orgTimezones.get(normalizedOrgId) ?? "Europe/Madrid";
+    const record: TrainingSessionData = {
+      id: randomUUID(),
+      orgId: normalizedOrgId,
+      origin: "free",
+      sessionType: input.sessionType,
+      targetDistanceM: input.targetDistanceM,
+      targetDurationS: input.targetDurationS,
+      targetPaceSPerKm: input.targetPaceSPerKm,
+      scheduledAt: computeScheduledAtUtc(input.scheduledAt, 0, timezone),
+      groupId: null,
+      athleteId: normalizedAthleteId,
+      sourceTemplateId: null,
+      customizesSessionId: null,
+    };
+
+    this.copiedSessions.push(record);
+    return { ...record };
+  }
+
+  async updateFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateFreeSessionInput
+  ): Promise<TrainingSessionData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const { index, session } = this.resolveAthleteWritableFreeSession(
+      normalizedOrgId,
+      athleteId,
+      sessionId
+    );
+
+    this.assertMergedMetricsConsistent(session, input);
+
+    const updated = this.applySessionUpdate(normalizedOrgId, session, input);
+    this.copiedSessions[index] = updated;
+    return { ...updated };
+  }
+
+  async deleteFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
+  ): Promise<void> {
+    const { index, session } = this.resolveAthleteWritableFreeSession(
+      orgId,
+      athleteId,
+      sessionId
+    );
+
+    this.copiedSessions.splice(index, 1);
+    // Mirror Prisma SessionLog.session ON DELETE CASCADE
+    const logPrefix = `${session.id}:`;
+    for (const key of Array.from(this.sessionLogs)) {
+      if (key.startsWith(logPrefix)) {
+        this.sessionLogs.delete(key);
+      }
     }
   }
 }

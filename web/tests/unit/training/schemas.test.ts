@@ -5,6 +5,7 @@ import {
   MAX_PACE_SECONDS,
   POSTGRES_INT_MAX,
   createCustomizedSessionSchema,
+  createFreeSessionSchema,
   incompletionReasonSchema,
   rpeSchema,
   sessionLogExtraSchema,
@@ -12,6 +13,7 @@ import {
   sessionTypeSchema,
   trainingTemplateNameSchema,
   trainingTemplateSchema,
+  updateFreeSessionSchema,
   updateManagerSessionSchema,
 } from "@/lib/training/schemas";
 
@@ -425,6 +427,102 @@ describe("updateManagerSessionSchema", () => {
     ).toBe(false);
     expect(
       updateManagerSessionSchema.safeParse({
+        sessionType: "rodaje",
+        athleteId: "13800000-0000-4000-8000-000000000021",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("createFreeSessionSchema", () => {
+  it("defaults omitted targets to null and accepts consistent metric triples", () => {
+    expect(
+      createFreeSessionSchema.parse({
+        sessionType: "rodaje",
+        scheduledAt: " 2026-06-15 ",
+      }),
+    ).toEqual({
+      sessionType: "rodaje",
+      scheduledAt: "2026-06-15",
+      targetDistanceM: null,
+      targetDurationS: null,
+      targetPaceSPerKm: null,
+    });
+
+    expect(
+      createFreeSessionSchema.safeParse({
+        sessionType: "intervalos",
+        scheduledAt: "2026-06-16",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 284,
+        targetDurationS: 2843,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects inconsistent metrics, invalid dates, and disallowed fields", () => {
+    const inconsistent = createFreeSessionSchema.safeParse({
+      sessionType: "rodaje",
+      scheduledAt: "2026-06-15",
+      targetDistanceM: 10000,
+      targetPaceSPerKm: 360,
+      targetDurationS: 7200,
+    });
+    expect(inconsistent.success).toBe(false);
+    expect(
+      createFreeSessionSchema.safeParse({
+        sessionType: "rodaje",
+        scheduledAt: "1969-12-31",
+      }).success,
+    ).toBe(false);
+    expect(
+      createFreeSessionSchema.safeParse({
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-15",
+        athleteId: "13800000-0000-4000-8000-000000000021",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("updateFreeSessionSchema", () => {
+  it("preserves omitted fields as undefined, allows explicit null, and validates complete metric triples", () => {
+    const partial = updateFreeSessionSchema.parse({
+      sessionType: "fartlek",
+      targetPaceSPerKm: null,
+    });
+    expect(partial).toEqual({
+      sessionType: "fartlek",
+      targetPaceSPerKm: null,
+    });
+    expect("targetDistanceM" in partial).toBe(false);
+    expect("scheduledAt" in partial).toBe(false);
+    expect(
+      updateFreeSessionSchema.safeParse({
+        targetDistanceM: 12000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3600,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects empty payloads, inconsistent metric triples, and disallowed fields", () => {
+    expect(updateFreeSessionSchema.safeParse({}).success).toBe(false);
+    const inconsistent = updateFreeSessionSchema.safeParse({
+      targetDistanceM: 12000,
+      targetPaceSPerKm: 300,
+      targetDurationS: 3000,
+    });
+    expect(inconsistent.success).toBe(false);
+    if (!inconsistent.success) {
+      expect(inconsistent.error.issues[0]?.path).toEqual(["targetDurationS"]);
+    }
+    expect(
+      updateFreeSessionSchema.safeParse({ sessionType: "rodaje", origin: "template" })
+        .success,
+    ).toBe(false);
+    expect(
+      updateFreeSessionSchema.safeParse({
         sessionType: "rodaje",
         athleteId: "13800000-0000-4000-8000-000000000021",
       }).success,

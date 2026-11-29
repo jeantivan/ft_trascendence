@@ -27,6 +27,7 @@ import { excludeSubstitutedGroupSessions } from "./schedule";
 import type {
   AssignTrainingTemplateInput,
   CreateCustomizedSessionInput,
+  CreateFreeSessionInput,
   CreateTrainingTemplateInput,
   CustomizedSessionCreateCallback,
   TrainingAssignCallback,
@@ -36,6 +37,7 @@ import type {
   TrainingSessionMutationCallback,
   TrainingSessionMutationTarget,
   TrainingTemplateData,
+  UpdateFreeSessionInput,
   UpdateManagerSessionInput,
   UpdateTrainingTemplateInput,
 } from "./types";
@@ -345,14 +347,147 @@ async function resolveManagerWritableSession(
   return { session, target };
 }
 
+function assertMergedMetricsConsistent(
+  session: Pick<
+    LockedSessionRow,
+    "targetDistanceM" | "targetDurationS" | "targetPaceSPerKm"
+  >,
+  input: Pick<
+    UpdateManagerSessionInput,
+    "targetDistanceM" | "targetDurationS" | "targetPaceSPerKm"
+  >
+): void {
+  const hasMetricUpdate =
+    input.targetDistanceM !== undefined ||
+    input.targetDurationS !== undefined ||
+    input.targetPaceSPerKm !== undefined;
+  if (!hasMetricUpdate) {
+    return;
+  }
+
+  const nextDistanceM =
+    input.targetDistanceM !== undefined
+      ? input.targetDistanceM
+      : session.targetDistanceM;
+  const nextDurationS =
+    input.targetDurationS !== undefined
+      ? input.targetDurationS
+      : session.targetDurationS;
+  const nextPaceSPerKm =
+    input.targetPaceSPerKm !== undefined
+      ? input.targetPaceSPerKm
+      : session.targetPaceSPerKm;
+  if (
+    !areSessionMetricsConsistent(nextDistanceM, nextPaceSPerKm, nextDurationS)
+  ) {
+    throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+  }
+}
+
+function buildSessionUpdateData(
+  input: UpdateManagerSessionInput,
+  scheduledAt: Date | undefined
+): Prisma.TrainingSessionUpdateInput {
+  const data: Prisma.TrainingSessionUpdateInput = {};
+  if (input.sessionType !== undefined) {
+    data.sessionType = input.sessionType;
+  }
+  if (scheduledAt !== undefined) {
+    data.scheduledAt = scheduledAt;
+  }
+  if (input.targetDistanceM !== undefined) {
+    data.targetDistanceM = input.targetDistanceM;
+  }
+  if (input.targetDurationS !== undefined) {
+    data.targetDurationS = input.targetDurationS;
+  }
+  if (input.targetPaceSPerKm !== undefined) {
+    data.targetPaceSPerKm = input.targetPaceSPerKm;
+  }
+  return data;
+}
+
+async function resolveAthleteWritableFreeSession(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  athleteId: string,
+  sessionId: string
+): Promise<LockedSessionRow> {
+  const normalizedOrgId = normalizeId(orgId);
+  const normalizedAthleteId = normalizeId(athleteId);
+  const session = await lockSessionForWrite(tx, normalizedOrgId, sessionId);
+
+  if (session.origin === "free") {
+    if (
+      session.athleteId !== null &&
+      normalizeId(session.athleteId) === normalizedAthleteId
+    ) {
+      return session;
+    }
+    throw new TrainingNotFoundError();
+  }
+
+  if (session.origin === "customized") {
+    if (
+      session.athleteId !== null &&
+      normalizeId(session.athleteId) === normalizedAthleteId
+    ) {
+      throw new TrainingForbiddenError(
+        "Solo puedes modificar o eliminar tus propias Free Sessions"
+      );
+    }
+    throw new TrainingNotFoundError();
+  }
+
+  if (session.groupId !== null) {
+    const member = await tx.groupMember.findFirst({
+      where: {
+        groupId: session.groupId,
+        userId: normalizedAthleteId,
+        group: { orgId: normalizedOrgId },
+      },
+      select: { userId: true },
+    });
+    if (member) {
+      throw new TrainingForbiddenError(
+        "Solo puedes modificar o eliminar tus propias Free Sessions"
+      );
+    }
+  }
+
+  if (session.athleteId === null) {
+    const ownLog = await tx.sessionLog.findUnique({
+      where: {
+        sessionId_athleteId: {
+          sessionId: session.id,
+          athleteId: normalizedAthleteId,
+        },
+      },
+      select: { id: true },
+    });
+    if (ownLog) {
+      throw new TrainingForbiddenError(
+        "Solo puedes modificar o eliminar tus propias Free Sessions"
+      );
+    }
+  }
+
+  throw new TrainingNotFoundError();
+}
+
 export class PrismaTrainingRepository implements TrainingRepository {
   constructor(private readonly db: PrismaClient = prisma) {}
 
-  async findRole(orgId: string, userId: string): Promise<MembershipRole | null> {
+  async findRole(
+    orgId: string,
+    userId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<MembershipRole | null> {
     if (!isDbId(orgId) || !isDbId(userId)) {
       return null;
     }
-    const membership = await this.db.membership.findUnique({
+    const client = tx ?? this.db;
+    const membership = await client.membership.findUnique({
       where: {
         userId_orgId: {
           userId: normalizeId(userId),
@@ -882,59 +1017,16 @@ export class PrismaTrainingRepository implements TrainingRepository {
         normalizedSessionId
       );
 
-      const hasMetricUpdate =
-        input.targetDistanceM !== undefined ||
-        input.targetDurationS !== undefined ||
-        input.targetPaceSPerKm !== undefined;
-      if (hasMetricUpdate) {
-        const nextDistanceM =
-          input.targetDistanceM !== undefined
-            ? input.targetDistanceM
-            : session.targetDistanceM;
-        const nextDurationS =
-          input.targetDurationS !== undefined
-            ? input.targetDurationS
-            : session.targetDurationS;
-        const nextPaceSPerKm =
-          input.targetPaceSPerKm !== undefined
-            ? input.targetPaceSPerKm
-            : session.targetPaceSPerKm;
-        if (
-          !areSessionMetricsConsistent(
-            nextDistanceM,
-            nextPaceSPerKm,
-            nextDurationS
-          )
-        ) {
-          throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
-        }
-      }
+      assertMergedMetricsConsistent(session, input);
 
       const scheduledAt =
         input.scheduledAt !== undefined
           ? await resolveClubScheduledAt(tx, normalizedOrgId, input.scheduledAt)
           : undefined;
 
-      const data: Prisma.TrainingSessionUpdateInput = {};
-      if (input.sessionType !== undefined) {
-        data.sessionType = input.sessionType;
-      }
-      if (scheduledAt !== undefined) {
-        data.scheduledAt = scheduledAt;
-      }
-      if (input.targetDistanceM !== undefined) {
-        data.targetDistanceM = input.targetDistanceM;
-      }
-      if (input.targetDurationS !== undefined) {
-        data.targetDurationS = input.targetDurationS;
-      }
-      if (input.targetPaceSPerKm !== undefined) {
-        data.targetPaceSPerKm = input.targetPaceSPerKm;
-      }
-
       const updated = await tx.trainingSession.update({
         where: { id: session.id },
-        data,
+        data: buildSessionUpdateData(input, scheduledAt),
       });
 
       await afterWrite?.(target, tx);
@@ -982,6 +1074,127 @@ export class PrismaTrainingRepository implements TrainingRepository {
       });
 
       await afterDelete?.(target, tx);
+    });
+  }
+
+  private async createFreeSessionInTx(
+    tx: Prisma.TransactionClient,
+    input: CreateFreeSessionInput
+  ): Promise<TrainingSessionData> {
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+
+    if (
+      !areSessionMetricsConsistent(
+        input.targetDistanceM,
+        input.targetPaceSPerKm,
+        input.targetDurationS
+      )
+    ) {
+      throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+    }
+
+    const scheduledAt = await resolveClubScheduledAt(
+      tx,
+      normalizedOrgId,
+      input.scheduledAt
+    );
+
+    const created = await tx.trainingSession.create({
+      data: {
+        orgId: normalizedOrgId,
+        origin: "free",
+        sessionType: input.sessionType,
+        targetDistanceM: input.targetDistanceM,
+        targetDurationS: input.targetDurationS,
+        targetPaceSPerKm: input.targetPaceSPerKm,
+        scheduledAt,
+        groupId: null,
+        athleteId: normalizedAthleteId,
+        sourceTemplateId: null,
+        customizesSessionId: null,
+      },
+    });
+
+    return toSessionData(created);
+  }
+
+  async createFreeSession(
+    input: CreateFreeSessionInput,
+    tx?: Prisma.TransactionClient
+  ): Promise<TrainingSessionData> {
+    if (!isDbId(input.orgId) || !isDbId(input.athleteId)) {
+      throw new TrainingNotFoundError();
+    }
+    if (tx) {
+      return this.createFreeSessionInTx(tx, input);
+    }
+    return this.db.$transaction((innerTx) =>
+      this.createFreeSessionInTx(innerTx, input)
+    );
+  }
+
+  async updateFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateFreeSessionInput
+  ): Promise<TrainingSessionData> {
+    if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    return this.db.$transaction(async (tx) => {
+      const session = await resolveAthleteWritableFreeSession(
+        tx,
+        normalizedOrgId,
+        normalizedAthleteId,
+        normalizedSessionId
+      );
+
+      assertMergedMetricsConsistent(session, input);
+
+      const scheduledAt =
+        input.scheduledAt !== undefined
+          ? await resolveClubScheduledAt(tx, normalizedOrgId, input.scheduledAt)
+          : undefined;
+
+      const updated = await tx.trainingSession.update({
+        where: { id: session.id },
+        data: buildSessionUpdateData(input, scheduledAt),
+      });
+
+      return toSessionData(updated);
+    });
+  }
+
+  async deleteFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
+  ): Promise<void> {
+    if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    await this.db.$transaction(async (tx) => {
+      const session = await resolveAthleteWritableFreeSession(
+        tx,
+        normalizedOrgId,
+        normalizedAthleteId,
+        normalizedSessionId
+      );
+
+      // SessionLog cascades via ON DELETE CASCADE: Athletes own both their Free Sessions and metrics.
+      await tx.trainingSession.delete({
+        where: { id: session.id },
+      });
     });
   }
 }
