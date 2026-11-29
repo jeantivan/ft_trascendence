@@ -37,7 +37,7 @@ all: env
 	@port=$$($(COMPOSE) port nginx 8443 2>/dev/null | head -n1 | sed 's/.*://'); \
 	[ -n "$$port" ] || port=8443; \
 	ip=$$(sh scripts/host-ip.sh); \
-	echo "App: https://localhost:$$port (from another computer: https://$${ip:-<this computer's IP>}:$$port)"
+	echo "App: https://localhost:$$port (from another computer: https://$${ip:-<this computer IP>}:$$port)"
 	@email=$$($(COMPOSE) config 2>/dev/null | sed -n 's/^ *ADMIN_EMAIL: *//p' | head -n1); \
 	echo "Admin: $${email:-see ADMIN_EMAIL in .env} (password: ADMIN_PASSWORD in .env). Demo data: make seed"
 
