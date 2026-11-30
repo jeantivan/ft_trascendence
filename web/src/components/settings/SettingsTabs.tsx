@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { ExportViewState } from "@/components/gdpr/ExportDataSection";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
@@ -14,12 +15,14 @@ export type SettingsTab = "perfil" | "privacidad";
 interface SettingsTabsProps {
   profile: SettingsProfile;
   recentAuth: boolean;
+  activeExport?: ExportViewState | null;
   initialTab?: SettingsTab;
 }
 
 export function SettingsTabs({
   profile,
   recentAuth,
+  activeExport = null,
   initialTab = "perfil",
 }: SettingsTabsProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
@@ -89,7 +92,7 @@ export function SettingsTabs({
       </TabsContent>
 
       <TabsContent value="privacidad" className="flex flex-col gap-6">
-        <PrivacySettingsSection profile={profile} />
+        <PrivacySettingsSection profile={profile} activeExport={activeExport} />
       </TabsContent>
     </Tabs>
   );
