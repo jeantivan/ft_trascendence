@@ -153,6 +153,9 @@ export function formatAveragePace(
   return formatSecondsPerKmToPace(secondsPerKm);
 }
 
+export const INCONSISTENT_SESSION_METRICS_MESSAGE =
+  "La distancia, el ritmo y la duración no son coherentes entre sí";
+
 /**
  * Checks whether (distanceM, paceSPerKm, durationS) are mathematically consistent under
  * integer rounding in any of the three calculation directions. Partial tuples (<3 values)

@@ -49,6 +49,9 @@ describe("InMemoryTrainingRepository", () => {
     seedSessionLog: async (sessionId, athleteId) => {
       repo.seedSessionLog(sessionId, athleteId);
     },
+    seedLinkedEvent: async (_orgId, sessionId, cancelledAt = null) => {
+      repo.seedLinkedEvent(sessionId, cancelledAt);
+    },
     removeMember: async (orgId, userId) => {
       repo.removeMember(orgId, userId);
     },

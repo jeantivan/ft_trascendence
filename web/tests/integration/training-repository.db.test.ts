@@ -7,16 +7,25 @@ import {
 } from "@/lib/training/prisma-training-repository";
 import { notify } from "@/lib/notifications/notify";
 import {
+  CUSTOMIZED_SESSION_ALREADY_EXISTS,
+  SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
   TrainingConflictError,
   TrainingNotFoundError,
 } from "@/lib/training/errors";
 import { TrainingService } from "@/lib/training/training-service";
 import {
+  CUSTOMIZED_SESSION_CREATED,
+  CUSTOMIZED_SESSION_DELETED,
+  CUSTOMIZED_SESSION_UPDATED,
+  TRAINING_SESSION_DELETED,
+  TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
   TRAINING_TEMPLATE_UPDATED,
 } from "@/lib/training/types";
+import { withLockHarness } from "../support/lock-harness";
 import { runTrainingRepositoryContract } from "../support/training-repository-contract";
 
 const PREFIX = "training-repo-db-";
@@ -169,6 +178,19 @@ describe("Integration: PrismaTrainingRepository", () => {
           athleteId: targetAthleteId,
           completed: true,
           performedAt: new Date("2026-07-11T10:00:00.000Z"),
+        },
+      });
+    },
+    seedLinkedEvent: async (targetOrgId, sessionId, cancelledAt = null) => {
+      await prisma.event.create({
+        data: {
+          orgId: targetOrgId,
+          title: `${PREFIX}LinkedEvent`,
+          location: "Retiro",
+          startsAt: new Date("2026-11-15T09:00:00.000Z"),
+          sessionId,
+          createdBy: manager1Id,
+          cancelledAt,
         },
       });
     },
@@ -689,5 +711,315 @@ describe("Integration: PrismaTrainingRepository", () => {
     await expect(
       trainingService.getAthleteSchedule(outsider.id, orgId, athleteId)
     ).rejects.toThrow(TrainingNotFoundError);
+  });
+
+  it("persists real Postgres notifications with IDs only for Customized Session CRUD and group session edits/deletes", async () => {
+    const trainingService = new TrainingService(repo, notify);
+
+    const groupSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        scheduledAt: new Date("2026-10-10T08:00:00.000Z"),
+        groupId: secondGroupId,
+      },
+    });
+
+    const customized = await trainingService.createCustomizedSession(
+      manager1Id,
+      orgId,
+      {
+        athleteId,
+        customizesSessionId: groupSession.id,
+        sessionType: "rodaje",
+        scheduledAt: "2026-10-10",
+        targetDistanceM: 6000,
+      }
+    );
+
+    await trainingService.updateManagerSession(manager1Id, orgId, groupSession.id, {
+      sessionType: "intervalos",
+    });
+    await trainingService.deleteManagerSession(manager1Id, orgId, groupSession.id);
+
+    await trainingService.updateManagerSession(manager1Id, orgId, customized.id, {
+      targetDistanceM: 7000,
+    });
+    await trainingService.deleteManagerSession(manager1Id, orgId, customized.id);
+
+    const athlete1Notifications = await prisma.notification.findMany({
+      where: { userId: athleteId },
+      orderBy: { id: "asc" },
+    });
+    expect(athlete1Notifications.map((n) => n.type)).toEqual([
+      CUSTOMIZED_SESSION_CREATED,
+      CUSTOMIZED_SESSION_UPDATED,
+      CUSTOMIZED_SESSION_DELETED,
+    ]);
+    for (const notification of athlete1Notifications) {
+      expect(notification.payload).toEqual({
+        orgId,
+        sessionId: customized.id,
+        athleteId,
+      });
+    }
+
+    const athlete2Notifications = await prisma.notification.findMany({
+      where: { userId: secondAthleteId },
+      orderBy: { id: "asc" },
+    });
+    expect(athlete2Notifications.map((n) => n.type)).toEqual([
+      TRAINING_SESSION_UPDATED,
+      TRAINING_SESSION_DELETED,
+    ]);
+    for (const notification of athlete2Notifications) {
+      expect(notification.payload).toEqual({
+        orgId,
+        sessionId: groupSession.id,
+        groupId: secondGroupId,
+      });
+    }
+  });
+
+  it("serializes concurrent duplicate createCustomizedSession calls for the same group session and athlete", async () => {
+    const trainingService = new TrainingService(repo, notify);
+    const groupSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-10-15T08:00:00.000Z"),
+        groupId,
+      },
+    });
+
+    const results = await Promise.allSettled([
+      trainingService.createCustomizedSession(manager1Id, orgId, {
+        athleteId,
+        customizesSessionId: groupSession.id,
+        sessionType: "rodaje",
+        scheduledAt: "2026-10-15",
+        targetDistanceM: 5000,
+      }),
+      trainingService.createCustomizedSession(manager2Id, orgId, {
+        athleteId,
+        customizesSessionId: groupSession.id,
+        sessionType: "cuestas",
+        scheduledAt: "2026-10-15",
+        targetDistanceM: 4000,
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(TrainingConflictError);
+    expect((rejected[0].reason as TrainingConflictError).code).toBe(
+      CUSTOMIZED_SESSION_ALREADY_EXISTS
+    );
+
+    const rows = await prisma.trainingSession.findMany({
+      where: {
+        orgId,
+        origin: "customized",
+        athleteId,
+        customizesSessionId: groupSession.id,
+      },
+    });
+    expect(rows).toHaveLength(1);
+
+    const notifications = await prisma.notification.findMany({
+      where: { userId: athleteId, type: CUSTOMIZED_SESSION_CREATED },
+    });
+    expect(notifications).toHaveLength(1);
+  });
+
+  it("serializes concurrent deleteManagerSession calls without P2025 (#238 row 18)", async () => {
+    for (let i = 0; i < 5; i++) {
+      const groupSession = await prisma.trainingSession.create({
+        data: {
+          orgId,
+          origin: "template",
+          sessionType: "rodaje",
+          scheduledAt: new Date(`2026-11-0${i + 1}T08:00:00.000Z`),
+          groupId,
+        },
+      });
+
+      const results = await Promise.allSettled([
+        repo.deleteManagerSession(orgId, groupSession.id),
+        repo.deleteManagerSession(orgId, groupSession.id),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toBeInstanceOf(TrainingNotFoundError);
+    }
+  });
+
+  it("blocks Manager update, delete, and customize behind an uncommitted SessionLog insert via FOR UPDATE", async () => {
+    const cases: Array<{
+      name: string;
+      scheduledAt: Date;
+      run: (
+        repoClient: PrismaTrainingRepository,
+        sessionId: string
+      ) => Promise<unknown>;
+    }> = [
+      {
+        name: "update",
+        scheduledAt: new Date("2026-12-01T08:00:00.000Z"),
+        run: (repoClient: PrismaTrainingRepository, sessionId: string) =>
+          repoClient.updateManagerSession(orgId, sessionId, {
+            sessionType: "cuestas",
+          }),
+      },
+      {
+        name: "delete",
+        scheduledAt: new Date("2026-12-02T08:00:00.000Z"),
+        run: (repoClient: PrismaTrainingRepository, sessionId: string) =>
+          repoClient.deleteManagerSession(orgId, sessionId),
+      },
+      {
+        name: "customize",
+        scheduledAt: new Date("2026-12-03T08:00:00.000Z"),
+        run: (repoClient: PrismaTrainingRepository, sessionId: string) =>
+          repoClient.createCustomizedSession({
+            orgId,
+            athleteId,
+            customizesSessionId: sessionId,
+            sessionType: "intervalos",
+            scheduledAt: "2026-12-03",
+            targetDistanceM: 5000,
+            targetDurationS: null,
+            targetPaceSPerKm: null,
+          }),
+      },
+    ];
+
+    for (const testCase of cases) {
+      const session = await prisma.trainingSession.create({
+        data: {
+          orgId,
+          origin: "template",
+          sessionType: "rodaje",
+          targetDistanceM: 8000,
+          scheduledAt: testCase.scheduledAt,
+          groupId,
+        },
+      });
+
+      const outcome = await withLockHarness(async (harness) => {
+        // Inserting SessionLog takes FOR KEY SHARE on sessions(id); only FOR UPDATE blocks on it.
+        const gate = await harness.holdLock(`log-${testCase.name}`, (tx) =>
+          tx.sessionLog.create({
+            data: {
+              sessionId: session.id,
+              athleteId,
+              completed: true,
+              performedAt: new Date("2026-12-01T10:00:00.000Z"),
+            },
+          })
+        );
+        const managerClient = harness.client(`manager-${testCase.name}`);
+        const operation = harness.track(
+          testCase.run(new PrismaTrainingRepository(managerClient.db), session.id)
+        );
+
+        await harness.waitUntilWaiting(gate, [
+          {
+            name: testCase.name,
+            client: managerClient,
+            queryFragment: "FROM sessions",
+          },
+        ]);
+
+        gate.release();
+        return operation.then(
+          () => ({ rejected: false as const }),
+          (reason: unknown) => ({ rejected: true as const, reason })
+        );
+      });
+
+      expect(outcome.rejected).toBe(true);
+      if (outcome.rejected) {
+        expect(outcome.reason).toBeInstanceOf(TrainingConflictError);
+        expect((outcome.reason as TrainingConflictError).code).toBe(
+          SESSION_ALREADY_LOGGED
+        );
+      }
+      const persisted = await prisma.trainingSession.findUnique({
+        where: { id: session.id },
+      });
+      expect(persisted?.sessionType).toBe("rodaje");
+    }
+  });
+
+  it("blocks deleteManagerSession behind an uncommitted Event link via FOR UPDATE and rejects with SESSION_LINKED_TO_EVENT", async () => {
+    const session = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        scheduledAt: new Date("2026-12-10T08:00:00.000Z"),
+        groupId,
+      },
+    });
+
+    const outcome = await withLockHarness(async (harness) => {
+      // Linking an Event takes FOR KEY SHARE on sessions(id); FOR UPDATE serializes deleteManagerSession behind it.
+      const gate = await harness.holdLock("event-link", (tx) =>
+        tx.event.create({
+          data: {
+            orgId,
+            title: `${PREFIX}ConcurrentLinkedEvent`,
+            location: "Parque",
+            startsAt: new Date("2026-12-10T09:00:00.000Z"),
+            sessionId: session.id,
+            createdBy: manager1Id,
+          },
+        })
+      );
+      const deleteClient = harness.client("delete-linked");
+      const deletion = harness.track(
+        new PrismaTrainingRepository(deleteClient.db).deleteManagerSession(
+          orgId,
+          session.id
+        )
+      );
+
+      await harness.waitUntilWaiting(gate, [
+        {
+          name: "delete",
+          client: deleteClient,
+          queryFragment: "FROM sessions",
+        },
+      ]);
+
+      gate.release();
+      return deletion.then(
+        () => ({ rejected: false as const }),
+        (reason: unknown) => ({ rejected: true as const, reason })
+      );
+    });
+
+    expect(outcome.rejected).toBe(true);
+    if (outcome.rejected) {
+      expect(outcome.reason).toBeInstanceOf(TrainingConflictError);
+      expect((outcome.reason as TrainingConflictError).code).toBe(
+        SESSION_LINKED_TO_EVENT
+      );
+    }
+    const persistedEvent = await prisma.event.findFirst({
+      where: { orgId, title: `${PREFIX}ConcurrentLinkedEvent` },
+      select: { sessionId: true },
+    });
+    expect(persistedEvent?.sessionId).toBe(session.id);
   });
 });
