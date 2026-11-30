@@ -1,8 +1,10 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
+import { listAdminClubsAndCandidates, type AdminClubWorkspace } from "./admin-club-queries";
 import type { OrganizationDetail, OrganizationSummary, UserClub, UserMembershipRequest } from "./organization-repository";
 import { OrganizationNotFoundError, OrganizationService } from "./organization-service";
 
@@ -62,4 +64,11 @@ export async function userHasClub(): Promise<boolean> {
   // Outside try/catch: it redirects by throwing
   const user = await requireAuth();
   return organizationService.hasClub(user.id);
+}
+
+// Admin only (#222): every club with its Managers and eligible non-blocked user candidates
+export async function getAdminClubWorkspace(): Promise<AdminClubWorkspace> {
+  // Outside try/catch: redirects or answers 404 by throwing
+  await requireAdmin();
+  return listAdminClubsAndCandidates();
 }
