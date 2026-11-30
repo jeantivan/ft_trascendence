@@ -212,3 +212,5 @@ export class PrismaGroupRepository implements GroupRepository {
     }, READ_COMMITTED);
   }
 }
+
+export const groupRepository: GroupRepository = new PrismaGroupRepository();
