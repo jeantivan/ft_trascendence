@@ -5,17 +5,26 @@ import { useRouter } from "next/navigation";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { FormField } from "@/components/ui/FormField";
 import { Icon } from "@/components/ui/Icon";
 import { Select } from "@/components/ui/Select";
-import type { ClubOption, GroupOption } from "@/lib/training/queries";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
+import type {
+  AthleteOption,
+  ClubOption,
+  GroupOption,
+  ScheduleSessionItem,
+} from "@/lib/training/queries";
 import type { TrainingTemplateData } from "@/lib/training/types";
 import { AssignTemplateModal, type AssignmentFeedback } from "./AssignTemplateModal";
+import { DeleteSessionModal } from "./DeleteSessionModal";
 import { DeleteTemplateModal } from "./DeleteTemplateModal";
+import { SessionFormModal, type SessionFormMode } from "./SessionFormModal";
 import { TemplateFormModal } from "./TemplateFormModal";
-import { SESSION_TYPE_LABELS, formatSessionMetrics } from "./format";
+import { TrainingScheduleView } from "./TrainingScheduleView";
+import { TrainingTemplatesView } from "./TrainingTemplatesView";
+
+type TrainingTab = "schedule" | "templates";
 
 interface TrainingWorkspaceProps {
   clubs: ClubOption[];
@@ -23,6 +32,8 @@ interface TrainingWorkspaceProps {
   role: "manager" | "athlete";
   templates: TrainingTemplateData[];
   groups: GroupOption[];
+  athletes?: AthleteOption[];
+  sessions?: ScheduleSessionItem[];
   defaultStartDate: string;
 }
 
@@ -32,10 +43,14 @@ export function TrainingWorkspace({
   role,
   templates,
   groups,
+  athletes = [],
+  sessions = [],
   defaultStartDate,
 }: TrainingWorkspaceProps) {
   const router = useRouter();
   const isManager = role === "manager";
+
+  const [activeTab, setActiveTab] = useState<TrainingTab>("schedule");
 
   const [formOpen, setFormOpen] = useState(false);
   const [formModalKey, setFormModalKey] = useState(0);
@@ -47,41 +62,74 @@ export function TrainingWorkspace({
   const [deletingTemplate, setDeletingTemplate] = useState<TrainingTemplateData | null>(null);
   const [deleteModalKey, setDeleteModalKey] = useState(0);
 
-  const [assignmentNotice, setAssignmentNotice] = useState<{
+  const [sessionFormMode, setSessionFormMode] = useState<SessionFormMode | null>(null);
+  const [sessionFormOrgId, setSessionFormOrgId] = useState<string | null>(null);
+  const [sessionFormKey, setSessionFormKey] = useState(0);
+
+  const [deletingSession, setDeletingSession] = useState<ScheduleSessionItem | null>(null);
+  const [deleteSessionKey, setDeleteSessionKey] = useState(0);
+
+  const [notice, setNotice] = useState<{
     orgId: string;
     message: string;
   } | null>(null);
 
-  function openCreateModal() {
-    setAssignmentNotice(null);
+  function openCreateTemplateModal() {
+    setNotice(null);
     setEditingTemplate(null);
     setFormModalKey((k) => k + 1);
     setFormOpen(true);
   }
 
-  function openEditModal(template: TrainingTemplateData) {
-    setAssignmentNotice(null);
+  function openEditTemplateModal(template: TrainingTemplateData) {
+    setNotice(null);
     setEditingTemplate(template);
     setFormModalKey((k) => k + 1);
     setFormOpen(true);
   }
 
   function openAssignModal(template: TrainingTemplateData) {
-    setAssignmentNotice(null);
+    setNotice(null);
     setAssigningTemplate(template);
     setAssignModalKey((k) => k + 1);
   }
 
-  function openDeleteModal(template: TrainingTemplateData) {
-    setAssignmentNotice(null);
+  function openDeleteTemplateModal(template: TrainingTemplateData) {
+    setNotice(null);
     setDeletingTemplate(template);
     setDeleteModalKey((k) => k + 1);
   }
 
+  function openSessionForm(mode: SessionFormMode) {
+    setNotice(null);
+    setSessionFormMode(mode);
+    setSessionFormOrgId(activeClub.id);
+    setSessionFormKey((k) => k + 1);
+  }
+
+  function openDeleteSessionModal(session: ScheduleSessionItem) {
+    setNotice(null);
+    setDeletingSession(session);
+    setDeleteSessionKey((k) => k + 1);
+  }
+
   function handleAssigned({ templateName, groupName, startDate }: AssignmentFeedback) {
-    setAssignmentNotice({
+    setNotice({
       orgId: activeClub.id,
       message: `Plantilla "${templateName}" asignada a ${groupName} a partir del ${startDate}.`,
+    });
+    router.refresh();
+  }
+
+  function handleSessionSaved(message: string) {
+    setNotice({ orgId: activeClub.id, message });
+    router.refresh();
+  }
+
+  function handleSessionDeleted() {
+    setNotice({
+      orgId: activeClub.id,
+      message: "Sesión eliminada correctamente.",
     });
     router.refresh();
   }
@@ -98,158 +146,141 @@ export function TrainingWorkspace({
           </div>
           <p className="max-w-2xl text-body-md text-text-secondary">
             {isManager
-              ? "Gestiona las plantillas de entrenamiento del club y asígnalas a tus grupos."
-              : "Consulta las plantillas asignadas a tus grupos en el club activo."}
+              ? "Gestiona la agenda de sesiones del club, adaptaciones individuales y plantillas de entrenamiento."
+              : "Consulta tu agenda cronológica de entrenamientos, gestiona tus sesiones libres y revisa las plantillas de tus grupos."}
           </p>
         </div>
 
-        {(clubs.length > 1 || isManager) && (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            {clubs.length > 1 && (
-              <div className="sm:w-72">
-                <FormField label="Club activo" htmlFor="club-selector">
-                  <Select
-                    id="club-selector"
-                    value={activeClub.id}
-                    onChange={(event) => {
-                      router.push(
-                        `/training?orgId=${encodeURIComponent(event.target.value)}`,
-                      );
-                    }}
-                    options={clubs.map((club) => ({ value: club.id, label: club.name }))}
-                  />
-                </FormField>
-              </div>
-            )}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          {clubs.length > 1 && (
+            <div className="sm:w-72">
+              <FormField label="Club activo" htmlFor="club-selector">
+                <Select
+                  id="club-selector"
+                  value={activeClub.id}
+                  onChange={(event) => {
+                    router.push(
+                      `/training?orgId=${encodeURIComponent(event.target.value)}`,
+                    );
+                  }}
+                  options={clubs.map((club) => ({ value: club.id, label: club.name }))}
+                />
+              </FormField>
+            </div>
+          )}
 
-            {isManager && (
-              <Button className="gap-2" onClick={openCreateModal}>
-                <Icon name="plus" size={18} />
-                <span>Nueva plantilla</span>
-              </Button>
-            )}
-          </div>
-        )}
+          {!isManager && (
+            <Button
+              className="gap-2"
+              onClick={() => openSessionForm({ kind: "create-free" })}
+            >
+              <Icon name="plus" size={18} />
+              <span>Nueva sesión libre</span>
+            </Button>
+          )}
+
+          {isManager && activeTab === "schedule" && (
+            <Button
+              className="gap-2"
+              onClick={() => openSessionForm({ kind: "create-customized" })}
+            >
+              <Icon name="plus" size={18} />
+              <span>Nueva sesión personalizada</span>
+            </Button>
+          )}
+
+          {isManager && activeTab === "templates" && (
+            <Button className="gap-2" onClick={openCreateTemplateModal}>
+              <Icon name="plus" size={18} />
+              <span>Nueva plantilla</span>
+            </Button>
+          )}
+        </div>
       </header>
 
-      {!isManager && (
-        <Alert variant="info">
-          <p>
-            Vista de consulta de plantillas. Tu agenda personal de sesiones estará
-            disponible en la próxima actualización.
-          </p>
-        </Alert>
-      )}
-
-      {isManager && assignmentNotice?.orgId === activeClub.id && (
+      {notice?.orgId === activeClub.id && (
         <Alert variant="success">
-          <p>{assignmentNotice.message}</p>
+          <p>{notice.message}</p>
         </Alert>
       )}
 
-      {templates.length === 0 ? (
-        <EmptyState
-          icon="calendar"
-          title={
-            isManager
-              ? "Aún no hay plantillas en este club"
-              : "Tus grupos aún no tienen plantillas asignadas"
-          }
-          description={
-            isManager
-              ? `Crea la primera plantilla de entrenamiento en ${activeClub.name} para asignarla a tus grupos.`
-              : `Cuando tu Manager asigne una plantilla a tus grupos en ${activeClub.name}, aparecerá aquí.`
-          }
-          action={
-            isManager ? (
-              <Button onClick={openCreateModal}>Nueva plantilla</Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <section aria-labelledby="training-templates-heading" className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="training-templates-heading"
-              className="font-heading text-headline-md text-text-primary"
-            >
-              {isManager ? "Plantillas de entrenamiento" : "Plantillas asignadas"}
-            </h2>
-            <span className="font-heading text-label-caps uppercase tabular-nums text-text-secondary">
-              {templates.length} {templates.length === 1 ? "plantilla" : "plantillas"} en{" "}
-              {activeClub.name}
-            </span>
-          </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as TrainingTab)}
+        className="flex flex-col gap-6"
+      >
+        <TabsList aria-label="Secciones de entrenamiento" className="self-start">
+          <TabsTrigger
+            value="schedule"
+            icon="calendar"
+            badge={<span className="tabular-nums opacity-80">({sessions.length})</span>}
+          >
+            Agenda
+          </TabsTrigger>
+          <TabsTrigger
+            value="templates"
+            icon="groups"
+            badge={<span className="tabular-nums opacity-80">({templates.length})</span>}
+          >
+            Plantillas
+          </TabsTrigger>
+        </TabsList>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {templates.map((template) => (
-              <Card key={template.id} className="flex flex-col justify-between gap-6">
-                <div className="flex flex-col gap-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-4">
-                    <h3 className="font-heading text-headline-sm text-text-primary">
-                      {template.name}
-                    </h3>
-                    <Badge variant="neutral">
-                      {template.sessions.length}{" "}
-                      {template.sessions.length === 1 ? "sesión" : "sesiones"}
-                    </Badge>
-                  </div>
+        <TabsContent value="schedule">
+          <TrainingScheduleView
+            key={activeClub.id}
+            role={role}
+            clubName={activeClub.name}
+            todayDate={defaultStartDate}
+            sessions={sessions}
+            groups={groups}
+            athletes={athletes}
+            onCreateFree={() => openSessionForm({ kind: "create-free" })}
+            onEditFree={(session) => openSessionForm({ kind: "edit-free", session })}
+            onCreateCustomized={(sourceSession) =>
+              openSessionForm({ kind: "create-customized", sourceSession })
+            }
+            onEditManagerSession={(session) =>
+              openSessionForm({ kind: "edit-manager", session })
+            }
+            onDeleteSession={openDeleteSessionModal}
+          />
+        </TabsContent>
 
-                  <div className="flex flex-col gap-2">
-                    {template.sessions.map((session) => (
-                      <Card
-                        key={`${template.id}-${session.position}`}
-                        accent={session.sessionType}
-                        className="flex flex-col gap-1 rounded bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-heading text-label-badge tabular-nums text-text-secondary">
-                            Día +{session.dayOffset}
-                          </span>
-                          <Badge variant={session.sessionType}>
-                            {SESSION_TYPE_LABELS[session.sessionType]}
-                          </Badge>
-                        </div>
-                        <span className="font-heading text-label-badge tabular-nums text-text-primary">
-                          {formatSessionMetrics(session)}
-                        </span>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
+        <TabsContent value="templates">
+          <TrainingTemplatesView
+            isManager={isManager}
+            clubName={activeClub.name}
+            templates={templates}
+            onCreateTemplate={openCreateTemplateModal}
+            onAssignTemplate={openAssignModal}
+            onEditTemplate={openEditTemplateModal}
+            onDeleteTemplate={openDeleteTemplateModal}
+          />
+        </TabsContent>
+      </Tabs>
 
-                {isManager && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-4">
-                    <Button
-                      variant="ghost"
-                      className="px-4"
-                      onClick={() => openAssignModal(template)}
-                    >
-                      Asignar a grupo
-                    </Button>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="ghost"
-                        className="px-4"
-                        onClick={() => openEditModal(template)}
-                      >
-                        Editar
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        className="px-4"
-                        onClick={() => openDeleteModal(template)}
-                      >
-                        Eliminar
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
+      <SessionFormModal
+        key={`${activeClub.id}-session-form-${sessionFormKey}`}
+        open={sessionFormMode !== null && sessionFormOrgId === activeClub.id}
+        orgId={activeClub.id}
+        mode={sessionFormMode}
+        defaultDate={defaultStartDate}
+        athletes={athletes}
+        onClose={() => setSessionFormMode(null)}
+        onSaved={handleSessionSaved}
+      />
+
+      <DeleteSessionModal
+        key={`${activeClub.id}-session-delete-${deleteSessionKey}`}
+        open={deletingSession !== null && deletingSession.orgId === activeClub.id}
+        orgId={activeClub.id}
+        role={role}
+        session={deletingSession}
+        todayDate={defaultStartDate}
+        onClose={() => setDeletingSession(null)}
+        onDeleted={handleSessionDeleted}
+      />
 
       {isManager && (
         <>

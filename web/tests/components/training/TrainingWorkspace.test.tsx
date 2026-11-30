@@ -1,10 +1,17 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TrainingWorkspace } from "@/components/training/TrainingWorkspace";
+import type { AthleteOption, ScheduleSessionItem } from "@/lib/training/queries";
 import {
   assignTrainingTemplateAction,
+  createCustomizedSessionAction,
+  createFreeSessionAction,
   createTrainingTemplateAction,
+  deleteFreeSessionAction,
+  deleteManagerSessionAction,
   deleteTrainingTemplateAction,
+  updateFreeSessionAction,
+  updateManagerSessionAction,
   updateTrainingTemplateAction,
 } from "@/lib/training/actions";
 
@@ -19,7 +26,17 @@ vi.mock("@/lib/training/actions", () => ({
   updateTrainingTemplateAction: vi.fn(),
   deleteTrainingTemplateAction: vi.fn(),
   assignTrainingTemplateAction: vi.fn(),
+  createCustomizedSessionAction: vi.fn(),
+  updateManagerSessionAction: vi.fn(),
+  deleteManagerSessionAction: vi.fn(),
+  createFreeSessionAction: vi.fn(),
+  updateFreeSessionAction: vi.fn(),
+  deleteFreeSessionAction: vi.fn(),
 }));
+
+function openTemplatesTab() {
+  fireEvent.click(screen.getByRole("tab", { name: /plantillas/i }));
+}
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal() {
@@ -97,6 +114,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     expect(screen.getByRole("button", { name: /asignar a grupo/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^editar$/i })).toBeInTheDocument();
@@ -167,6 +185,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
 
@@ -219,6 +238,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
 
@@ -269,6 +289,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
     expect(deleteTrainingTemplateAction).not.toHaveBeenCalled();
@@ -303,6 +324,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /asignar a grupo/i }));
 
@@ -343,6 +365,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     expect(
       screen.getByRole("heading", { name: /aún no hay plantillas en este club/i }),
@@ -377,6 +400,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /asignar a grupo/i }));
 
@@ -401,6 +425,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /nueva plantilla/i }));
     const dialog = screen.getByRole("dialog", { name: /nueva plantilla/i });
@@ -450,6 +475,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /nueva plantilla/i }));
     const dialog = screen.getByRole("dialog", { name: /nueva plantilla/i });
@@ -492,6 +518,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /asignar a grupo/i }));
     const dialog = screen.getByRole("dialog", { name: /asignar plantilla/i });
@@ -533,6 +560,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /asignar a grupo/i }));
     const dialog = screen.getByRole("dialog", { name: /asignar plantilla/i });
@@ -562,6 +590,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
     const dialog = screen.getByRole("dialog", { name: /eliminar plantilla/i });
@@ -586,6 +615,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /nueva plantilla/i }));
     const dialog = screen.getByRole("dialog", { name: /nueva plantilla/i });
@@ -634,6 +664,7 @@ describe("TrainingWorkspace", () => {
         defaultStartDate={DEFAULT_START_DATE}
       />,
     );
+    openTemplatesTab();
 
     fireEvent.click(screen.getByRole("button", { name: /nueva plantilla/i }));
     const dialog = screen.getByRole("dialog", { name: /nueva plantilla/i });
@@ -670,5 +701,646 @@ describe("TrainingWorkspace", () => {
     expect(within(row2).getByLabelText(/ritmo/i)).toHaveAttribute("aria-invalid", "true");
     expect(within(row2).getByLabelText(/duración/i)).toHaveAttribute("aria-invalid", "true");
     expect(within(row2).getByRole("alert")).toHaveTextContent(/no son coherentes/i);
+  });
+});
+
+const SAMPLE_ATHLETES: AthleteOption[] = [
+  { id: "ath-1", label: "Ana", groupIds: ["grp-1"] },
+  { id: "ath-2", label: "Luis", groupIds: ["grp-1", "grp-2"] },
+  { id: "ath-3", label: "Marta", groupIds: ["grp-2"] },
+];
+
+const ATHLETE_SCHEDULE_SESSIONS: ScheduleSessionItem[] = [
+  {
+    id: "sess-group-1",
+    orgId: CLUB_A.id,
+    origin: "template",
+    sessionType: "rodaje",
+    targetDistanceM: 10000,
+    targetDurationS: 3000,
+    targetPaceSPerKm: 300,
+    scheduledDate: "2026-11-24",
+    groupId: "grp-1",
+    groupName: "Grupo Avanzado",
+    athleteId: null,
+    athleteLabel: null,
+    customizesSessionId: null,
+    athleteStatus: "completed",
+    hasLogs: true,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: false,
+  },
+  {
+    id: "sess-custom-1",
+    orgId: CLUB_A.id,
+    origin: "customized",
+    sessionType: "intervalos",
+    targetDistanceM: 8000,
+    targetDurationS: 2160,
+    targetPaceSPerKm: 270,
+    scheduledDate: "2026-11-25",
+    groupId: null,
+    groupName: null,
+    athleteId: "ath-1",
+    athleteLabel: null,
+    customizesSessionId: "sess-original-group",
+    athleteStatus: "pending",
+    hasLogs: false,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: false,
+  },
+  {
+    id: "sess-free-1",
+    orgId: CLUB_A.id,
+    origin: "free",
+    sessionType: "fartlek",
+    targetDistanceM: 6000,
+    targetDurationS: 1800,
+    targetPaceSPerKm: 300,
+    scheduledDate: "2026-11-26",
+    groupId: null,
+    groupName: null,
+    athleteId: "ath-1",
+    athleteLabel: null,
+    customizesSessionId: null,
+    athleteStatus: "pending",
+    hasLogs: false,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: false,
+  },
+];
+
+const MANAGER_CLUB_SESSIONS: ScheduleSessionItem[] = [
+  {
+    id: "mgr-group-open",
+    orgId: CLUB_A.id,
+    origin: "template",
+    sessionType: "rodaje",
+    targetDistanceM: 10000,
+    targetDurationS: 3000,
+    targetPaceSPerKm: 300,
+    scheduledDate: "2026-11-24",
+    groupId: "grp-1",
+    groupName: "Grupo Avanzado",
+    athleteId: null,
+    athleteLabel: null,
+    customizesSessionId: null,
+    athleteStatus: null,
+    hasLogs: false,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: false,
+  },
+  {
+    id: "mgr-group-logged",
+    orgId: CLUB_A.id,
+    origin: "template",
+    sessionType: "cuestas",
+    targetDistanceM: 7000,
+    targetDurationS: null,
+    targetPaceSPerKm: null,
+    scheduledDate: "2026-11-25",
+    groupId: "grp-1",
+    groupName: "Grupo Avanzado",
+    athleteId: null,
+    athleteLabel: null,
+    customizesSessionId: null,
+    athleteStatus: null,
+    hasLogs: true,
+    loggedAthleteIds: ["ath-1"],
+    customizedAthleteIds: ["ath-2"],
+    hasActiveEvent: false,
+  },
+  {
+    id: "mgr-custom-event",
+    orgId: CLUB_A.id,
+    origin: "customized",
+    sessionType: "tirada_larga",
+    targetDistanceM: 18000,
+    targetDurationS: null,
+    targetPaceSPerKm: null,
+    scheduledDate: "2026-11-26",
+    groupId: null,
+    groupName: null,
+    athleteId: "ath-2",
+    athleteLabel: "Luis",
+    customizesSessionId: "mgr-group-logged",
+    athleteStatus: null,
+    hasLogs: false,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: true,
+  },
+  {
+    id: "mgr-free-readonly",
+    orgId: CLUB_A.id,
+    origin: "free",
+    sessionType: "fartlek",
+    targetDistanceM: 5000,
+    targetDurationS: null,
+    targetPaceSPerKm: null,
+    scheduledDate: "2026-11-27",
+    groupId: null,
+    groupName: null,
+    athleteId: "ath-3",
+    athleteLabel: "Marta",
+    customizesSessionId: null,
+    athleteStatus: null,
+    hasLogs: false,
+    loggedAthleteIds: [],
+    customizedAthleteIds: [],
+    hasActiveEvent: false,
+  },
+];
+
+describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("muestra la agenda cronológica del atleta y solo muestra Editar/Eliminar en Free Sessions", () => {
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[SAMPLE_TEMPLATE]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: /mi agenda/i })).toBeInTheDocument();
+    // Orden más reciente primero en el DOM: 26 nov -> 25 nov -> Hoy · 24 nov
+    const dayHeadings = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent ?? "");
+    expect(dayHeadings).toHaveLength(3);
+    expect(dayHeadings[0]).toMatch(/26/);
+    expect(dayHeadings[1]).toMatch(/25/);
+    expect(dayHeadings[2]).toMatch(/^Hoy · .*24/);
+
+    expect(screen.getByText(/Grupo · Grupo Avanzado/)).toBeInTheDocument();
+    expect(screen.getByText("Completada")).toBeInTheDocument();
+    expect(screen.getByText("Personalizada")).toBeInTheDocument();
+    expect(screen.getByText(/adaptada por tu manager/i)).toBeInTheDocument();
+    expect(screen.getByText("Libre")).toBeInTheDocument();
+
+    // Solo hay 1 Free Session -> exactamente 1 botón Editar y 1 botón Eliminar
+    expect(screen.getAllByRole("button", { name: /^editar$/i })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^eliminar$/i })).toHaveLength(1);
+  });
+
+  it("permite al atleta crear, editar y eliminar sus propias Free Sessions con cálculo en vivo", async () => {
+    vi.mocked(createFreeSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+    vi.mocked(updateFreeSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+    vi.mocked(deleteFreeSessionAction).mockResolvedValue({
+      success: true,
+      data: undefined,
+    });
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    // 1. Crear Free Session
+    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    fireEvent.change(within(createDialog).getByLabelText(/fecha/i), {
+      target: { value: "2026-11-28" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText(/tipo de sesión/i), {
+      target: { value: "cuestas" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText(/distancia/i), {
+      target: { value: "8" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText(/ritmo/i), {
+      target: { value: "5:00" },
+    });
+    expect(within(createDialog).getByLabelText(/duración/i)).toHaveValue("40:00");
+
+    await act(async () => {
+      fireEvent.click(
+        within(createDialog).getByRole("button", { name: /crear sesión libre/i }),
+      );
+    });
+
+    expect(createFreeSessionAction).toHaveBeenCalledWith(CLUB_A.id, {
+      sessionType: "cuestas",
+      scheduledAt: "2026-11-28",
+      targetDistanceM: 8000,
+      targetPaceSPerKm: 300,
+      targetDurationS: 2400,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // 2. Editar Free Session existente
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    const editDialog = screen.getByRole("dialog", { name: /editar sesión libre/i });
+    expect(within(editDialog).getByLabelText(/distancia/i)).toHaveValue("6");
+    fireEvent.change(within(editDialog).getByLabelText(/distancia/i), {
+      target: { value: "7" },
+    });
+    expect(within(editDialog).getByLabelText(/duración/i)).toHaveValue("35:00");
+
+    await act(async () => {
+      fireEvent.click(
+        within(editDialog).getByRole("button", { name: /guardar cambios/i }),
+      );
+    });
+
+    expect(updateFreeSessionAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "sess-free-1",
+      {
+        sessionType: "fartlek",
+        scheduledAt: "2026-11-26",
+        targetDistanceM: 7000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 2100,
+      },
+    );
+
+    // 3. Eliminar Free Session existente
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
+    const deleteDialog = screen.getByRole("dialog", {
+      name: /eliminar sesión libre/i,
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(deleteDialog).getByRole("button", { name: /confirmar eliminación/i }),
+      );
+    });
+    expect(deleteFreeSessionAction).toHaveBeenCalledWith(CLUB_A.id, "sess-free-1");
+  });
+
+  it("permite al Manager filtrar sesiones y muestra Free Sessions en solo lectura y bloqueos claros", () => {
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[SAMPLE_TEMPLATE]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={MANAGER_CLUB_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    // Sesión con logs: Editar y Eliminar deshabilitados con aviso
+    expect(
+      screen.getByText(/ya tiene registros de atletas; no se puede editar ni eliminar/i),
+    ).toBeInTheDocument();
+
+    // Sesión enlazada a evento activo: Eliminar deshabilitado con aviso
+    expect(
+      screen.getByText(/enlazada a un evento sin cancelar; no se puede eliminar/i),
+    ).toBeInTheDocument();
+
+    // Free Session visible en solo lectura
+    expect(screen.getByText(/Libre · Marta/)).toBeInTheDocument();
+    expect(screen.getByText(/solo lectura/i)).toBeInTheDocument();
+
+    // Filtrar por origen "free" deja solo la sesión libre de Marta
+    fireEvent.change(screen.getByLabelText(/^origen$/i), {
+      target: { value: "free" },
+    });
+    expect(screen.getByText(/1 de 4 sesiones/i)).toBeInTheDocument();
+    expect(screen.getByText(/Libre · Marta/)).toBeInTheDocument();
+    expect(screen.queryByText(/Grupo · Grupo Avanzado/)).toBeNull();
+
+    // Limpiar filtros vuelve a mostrar las 4
+    fireEvent.click(screen.getByRole("button", { name: /limpiar filtros/i }));
+    expect(screen.getByText(/4 sesiones/i)).toBeInTheDocument();
+  });
+
+  it("permite al Manager adaptar una sesión de grupo precargando objetivos y filtrando atletas elegibles", async () => {
+    vi.mocked(createCustomizedSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={MANAGER_CLUB_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    // Más reciente primero: adaptButtons[0] es mgr-group-logged (2026-11-25) y adaptButtons[1] es mgr-group-open (2026-11-24)
+    const adaptButtons = screen.getAllByRole("button", { name: /adaptar a atleta/i });
+    fireEvent.click(adaptButtons[1]);
+
+    const dialog = screen.getByRole("dialog", { name: /adaptar sesión para atleta/i });
+    expect(within(dialog).getByLabelText(/fecha/i)).toHaveValue("2026-11-24");
+    expect(within(dialog).getByLabelText(/distancia/i)).toHaveValue("10");
+
+    const athleteSelect = within(dialog).getByLabelText(/atleta destinatario/i);
+    expect(within(athleteSelect).getByRole("option", { name: "Ana" })).not.toBeDisabled();
+    expect(within(athleteSelect).getByRole("option", { name: "Luis" })).not.toBeDisabled();
+    expect(within(athleteSelect).queryByRole("option", { name: "Marta" })).toBeNull();
+
+    fireEvent.change(athleteSelect, { target: { value: "ath-2" } });
+    fireEvent.change(within(dialog).getByLabelText(/distancia/i), {
+      target: { value: "12" },
+    });
+
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /crear adaptación/i }),
+      );
+    });
+
+    expect(createCustomizedSessionAction).toHaveBeenCalledWith(CLUB_A.id, {
+      athleteId: "ath-2",
+      customizesSessionId: "mgr-group-open",
+      sessionType: "rodaje",
+      scheduledAt: "2026-11-24",
+      targetDistanceM: 12000,
+      targetPaceSPerKm: 300,
+      targetDurationS: 3600,
+    });
+
+    // 2. Adaptar mgr-group-logged (Ana ya la registró y Luis ya tiene adaptación -> ninguno elegible)
+    fireEvent.click(adaptButtons[0]);
+    const blockedDialog = screen.getByRole("dialog", {
+      name: /adaptar sesión para atleta/i,
+    });
+    expect(
+      within(blockedDialog).getByRole("option", { name: /Ana \(ya registrada\)/i }),
+    ).toBeDisabled();
+    expect(
+      within(blockedDialog).getByRole("option", { name: /Luis \(ya adaptada\)/i }),
+    ).toBeDisabled();
+    expect(
+      within(blockedDialog).getByRole("button", { name: /crear adaptación/i }),
+    ).toBeDisabled();
+  });
+
+  it("permite al Manager crear una Customized Session directa, editar y borrar sesiones de grupo no bloqueadas", async () => {
+    vi.mocked(createCustomizedSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+    vi.mocked(updateManagerSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+    vi.mocked(deleteManagerSessionAction).mockResolvedValue({
+      success: true,
+      data: undefined,
+    });
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={[MANAGER_CLUB_SESSIONS[0]]}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    // 1. Crear Customized Session directa
+    fireEvent.click(screen.getByRole("button", { name: /nueva sesión personalizada/i }));
+    const createDialog = screen.getByRole("dialog", {
+      name: /nueva sesión personalizada/i,
+    });
+    fireEvent.change(within(createDialog).getByLabelText(/atleta destinatario/i), {
+      target: { value: "ath-3" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText(/tipo de sesión/i), {
+      target: { value: "intervalos" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(createDialog).getByRole("button", {
+          name: /crear sesión personalizada/i,
+        }),
+      );
+    });
+
+    expect(createCustomizedSessionAction).toHaveBeenCalledWith(CLUB_A.id, {
+      athleteId: "ath-3",
+      customizesSessionId: null,
+      sessionType: "intervalos",
+      scheduledAt: DEFAULT_START_DATE,
+      targetDistanceM: null,
+      targetPaceSPerKm: null,
+      targetDurationS: null,
+    });
+
+    // 2. Editar sesión de grupo abierta
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    const editDialog = screen.getByRole("dialog", { name: /editar sesión de grupo/i });
+    fireEvent.change(within(editDialog).getByLabelText(/fecha/i), {
+      target: { value: "2026-11-29" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(editDialog).getByRole("button", { name: /guardar cambios/i }),
+      );
+    });
+
+    expect(updateManagerSessionAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "mgr-group-open",
+      {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-29",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+      },
+    );
+
+    // 3. Eliminar sesión de grupo abierta
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
+    const deleteDialog = screen.getByRole("dialog", {
+      name: /eliminar sesión de grupo/i,
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(deleteDialog).getByRole("button", { name: /confirmar eliminación/i }),
+      );
+    });
+    expect(deleteManagerSessionAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "mgr-group-open",
+    );
+  });
+
+  it("muestra error 409 dentro del modal sin cerrarlo cuando el servidor rechaza el borrado", async () => {
+    vi.mocked(deleteManagerSessionAction).mockResolvedValue({
+      success: false,
+      error: "No se puede modificar ni eliminar una sesión que ya tiene registros",
+      code: "SESSION_ALREADY_LOGGED",
+    });
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={[MANAGER_CLUB_SESSIONS[0]]}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
+    const deleteDialog = screen.getByRole("dialog", {
+      name: /eliminar sesión de grupo/i,
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(deleteDialog).getByRole("button", { name: /confirmar eliminación/i }),
+      );
+    });
+
+    expect(within(deleteDialog).getByRole("alert")).toHaveTextContent(
+      /ya tiene registros/i,
+    );
+    expect(deleteDialog).toHaveAttribute("open");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("permite al Manager editar y eliminar una Customized Session sin registros", async () => {
+    vi.mocked(updateManagerSessionAction).mockResolvedValue({
+      success: true,
+      data: {} as never,
+    });
+    vi.mocked(deleteManagerSessionAction).mockResolvedValue({
+      success: true,
+      data: undefined,
+    });
+
+    const openCustomSession: ScheduleSessionItem = {
+      ...MANAGER_CLUB_SESSIONS[2],
+      id: "mgr-custom-open",
+      hasActiveEvent: false,
+    };
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={[openCustomSession]}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    const editDialog = screen.getByRole("dialog", {
+      name: /editar sesión personalizada/i,
+    });
+    fireEvent.change(within(editDialog).getByLabelText(/distancia/i), {
+      target: { value: "20" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(editDialog).getByRole("button", { name: /guardar cambios/i }),
+      );
+    });
+    expect(updateManagerSessionAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "mgr-custom-open",
+      {
+        sessionType: "tirada_larga",
+        scheduledAt: "2026-11-26",
+        targetDistanceM: 20000,
+        targetPaceSPerKm: null,
+        targetDurationS: null,
+      },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
+    const deleteDialog = screen.getByRole("dialog", {
+      name: /eliminar sesión personalizada/i,
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(deleteDialog).getByRole("button", { name: /confirmar eliminación/i }),
+      );
+    });
+    expect(deleteManagerSessionAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "mgr-custom-open",
+    );
+  });
+
+  it("deshabilita Adaptar a atleta en grupos sin miembros y mantiene sesiones logueadas al filtrar por ex-miembro", () => {
+    const emptyGroupSession: ScheduleSessionItem = {
+      ...MANAGER_CLUB_SESSIONS[0],
+      id: "mgr-empty-group",
+      groupId: "grp-empty",
+      groupName: "Grupo Vacío",
+      hasLogs: true,
+      loggedAthleteIds: ["ath-3"],
+    };
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={[
+          ...SAMPLE_GROUPS,
+          { id: "grp-empty", name: "Grupo Vacío", level: null, objective: null },
+        ]}
+        athletes={SAMPLE_ATHLETES}
+        sessions={[emptyGroupSession]}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    // Hay atletas en el club, pero ninguno en grp-empty -> Adaptar a atleta deshabilitado
+    expect(
+      screen.getByRole("button", { name: /adaptar a atleta/i }),
+    ).toBeDisabled();
+
+    // Marta (ath-3) ya no está en grp-empty, pero registró esta sesión -> aparece al filtrar por Marta
+    fireEvent.change(screen.getByLabelText(/^atleta$/i), {
+      target: { value: "ath-3" },
+    });
+    expect(screen.getByText(/Grupo · Grupo Vacío/)).toBeInTheDocument();
   });
 });
