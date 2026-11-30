@@ -11,8 +11,11 @@ import {
 } from "@/lib/org/group-actions";
 import {
   AlreadyGroupMemberError,
+  BlockedAccountError,
+  GroupAccessDeniedError,
   GroupNotFoundError,
   NotClubAthleteError,
+  OrganizationNotFoundError,
 } from "@/lib/org/group-service";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
@@ -22,6 +25,8 @@ const listGroups = vi.hoisted(() => vi.fn());
 const getGroup = vi.hoisted(() => vi.fn());
 const listMemberIds = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn());
+const forbidden = vi.hoisted(() => vi.fn());
+const redirect = vi.hoisted(() => vi.fn());
 const createGroup = vi.hoisted(() => vi.fn());
 const updateGroup = vi.hoisted(() => vi.fn());
 const deleteGroup = vi.hoisted(() => vi.fn());
@@ -30,7 +35,7 @@ const removeMember = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/navigation", () => ({ notFound, forbidden, redirect }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 // Real error classes, fake service
 vi.mock("@/lib/org/group-service", async (importOriginal) => ({
@@ -50,6 +55,11 @@ vi.mock("@/lib/org/group-service", async (importOriginal) => ({
 // The permission helpers end by throwing a Next signal (notFound(), forbidden()); any error stands for it
 class ForbiddenSignal extends Error {}
 class NotFoundSignal extends Error {}
+class RedirectSignal extends Error {
+  constructor(readonly url: string) {
+    super(url);
+  }
+}
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const GROUP_ID = "22222222-2222-4222-8222-222222222222";
@@ -72,6 +82,12 @@ beforeEach(() => {
   createGroup.mockResolvedValue({ id: GROUP_ID });
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
+  });
+  forbidden.mockImplementation(() => {
+    throw new ForbiddenSignal();
+  });
+  redirect.mockImplementation((url: string) => {
+    throw new RedirectSignal(url);
   });
 });
 
@@ -154,13 +170,13 @@ describe("updateGroupAction", () => {
 });
 
 describe("deleteGroupAction", () => {
-  it("passes the actor from the session, with the Admin role when they are not a member", async () => {
+  it("an Admin who is not a member can delete: the service gets only the club and the Group", async () => {
     vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
 
     const result = await deleteGroupAction(ORG_ID, GROUP_ID);
 
     expect(result).toEqual({ success: true });
-    expect(deleteGroup).toHaveBeenCalledWith({ id: ADMIN.id, role: "admin" }, ORG_ID, GROUP_ID);
+    expect(deleteGroup).toHaveBeenCalledWith(ORG_ID, GROUP_ID);
   });
 
   it("404: a Group that does not exist in that club gives notFound()", async () => {
@@ -190,6 +206,14 @@ describe("members", () => {
     expect(already).toEqual({ success: false, error: "El Athlete ya está en el grupo" });
   });
 
+  it("explains that a blocked account cannot be added", async () => {
+    addMember.mockRejectedValue(new BlockedAccountError());
+
+    const result = await addGroupMemberAction(ORG_ID, GROUP_ID, null, formWith(MEMBER_FORM));
+
+    expect(result).toEqual({ success: false, error: "La cuenta está bloqueada y no puede añadirse a un grupo" });
+  });
+
   it("rejects a missing or malformed userId", async () => {
     const result = await addGroupMemberAction(ORG_ID, GROUP_ID, null, formWith({ userId: "x" }));
 
@@ -204,7 +228,7 @@ describe("read actions", () => {
   it.each([
     ["listGroupsAction", () => listGroupsAction(ORG_ID)],
     ["getGroupAction", () => getGroupAction(ORG_ID, GROUP_ID)],
-  ])("%s asks for group.read and passes the actor from the session", async (_name, run) => {
+  ])("%s asks for group.read and leaves who the caller is to the service", async (name, run) => {
     vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
     listGroups.mockResolvedValue([]);
     getGroup.mockResolvedValue({ id: GROUP_ID });
@@ -212,8 +236,9 @@ describe("read actions", () => {
     await run();
 
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["group.read"]);
-    const call = (_name === "listGroupsAction" ? listGroups : getGroup).mock.calls[0];
-    expect(call[0]).toEqual({ id: ATHLETE.id, role: "athlete" });
+    expect(name === "listGroupsAction" ? listGroups : getGroup).toHaveBeenCalledWith(
+      ...(name === "listGroupsAction" ? [ORG_ID] : [ORG_ID, GROUP_ID]),
+    );
   });
 
   it.each([
@@ -248,9 +273,54 @@ describe("read actions", () => {
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["group.write"]);
   });
 
+  it.each([
+    ["listGroupsAction", () => listGroupsAction(ORG_ID), listGroups],
+    ["getGroupAction", () => getGroupAction(ORG_ID, GROUP_ID), getGroup],
+    ["listGroupMembersAction", () => listGroupMembersAction(ORG_ID, GROUP_ID), listMemberIds],
+  ])("%s: a club deleted after the permission check gives notFound(), not a raw error", async (_name, run, service) => {
+    service.mockRejectedValue(new OrganizationNotFoundError());
+
+    await expect(run()).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+
+  it("a read propagates an unexpected error as it is", async () => {
+    const boom = new Error("db down");
+    getGroup.mockRejectedValue(boom);
+
+    await expect(getGroupAction(ORG_ID, GROUP_ID)).rejects.toBe(boom);
+  });
+
   it("listGroupMembersAction returns the member ids", async () => {
     listMemberIds.mockResolvedValue([USER_ID]);
 
     expect(await listGroupMembersAction(ORG_ID, GROUP_ID)).toEqual([USER_ID]);
+  });
+});
+
+// The service reads the role again; if it was revoked after requireOrgRole, the answer is the same
+// as requireOrgRole's: 404 not a member, 403 wrong role, redirect without a session
+describe("a role revoked between the Action's check and the service's", () => {
+  const CASES: [string, () => Promise<unknown>, ((...a: never[]) => unknown)][] = [
+    ["createGroupAction", () => createGroupAction(ORG_ID, null, formWith(GROUP_FORM)), createGroup],
+    ["deleteGroupAction", () => deleteGroupAction(ORG_ID, GROUP_ID), deleteGroup],
+    ["getGroupAction", () => getGroupAction(ORG_ID, GROUP_ID), getGroup],
+    ["listGroupMembersAction", () => listGroupMembersAction(ORG_ID, GROUP_ID), listMemberIds],
+  ];
+
+  describe.each(CASES)("%s", (_name, run, serviceCall) => {
+    it("not-member gives 404", async () => {
+      (serviceCall as ReturnType<typeof vi.fn>).mockRejectedValue(new GroupAccessDeniedError("not-member"));
+      await expect(run()).rejects.toBeInstanceOf(NotFoundSignal);
+    });
+
+    it("wrong-role gives 403", async () => {
+      (serviceCall as ReturnType<typeof vi.fn>).mockRejectedValue(new GroupAccessDeniedError("wrong-role"));
+      await expect(run()).rejects.toBeInstanceOf(ForbiddenSignal);
+    });
+
+    it("a lost session redirects", async () => {
+      (serviceCall as ReturnType<typeof vi.fn>).mockRejectedValue(new GroupAccessDeniedError("no-session"));
+      await expect(run()).rejects.toMatchObject({ url: "/auth/signed-out" });
+    });
   });
 });

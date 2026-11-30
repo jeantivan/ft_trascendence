@@ -1,8 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
-import { cancelPendingContactsWithoutSharedGroup } from "@/lib/social/cancel-pending-contacts";
+import {
+  cancelPendingContactsForUsers,
+  cancelPendingContactsWithoutSharedGroup,
+} from "@/lib/social/cancel-pending-contacts";
 import { lockOrganization, lockUserThenClub } from "./club-locks";
+import { BlockedAccountError } from "./organization-repository";
 import { normalizeId, type GroupInput } from "./schemas";
 
 // The Group does not exist in that club. The same answer for a Group of another club, so ids
@@ -54,20 +58,23 @@ export interface GroupRepository {
   createGroup(orgId: string, input: GroupInput): Promise<GroupDetail>;
   // Manager: GroupNotFoundError; OrganizationNotFoundError if the club does not exist
   updateGroup(orgId: string, groupId: string, input: GroupInput): Promise<GroupDetail>;
-  // Manager or Admin (adminId, for the audit row; an Admin need not be a member). The Athletes'
-  // pending Contacts with people they no longer share a Group with are cancelled in the same
-  // transaction (#154). Sessions keep their data with groupId NULL (decision 11 of #151).
-  deleteGroup(orgId: string, groupId: string, adminId?: string): Promise<void>;
+  // Manager or Admin. adminId is required, never implied: the Admin's id for the audit row (an
+  // Admin need not be a member), or null for a Manager (no row). The Athletes' pending Contacts
+  // with people they no longer share a Group with are cancelled in the same transaction (#154).
+  // Sessions keep their data with groupId NULL (decision 11 of #151).
+  deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void>;
   // Every Group of the club (Manager, Admin), by name
   listGroups(orgId: string): Promise<GroupDetail[]>;
   // The Groups of the club the user is in (Athlete), by name
   listGroupsOf(orgId: string, userId: string): Promise<GroupDetail[]>;
-  // Null when the Group does not exist in that club
-  findGroup(orgId: string, groupId: string): Promise<GroupDetail | null>;
+  // Null when the Group does not exist in that club. memberId: only if that user is in it (an
+  // Athlete reading), one query; null for no such filter (Manager, Admin)
+  findGroup(orgId: string, groupId: string, memberId: string | null): Promise<GroupDetail | null>;
   // The ids of the Group's Athletes. GroupNotFoundError.
   listMemberIds(orgId: string, groupId: string): Promise<string[]>;
   // Puts an Athlete of the club in the Group (an Athlete can be in several). UserNotFoundError,
-  // OrganizationNotFoundError, GroupNotFoundError, NotClubAthleteError, AlreadyGroupMemberError.
+  // OrganizationNotFoundError, GroupNotFoundError, NotClubAthleteError, AlreadyGroupMemberError,
+  // BlockedAccountError (as assignManager: a blocked account cannot be given new things to do).
   addMember(orgId: string, groupId: string, userId: string): Promise<void>;
   // Takes the Athlete out of the Group and cancels their pending Contacts as in deleteGroup.
   // Same errors, and NotGroupMemberError.
@@ -94,6 +101,8 @@ const READ_COMMITTED = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCo
 export class PrismaGroupRepository implements GroupRepository {
   constructor(private readonly db: PrismaClient = prisma) {}
 
+  // Known limit: a club with a scheduled deletion can still create Groups. The notice period only
+  // refuses new members (#217), as for assignManager, and creating a Group adds none.
   async createGroup(orgId: string, input: GroupInput): Promise<GroupDetail> {
     orgId = normalizeId(orgId);
     return this.db.$transaction(async (tx) => {
@@ -118,7 +127,7 @@ export class PrismaGroupRepository implements GroupRepository {
   // Known limit: the Athletes' user rows are not locked (ADR 0004 order is users, then club):
   // only the club is, and the Contacts are deleted by key without touching the users. An
   // Athlete deleting their account at that very moment waits for or follows this transaction.
-  async deleteGroup(orgId: string, groupId: string, adminId?: string): Promise<void> {
+  async deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     await this.db.$transaction(async (tx) => {
@@ -132,7 +141,7 @@ export class PrismaGroupRepository implements GroupRepository {
       const athleteIds = group.members.map((member) => member.userId);
       await tx.group.delete({ where: { id: groupId } });
       // After the deletion, so the Group no longer counts as shared (#154)
-      for (const userId of athleteIds) await cancelPendingContactsWithoutSharedGroup(tx, userId);
+      await cancelPendingContactsForUsers(tx, athleteIds);
       if (adminId) {
         await recordAdminAction(tx, { adminId, action: "delete", resource: "group", resourceId: groupId });
       }
@@ -157,9 +166,13 @@ export class PrismaGroupRepository implements GroupRepository {
     return groups.map(toDetail);
   }
 
-  async findGroup(orgId: string, groupId: string): Promise<GroupDetail | null> {
+  async findGroup(orgId: string, groupId: string, memberId: string | null): Promise<GroupDetail | null> {
     const group = await this.db.group.findFirst({
-      where: { id: normalizeId(groupId), orgId: normalizeId(orgId) },
+      where: {
+        id: normalizeId(groupId),
+        orgId: normalizeId(orgId),
+        ...(memberId && { members: { some: { userId: normalizeId(memberId) } } }),
+      },
       select: GROUP_SELECT,
     });
     return group && toDetail(group);
@@ -181,9 +194,12 @@ export class PrismaGroupRepository implements GroupRepository {
     await this.db.$transaction(async (tx) => {
       // The Athlete's row, then the club: the order of ADR 0004. The club lock also makes two
       // adds of the same pair wait for each other, so the second one finds the first
-      await lockUserThenClub(tx, orgId, userId);
+      const { isBlocked } = await lockUserThenClub(tx, orgId, userId);
       const group = await tx.group.findFirst({ where: { id: groupId, orgId }, select: { id: true } });
       if (!group) throw new GroupNotFoundError();
+      if (isBlocked) throw new BlockedAccountError();
+      // A scheduled deletion of the club does not stop this: the Athlete is already a member,
+      // and only new members are refused in the notice period (#217)
       const membership = await tx.membership.findUnique({
         where: { userId_orgId: { userId, orgId } },
         select: { role: true },

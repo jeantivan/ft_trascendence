@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { notFound } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { ZodError } from "zod";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import {
   AlreadyGroupMemberError,
+  BlockedAccountError,
+  GroupAccessDeniedError,
   GroupNotFoundError,
   GroupService,
   NotClubAthleteError,
@@ -35,9 +37,27 @@ const groupService = new GroupService();
 
 const INVALID_GROUP: GroupActionResult = { success: false, error: "Grupo no válido" };
 
+// The service re-reads the role in the database: if it was revoked since requireOrgRole, answer as
+// requireOrgRole would have (these throw, so call it from a catch block)
+function accessDenied(error: GroupAccessDeniedError): never {
+  switch (error.reason) {
+    case "no-session":
+      redirect("/auth/signed-out");
+    case "blocked":
+      redirect("/auth/signed-out?reason=blocked");
+    case "not-member":
+      notFound();
+    case "wrong-role":
+      forbidden();
+  }
+}
+
 // Expected errors of these actions; anything else propagates. A Group of another club answers
 // like one that does not exist: 404 (notFound() throws, so this is called from a catch block)
 function groupErrorResult(error: unknown): { success: false; error: string } {
+  if (error instanceof GroupAccessDeniedError) {
+    accessDenied(error);
+  }
   if (error instanceof ZodError) {
     return { success: false, error: "Nombre, nivel u objetivo no válidos" };
   }
@@ -49,6 +69,9 @@ function groupErrorResult(error: unknown): { success: false; error: string } {
   }
   if (error instanceof UserNotFoundError) {
     return { success: false, error: "El usuario no existe" };
+  }
+  if (error instanceof BlockedAccountError) {
+    return { success: false, error: "La cuenta está bloqueada y no puede añadirse a un grupo" };
   }
   if (error instanceof NotClubAthleteError) {
     return { success: false, error: "Solo se puede añadir a un Athlete del club" };
@@ -116,10 +139,10 @@ export async function updateGroupAction(
   return { success: true };
 }
 
-// Manager or Admin (group.delete). The Admin need not be a member: the audit row is written
-// by the service when the role is "admin"
+// Manager or Admin (group.delete). The Admin need not be a member: the service writes the audit
+// row when the role it verifies is "admin"
 export async function deleteGroupAction(orgId: string, groupId: string): Promise<GroupActionResult> {
-  const { user, role } = await requireOrgRole(orgId, ORG_ROLES["group.delete"]);
+  await requireOrgRole(orgId, ORG_ROLES["group.delete"]);
 
   const club = idSchema.safeParse(orgId);
   const group = idSchema.safeParse(groupId);
@@ -127,7 +150,7 @@ export async function deleteGroupAction(orgId: string, groupId: string): Promise
     return INVALID_GROUP;
   }
   try {
-    await groupService.deleteGroup({ id: user.id, role }, club.data, group.data);
+    await groupService.deleteGroup(club.data, group.data);
   } catch (error) {
     return groupErrorResult(error);
   }
@@ -188,20 +211,36 @@ async function changeMember(
 // Reads. They throw notFound() for a Group that is not visible to the caller: a malformed id, one of
 // another club, a missing one, or (for an Athlete) one they are not in: all the same answer
 
+// A read has no result to put an error in: a Group or club that is gone (or never visible) is a 404,
+// anything else propagates
+function readFailure(error: unknown): never {
+  if (error instanceof GroupAccessDeniedError) {
+    accessDenied(error);
+  }
+  if (error instanceof GroupNotFoundError || error instanceof OrganizationNotFoundError) {
+    notFound();
+  }
+  throw error;
+}
+
 // group.read: a Manager or an Admin gets every Group of the club, an Athlete only their own
 export async function listGroupsAction(orgId: string): Promise<GroupDetail[]> {
-  const { user, role } = await requireOrgRole(orgId, ORG_ROLES["group.read"]);
+  await requireOrgRole(orgId, ORG_ROLES["group.read"]);
 
   const club = idSchema.safeParse(orgId);
   if (!club.success) {
     notFound();
   }
-  return groupService.listGroups({ id: user.id, role }, club.data);
+  try {
+    return await groupService.listGroups(club.data);
+  } catch (error) {
+    return readFailure(error);
+  }
 }
 
 // group.read
 export async function getGroupAction(orgId: string, groupId: string): Promise<GroupDetail> {
-  const { user, role } = await requireOrgRole(orgId, ORG_ROLES["group.read"]);
+  await requireOrgRole(orgId, ORG_ROLES["group.read"]);
 
   const club = idSchema.safeParse(orgId);
   const group = idSchema.safeParse(groupId);
@@ -209,11 +248,9 @@ export async function getGroupAction(orgId: string, groupId: string): Promise<Gr
     notFound();
   }
   try {
-    return await groupService.getGroup({ id: user.id, role }, club.data, group.data);
+    return await groupService.getGroup(club.data, group.data);
   } catch (error) {
-    // Returns only for the errors it translates; the Group ones end in notFound()
-    groupErrorResult(error);
-    throw error;
+    return readFailure(error);
   }
 }
 
@@ -229,7 +266,6 @@ export async function listGroupMembersAction(orgId: string, groupId: string): Pr
   try {
     return await groupService.listMemberIds(club.data, group.data);
   } catch (error) {
-    groupErrorResult(error);
-    throw error;
+    return readFailure(error);
   }
 }

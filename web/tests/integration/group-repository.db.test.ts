@@ -6,6 +6,7 @@ import {
   GroupNotFoundError,
   PrismaGroupRepository,
 } from "@/lib/org/group-repository";
+import { BlockedAccountError } from "@/lib/org/organization-repository";
 import { runGroupRepositoryContract } from "../support/group-repository-contract";
 
 const PREFIX = "group-repository-";
@@ -65,7 +66,7 @@ describe("PrismaGroupRepository", () => {
     await repository.addMember(orgId, group.id, y);
     await pendingContact(x, y);
 
-    await repository.deleteGroup(orgId, group.id);
+    await repository.deleteGroup(orgId, group.id, null);
 
     await expect(prisma.contact.count({ where: { requestedBy: x } })).resolves.toBe(0);
   });
@@ -81,7 +82,7 @@ describe("PrismaGroupRepository", () => {
     }
     await pendingContact(x, y);
 
-    await repository.deleteGroup(orgId, doomed.id);
+    await repository.deleteGroup(orgId, doomed.id, null);
 
     await expect(prisma.contact.count({ where: { requestedBy: x } })).resolves.toBe(1);
   });
@@ -106,6 +107,28 @@ describe("PrismaGroupRepository", () => {
     ]);
   });
 
+  it("addMember refuses a blocked Athlete and leaves the Group as it was", async () => {
+    const orgId = await createClub();
+    const group = await repository.createGroup(orgId, INPUT);
+    const athlete = await createUser("athlete", orgId);
+    await prisma.user.update({ where: { id: athlete }, data: { blockedAt: new Date() } });
+
+    await expect(repository.addMember(orgId, group.id, athlete)).rejects.toBeInstanceOf(BlockedAccountError);
+
+    await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([]);
+  });
+
+  it("addMember still works for an Athlete of a club with a scheduled deletion (not a new member)", async () => {
+    const orgId = await createClub();
+    const group = await repository.createGroup(orgId, INPUT);
+    const athlete = await createUser("athlete", orgId);
+    await prisma.organization.update({ where: { id: orgId }, data: { deleteAt: new Date(Date.now() + 86_400_000) } });
+
+    await repository.addMember(orgId, group.id, athlete);
+
+    await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([athlete]);
+  });
+
   it("deleteGroup keeps the club's sessions with groupId NULL (decision 11 of #151)", async () => {
     const orgId = await createClub();
     const group = await repository.createGroup(orgId, INPUT);
@@ -119,7 +142,7 @@ describe("PrismaGroupRepository", () => {
       },
     });
 
-    await repository.deleteGroup(orgId, group.id);
+    await repository.deleteGroup(orgId, group.id, null);
 
     await expect(prisma.trainingSession.findUnique({ where: { id: session.id } })).resolves.toMatchObject({
       groupId: null,
@@ -143,7 +166,7 @@ describe("PrismaGroupRepository", () => {
     const orgId = await createClub();
     const group = await repository.createGroup(orgId, INPUT);
 
-    await repository.deleteGroup(orgId, group.id);
+    await repository.deleteGroup(orgId, group.id, null);
 
     await expect(prisma.auditLog.count({ where: { resource: "group", resourceId: group.id } })).resolves.toBe(0);
   });
@@ -170,7 +193,7 @@ describe("PrismaGroupRepository", () => {
     const group = await repository.createGroup(orgId, INPUT);
 
     const outcomes = await Promise.allSettled([
-      repository.deleteGroup(orgId, group.id),
+      repository.deleteGroup(orgId, group.id, null),
       repository.addMember(orgId, group.id, athlete),
     ]);
 

@@ -24,6 +24,8 @@ export class InMemoryGroupRepository implements GroupRepository {
   private groups = new Map<string, StoredGroup>();
   // The users whose pending Contacts were reviewed, in order (the Contacts only exist in the database)
   readonly contactsCancelledFor: string[] = [];
+  // The audit rows an Admin's deleteGroup would write (they only exist in the database)
+  readonly auditedDeletions: { adminId: string; groupId: string }[] = [];
 
   addClub(): string {
     const id = randomUUID();
@@ -78,23 +80,32 @@ export class InMemoryGroupRepository implements GroupRepository {
     return this.detail(groupId, group);
   }
 
-  async deleteGroup(orgId: string, groupId: string): Promise<void> {
+  async deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     this.club(orgId);
     const group = this.group(orgId, groupId);
     this.groups.delete(groupId);
     this.contactsCancelledFor.push(...group.members);
+    if (adminId) this.auditedDeletions.push({ adminId, groupId });
   }
 
   private inClub(orgId: string): [string, StoredGroup][] {
     return [...this.groups].filter(([, group]) => group.orgId === normalizeId(orgId));
   }
 
+  // By code point, as the database orders text (not localeCompare, which follows the locale)
+  private static compare(a: string, b: string): number {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
   private sorted(entries: [string, StoredGroup][]): GroupDetail[] {
     return entries
       .map(([id, group]) => this.detail(id, group))
-      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          InMemoryGroupRepository.compare(a.name, b.name) || InMemoryGroupRepository.compare(a.id, b.id),
+      );
   }
 
   async listGroups(orgId: string): Promise<GroupDetail[]> {
@@ -105,9 +116,11 @@ export class InMemoryGroupRepository implements GroupRepository {
     return this.sorted(this.inClub(orgId).filter(([, group]) => group.members.has(normalizeId(userId))));
   }
 
-  async findGroup(orgId: string, groupId: string): Promise<GroupDetail | null> {
+  async findGroup(orgId: string, groupId: string, memberId: string | null): Promise<GroupDetail | null> {
     const group = this.groups.get(normalizeId(groupId));
-    return group && group.orgId === normalizeId(orgId) ? this.detail(normalizeId(groupId), group) : null;
+    if (!group || group.orgId !== normalizeId(orgId)) return null;
+    if (memberId && !group.members.has(normalizeId(memberId))) return null;
+    return this.detail(normalizeId(groupId), group);
   }
 
   async listMemberIds(orgId: string, groupId: string): Promise<string[]> {

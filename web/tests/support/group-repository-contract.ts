@@ -18,6 +18,10 @@ export interface GroupFixture {
   createUser(role: "athlete" | "manager" | "none", orgId?: string): Promise<string>;
 }
 
+// The order the database gives these names: by code point, so capitals before lower case and
+// accented letters last (not the locale order of localeCompare)
+const ORDERED_NAMES = ["A", "B", "Gemelo", "Gemelo", "a", "a b", "ab", "b", "Ñu", "álamo"];
+
 const INPUT = { name: "Maratón sub-4", level: "Intermedio", objective: "Maratón" };
 
 // Rules every GroupRepository must follow. The database may already have other clubs,
@@ -31,7 +35,7 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       const group = await repo.createGroup(orgId, INPUT);
 
       expect(group).toMatchObject({ ...INPUT, orgId, memberCount: 0 });
-      await expect(repo.findGroup(orgId, group.id)).resolves.toEqual(group);
+      await expect(repo.findGroup(orgId, group.id, null)).resolves.toEqual(group);
     });
 
     it("createGroup in a club that does not exist throws OrganizationNotFoundError", async () => {
@@ -56,11 +60,11 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       const other = await createClub();
       const { id } = await repo.createGroup(other, INPUT);
 
-      await expect(repo.findGroup(mine, id)).resolves.toBeNull();
+      await expect(repo.findGroup(mine, id, null)).resolves.toBeNull();
       await expect(repo.updateGroup(mine, id, INPUT)).rejects.toBeInstanceOf(GroupNotFoundError);
-      await expect(repo.deleteGroup(mine, id)).rejects.toBeInstanceOf(GroupNotFoundError);
+      await expect(repo.deleteGroup(mine, id, null)).rejects.toBeInstanceOf(GroupNotFoundError);
       await expect(repo.listMemberIds(mine, id)).rejects.toBeInstanceOf(GroupNotFoundError);
-      await expect(repo.findGroup(other, id)).resolves.not.toBeNull();
+      await expect(repo.findGroup(other, id, null)).resolves.not.toBeNull();
     });
 
     it("lists the club's Groups by name, and an Athlete's own Groups only", async () => {
@@ -88,7 +92,7 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       await repo.addMember(orgId, two.id, athlete);
 
       await expect(repo.listMemberIds(orgId, one.id)).resolves.toEqual([athlete]);
-      await expect(repo.findGroup(orgId, two.id)).resolves.toMatchObject({ memberCount: 1 });
+      await expect(repo.findGroup(orgId, two.id, null)).resolves.toMatchObject({ memberCount: 1 });
     });
 
     it("addMember: adding twice throws AlreadyGroupMemberError", async () => {
@@ -99,6 +103,34 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       await repo.addMember(orgId, id, athlete);
 
       await expect(repo.addMember(orgId, id, athlete)).rejects.toBeInstanceOf(AlreadyGroupMemberError);
+    });
+
+    it("findGroup with a memberId finds the Group only if that user is in it", async () => {
+      const { repo, createClub, createUser } = createFixture();
+      const orgId = await createClub();
+      const [inside, outside] = [await createUser("athlete", orgId), await createUser("athlete", orgId)];
+      const group = await repo.createGroup(orgId, INPUT);
+      await repo.addMember(orgId, group.id, inside);
+
+      await expect(repo.findGroup(orgId, group.id, inside)).resolves.toMatchObject({ id: group.id, memberCount: 1 });
+      await expect(repo.findGroup(orgId, group.id, outside)).resolves.toBeNull();
+      await expect(repo.findGroup(orgId, UNKNOWN_ID, inside)).resolves.toBeNull();
+    });
+
+    it("lists Groups with the same name by id, and in the same order in every implementation", async () => {
+      const { repo, createClub } = createFixture();
+      const orgId = await createClub();
+      for (const name of ["b", "A", "a", "B", "Ñu", "álamo", "a b", "ab"]) {
+        await repo.createGroup(orgId, { ...INPUT, name });
+      }
+      const twin1 = await repo.createGroup(orgId, { ...INPUT, name: "Gemelo" });
+      const twin2 = await repo.createGroup(orgId, { ...INPUT, name: "Gemelo" });
+
+      const listed = await repo.listGroups(orgId);
+
+      expect(listed.map((g) => g.name)).toEqual(ORDERED_NAMES);
+      const twins = listed.filter((g) => g.name === "Gemelo").map((g) => g.id);
+      expect(twins).toEqual([twin1.id, twin2.id].sort());
     });
 
     it("addMember: only an Athlete of that club (not a Manager, not someone from another club or none)", async () => {
@@ -161,11 +193,11 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       await repo.addMember(orgId, doomed.id, athlete);
       await repo.addMember(orgId, kept.id, athlete);
 
-      await repo.deleteGroup(orgId, doomed.id);
+      await repo.deleteGroup(orgId, doomed.id, null);
 
-      await expect(repo.findGroup(orgId, doomed.id)).resolves.toBeNull();
+      await expect(repo.findGroup(orgId, doomed.id, null)).resolves.toBeNull();
       expect((await repo.listGroupsOf(orgId, athlete)).map((g) => g.id)).toEqual([kept.id]);
-      await expect(repo.deleteGroup(orgId, doomed.id)).rejects.toBeInstanceOf(GroupNotFoundError);
+      await expect(repo.deleteGroup(orgId, doomed.id, null)).rejects.toBeInstanceOf(GroupNotFoundError);
     });
   });
 }
