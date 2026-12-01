@@ -4,9 +4,11 @@ import { normalizeId } from "@/lib/org/schemas";
 import {
   assignTrainingTemplateSchema,
   createCustomizedSessionSchema,
+  createFreeSessionSchema,
   trainingTemplateSchema,
   templateSessionSchema,
   trainingTemplateNameSchema,
+  updateFreeSessionSchema,
   updateManagerSessionSchema,
 } from "./schemas";
 import {
@@ -97,8 +99,12 @@ export class TrainingService {
   // club membership and role independently in unit tests and non-action callers.
   // Known limit (#238): role is checked before the repository transaction, so a concurrent
   // demotion or removal in the same millisecond lets the operation proceed.
-  private async assertRole(orgId: string, actorId: string): Promise<"manager" | "athlete"> {
-    const role = await this.repo.findRole(orgId, actorId);
+  private async assertRole(
+    orgId: string,
+    actorId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<"manager" | "athlete"> {
+    const role = await this.repo.findRole(orgId, actorId, tx);
     if (!role) {
       throw new TrainingNotFoundError();
     }
@@ -526,6 +532,97 @@ export class TrainingService {
       normalizedSessionId,
       (target, tx) =>
         this.notifySessionMutation(normalizedOrgId, target, "deleted", tx)
+    );
+  }
+
+  // Known limit (#238):
+  // - multiple Free Sessions on the same day are valid, so accidental double-clicks are
+  //   prevented in UI (rule 1 of #238) rather than a DB unique index.
+  // - concurrent club expulsion, role change, account deletion, or club purge in the same
+  //   millisecond are independent events and out of scope.
+  async createFreeSession(
+    actorId: string,
+    orgId: string,
+    input: unknown,
+    tx?: Prisma.TransactionClient
+  ): Promise<TrainingSessionData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId, tx);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    const parseResult = createFreeSessionSchema.safeParse(input);
+    if (!parseResult.success) {
+      const message = parseResult.error.issues[0]?.message ?? "Datos inválidos";
+      throw new TrainingValidationError(message);
+    }
+
+    const data = parseResult.data;
+    return this.repo.createFreeSession(
+      {
+        orgId: normalizedOrgId,
+        athleteId: normalizedActorId,
+        sessionType: data.sessionType,
+        scheduledAt: data.scheduledAt,
+        targetDistanceM: data.targetDistanceM,
+        targetDurationS: data.targetDurationS,
+        targetPaceSPerKm: data.targetPaceSPerKm,
+      },
+      tx
+    );
+  }
+
+  // Known limit (#238): concurrent club expulsion, role change, account deletion, or club
+  // purge in the same millisecond as a Free Session edit are independent events.
+  async updateFreeSession(
+    actorId: string,
+    orgId: string,
+    sessionId: string,
+    input: unknown
+  ): Promise<TrainingSessionData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    const parseResult = updateFreeSessionSchema.safeParse(input);
+    if (!parseResult.success) {
+      const message = parseResult.error.issues[0]?.message ?? "Datos inválidos";
+      throw new TrainingValidationError(message);
+    }
+
+    return this.repo.updateFreeSession(
+      normalizedOrgId,
+      normalizedActorId,
+      normalizedSessionId,
+      parseResult.data
+    );
+  }
+
+  // Known limit (#238): concurrent club expulsion, role change, account deletion, or club
+  // purge in the same millisecond as a Free Session delete are independent events.
+  async deleteFreeSession(
+    actorId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<void> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    await this.repo.deleteFreeSession(
+      normalizedOrgId,
+      normalizedActorId,
+      normalizedSessionId
     );
   }
 }

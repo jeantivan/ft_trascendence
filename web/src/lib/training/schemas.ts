@@ -131,7 +131,7 @@ export type CreateCustomizedSessionPayload = z.infer<
   typeof createCustomizedSessionSchema
 >;
 
-export const updateManagerSessionSchema = z
+const sessionUpdateFieldsSchema = z
   .object({
     sessionType: sessionTypeSchema.optional(),
     scheduledAt: calendarDateSchema.optional(),
@@ -162,9 +162,39 @@ export const updateManagerSessionSchema = z
     },
   );
 
+export const updateManagerSessionSchema = sessionUpdateFieldsSchema;
+
 export type UpdateManagerSessionPayload = z.infer<
   typeof updateManagerSessionSchema
 >;
+
+export const createFreeSessionSchema = z
+  .object({
+    sessionType: sessionTypeSchema,
+    scheduledAt: calendarDateSchema,
+    targetDistanceM: optionalPositiveInt(POSTGRES_INT_MAX),
+    targetDurationS: optionalPositiveInt(MAX_DURATION_SECONDS),
+    targetPaceSPerKm: optionalPositiveInt(MAX_PACE_SECONDS),
+  })
+  .strict()
+  .refine(
+    (session) =>
+      areSessionMetricsConsistent(
+        session.targetDistanceM,
+        session.targetPaceSPerKm,
+        session.targetDurationS,
+      ),
+    {
+      message: INCONSISTENT_SESSION_METRICS_MESSAGE,
+      path: ["targetDurationS"],
+    },
+  );
+
+export type CreateFreeSessionPayload = z.infer<typeof createFreeSessionSchema>;
+
+export const updateFreeSessionSchema = sessionUpdateFieldsSchema;
+
+export type UpdateFreeSessionPayload = z.infer<typeof updateFreeSessionSchema>;
 
 export const incompletionReasonSchema = z.enum([
   "time_constraints",

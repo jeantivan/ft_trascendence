@@ -1576,5 +1576,222 @@ export function runTrainingRepositoryContract(
       expect(stillGroup?.sessionType).toBe("rodaje");
       expect(stillChild?.customizesSessionId).toBe(groupSession.id);
     });
+
+    it("creates, updates (preserving omitted fields and clearing explicit null), and deletes an athlete's own Free Session including when logged", async () => {
+      const { repo, orgId, athleteId, seedSessionLog } = getFixture();
+
+      const created = await repo.createFreeSession({
+        orgId: orgId.toUpperCase(),
+        athleteId: athleteId.toUpperCase(),
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-15",
+        targetDistanceM: 10000,
+        targetDurationS: 3600,
+        targetPaceSPerKm: 360,
+      });
+
+      expect(created).toMatchObject({
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetDurationS: 3600,
+        targetPaceSPerKm: 360,
+        groupId: null,
+        athleteId,
+        sourceTemplateId: null,
+        customizesSessionId: null,
+      });
+      expect(created.scheduledAt).toEqual(
+        computeScheduledAtUtc("2026-06-15", 0, "Europe/Madrid")
+      );
+
+      // Partial update preserves omitted targets and clears explicit null
+      const updated = await repo.updateFreeSession(orgId, athleteId, created.id, {
+        sessionType: "fartlek",
+        scheduledAt: "2026-06-18",
+        targetPaceSPerKm: null,
+      });
+      expect(updated.sessionType).toBe("fartlek");
+      expect(updated.scheduledAt).toEqual(
+        computeScheduledAtUtc("2026-06-18", 0, "Europe/Madrid")
+      );
+      expect(updated.targetDistanceM).toBe(10000);
+      expect(updated.targetDurationS).toBe(3600);
+      expect(updated.targetPaceSPerKm).toBeNull();
+
+      // Athlete can still update and delete their own Free Session even after logging metrics
+      await seedSessionLog(created.id, athleteId);
+      const updatedAfterLog = await repo.updateFreeSession(
+        orgId,
+        athleteId,
+        created.id,
+        { targetDistanceM: 12000, targetDurationS: 3600, targetPaceSPerKm: 300 }
+      );
+      expect(updatedAfterLog.targetDistanceM).toBe(12000);
+      expect(updatedAfterLog.targetPaceSPerKm).toBe(300);
+
+      await repo.deleteFreeSession(orgId, athleteId, created.id);
+      expect(
+        (await repo.getAthleteSchedule(orgId, athleteId)).map((s) => s.id)
+      ).not.toContain(created.id);
+
+      // Deleting a second time returns 404 NotFound
+      await expect(
+        repo.deleteFreeSession(orgId, athleteId, created.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+    });
+
+    it("rejects inconsistent metrics on createFreeSession and merged inconsistent metrics on partial updateFreeSession", async () => {
+      const { repo, orgId, athleteId } = getFixture();
+
+      await expect(
+        repo.createFreeSession({
+          orgId,
+          athleteId,
+          sessionType: "rodaje",
+          scheduledAt: "2026-06-20",
+          targetDistanceM: 10000,
+          targetDurationS: 7200,
+          targetPaceSPerKm: 360,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      const created = await repo.createFreeSession({
+        orgId,
+        athleteId,
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-20",
+        targetDistanceM: 10000,
+        targetDurationS: 3600,
+        targetPaceSPerKm: 360,
+      });
+
+      // Changing only distance breaks coherence with persisted pace=360 and duration=3600
+      await expect(
+        repo.updateFreeSession(orgId, athleteId, created.id, {
+          targetDistanceM: 5000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Clearing one of the three targets makes the remaining pair valid
+      const cleared = await repo.updateFreeSession(orgId, athleteId, created.id, {
+        targetDistanceM: 5000,
+        targetDurationS: null,
+      });
+      expect(cleared.targetDistanceM).toBe(5000);
+      expect(cleared.targetDurationS).toBeNull();
+      expect(cleared.targetPaceSPerKm).toBe(360);
+    });
+
+    it("enforces 403/404 ownership and visibility boundaries for Free Session writes (#2, #68)", async () => {
+      const {
+        repo,
+        orgId,
+        otherOrgId,
+        athleteId,
+        secondAthleteId,
+        groupId,
+        emptyGroupId,
+        otherOrgGroupId,
+        seedSession,
+        seedSessionLog,
+      } = getFixture();
+
+      // Visible sessions that are NOT free -> 403 Forbidden
+      const ownGroupTemplate = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-06-22T08:00:00.000Z"),
+        groupId,
+      });
+      const loggedOrphanTemplate = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-06-23T08:00:00.000Z"),
+        groupId: emptyGroupId,
+      });
+      await seedSessionLog(loggedOrphanTemplate.id, athleteId);
+      const ownCustomized = await seedSession({
+        orgId,
+        origin: "customized",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-06-24T08:00:00.000Z"),
+        athleteId,
+      });
+
+      for (const visibleNonFree of [
+        ownGroupTemplate.id,
+        loggedOrphanTemplate.id,
+        ownCustomized.id,
+      ]) {
+        await expect(
+          repo.updateFreeSession(orgId, athleteId, visibleNonFree, {
+            sessionType: "fartlek",
+          })
+        ).rejects.toThrow(TrainingForbiddenError);
+        await expect(
+          repo.deleteFreeSession(orgId, athleteId, visibleNonFree)
+        ).rejects.toThrow(TrainingForbiddenError);
+      }
+
+      // Non-visible sessions -> 404 NotFound (other athlete's free/customized, unjoined group, other club, missing)
+      const otherAthleteFree = await seedSession({
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-06-25T08:00:00.000Z"),
+        athleteId: secondAthleteId,
+      });
+      const otherAthleteCustomized = await seedSession({
+        orgId,
+        origin: "customized",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-06-25T09:00:00.000Z"),
+        athleteId: secondAthleteId,
+      });
+      const unjoinedGroupTemplate = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "tirada_larga",
+        scheduledAt: new Date("2026-06-26T08:00:00.000Z"),
+        groupId: emptyGroupId,
+      });
+      const otherClubFree = await seedSession({
+        orgId: otherOrgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-06-27T08:00:00.000Z"),
+        athleteId,
+      });
+      const otherClubTemplate = await seedSession({
+        orgId: otherOrgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-06-28T08:00:00.000Z"),
+        groupId: otherOrgGroupId,
+      });
+
+      for (const hiddenId of [
+        otherAthleteFree.id,
+        otherAthleteCustomized.id,
+        unjoinedGroupTemplate.id,
+        otherClubFree.id,
+        otherClubTemplate.id,
+        UNKNOWN_ID,
+        "not-a-uuid",
+      ]) {
+        await expect(
+          repo.updateFreeSession(orgId, athleteId, hiddenId, {
+            sessionType: "fartlek",
+          })
+        ).rejects.toThrow(TrainingNotFoundError);
+        await expect(
+          repo.deleteFreeSession(orgId, athleteId, hiddenId)
+        ).rejects.toThrow(TrainingNotFoundError);
+      }
+    });
   });
 }

@@ -171,3 +171,34 @@ export async function deleteManagerSessionAction(
     trainingService.deleteManagerSession(user.id, orgId, sessionId)
   );
 }
+
+export async function createFreeSessionAction(
+  orgId: string,
+  input: unknown
+): Promise<ActionResult<TrainingSessionData>> {
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["freeSession.write"]);
+  return runTrainingAction(() =>
+    trainingService.createFreeSession(user.id, orgId, input)
+  );
+}
+
+export async function updateFreeSessionAction(
+  orgId: string,
+  sessionId: string,
+  input: unknown
+): Promise<ActionResult<TrainingSessionData>> {
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["freeSession.write"]);
+  return runTrainingAction(() =>
+    trainingService.updateFreeSession(user.id, orgId, sessionId, input)
+  );
+}
+
+export async function deleteFreeSessionAction(
+  orgId: string,
+  sessionId: string
+): Promise<ActionResult<void>> {
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["freeSession.write"]);
+  return runTrainingAction(() =>
+    trainingService.deleteFreeSession(user.id, orgId, sessionId)
+  );
+}
