@@ -111,6 +111,10 @@ describe("SettingsTabs (/settings)", () => {
     expect(
       screen.getByRole("heading", { name: "Datos de salud (RPE y Feedback)" })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Derechos GDPR · Exportación de datos" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/próximamente/i)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Borrar cuenta" })).toBeInTheDocument();
   });
 
