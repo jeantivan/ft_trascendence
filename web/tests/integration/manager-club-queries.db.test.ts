@@ -87,8 +87,14 @@ describe("listClubMembersAndPending", () => {
     expect(data.pendingRequests).toMatchObject([
       { userId: requester.id, email: requester.email, nick: "Aspirante" },
     ]);
-    expect(data.pendingInvitations).toMatchObject([
-      { userId: invited.id, email: invited.email, nick: "Invitado" },
+    expect(data.pendingInvitations).toEqual([
+      {
+        requestId: expect.any(String),
+        userId: invited.id,
+        email: invited.email,
+        createdAt: expect.any(Date),
+      },
     ]);
+    expect(data.pendingInvitations[0]).not.toHaveProperty("nick");
   });
 });

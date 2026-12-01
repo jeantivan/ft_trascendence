@@ -12,8 +12,7 @@ import {
   revokeInvitationAction,
   type InviteByEmailActionResult,
 } from "@/lib/org/actions";
-import type { ClubPendingItem } from "@/lib/org/manager-club-queries";
-import { formatMemberLabel } from "./member-label";
+import type { ClubPendingInvitationItem } from "@/lib/org/manager-club-queries";
 import { formatDate } from "./request-status";
 
 function RevokeInvitationButton({ orgId, requestId }: { orgId: string; requestId: string }) {
@@ -51,7 +50,7 @@ function RevokeInvitationButton({ orgId, requestId }: { orgId: string; requestId
 interface ClubInvitationsSectionProps {
   orgId: string;
   deletionScheduled: boolean;
-  pendingInvitations: ClubPendingItem[];
+  pendingInvitations: ClubPendingInvitationItem[];
 }
 
 /**
@@ -143,7 +142,7 @@ export function ClubInvitationsSection({
                 className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
               >
                 <div className="flex flex-col gap-1">
-                  <p className="font-medium text-text-primary">{formatMemberLabel(invitation)}</p>
+                  <p className="font-medium text-text-primary">{invitation.email}</p>
                   <p className="text-sm text-text-secondary">
                     Invitado el {formatDate(invitation.createdAt)}
                   </p>

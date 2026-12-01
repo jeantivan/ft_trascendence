@@ -16,7 +16,6 @@ const INVITATIONS = [
     requestId: REQUEST_ID,
     userId: "00000000-0000-4000-8000-000000000004",
     email: "invitado@demo.local",
-    nick: "Carlos",
     createdAt: new Date("2026-11-20T10:00:00Z"),
   },
 ];
@@ -108,7 +107,7 @@ describe("ClubInvitationsSection", () => {
       />,
     );
 
-    const row = screen.getByText("Carlos (invitado@demo.local)").closest("li")!;
+    const row = screen.getByText("invitado@demo.local").closest("li")!;
     await act(async () => {
       fireEvent.click(within(row).getByRole("button", { name: "Revocar" }));
     });

@@ -18,10 +18,17 @@ export interface ClubPendingItem {
   createdAt: Date;
 }
 
+export interface ClubPendingInvitationItem {
+  requestId: string;
+  userId: string;
+  email: string;
+  createdAt: Date;
+}
+
 export interface ManagerClubData {
   members: ClubMemberItem[];
   pendingRequests: ClubPendingItem[];
-  pendingInvitations: ClubPendingItem[];
+  pendingInvitations: ClubPendingInvitationItem[];
 }
 
 export async function findInviteeIdByEmail(
@@ -74,20 +81,25 @@ export async function listClubMembersAndPending(
     .sort((a, b) => (a.role === b.role ? 0 : a.role === "manager" ? -1 : 1));
 
   const pendingRequests: ClubPendingItem[] = [];
-  const pendingInvitations: ClubPendingItem[] = [];
+  const pendingInvitations: ClubPendingInvitationItem[] = [];
 
   for (const row of pendingRows) {
-    const item: ClubPendingItem = {
-      requestId: row.id,
-      userId: row.user.id,
-      email: row.user.email,
-      nick: row.user.nick,
-      createdAt: row.createdAt,
-    };
     if (row.kind === "request") {
-      pendingRequests.push(item);
+      pendingRequests.push({
+        requestId: row.id,
+        userId: row.user.id,
+        email: row.user.email,
+        nick: row.user.nick,
+        createdAt: row.createdAt,
+      });
     } else {
-      pendingInvitations.push(item);
+      // Sent invitations omit nick: the account is not a club member yet (#221)
+      pendingInvitations.push({
+        requestId: row.id,
+        userId: row.user.id,
+        email: row.user.email,
+        createdAt: row.createdAt,
+      });
     }
   }
 

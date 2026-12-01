@@ -360,6 +360,9 @@ const INVITE_BY_EMAIL_SENT: InviteByEmailActionResult = {
 
 // Bind the club: inviteByEmailAction.bind(null, orgId). Field: email. Manager of the club only (#221).
 // Uses a neutral answer when the email does not exist, is blocked, is already a member or has a pending row (#149).
+// Known limit (#149): although this action returns a neutral message, a newly created invitation
+// appears in the club's "Invitaciones pendientes enviadas" list (Managers only, email without nick)
+// so the Manager can revoke it.
 export async function inviteByEmailAction(
   orgId: string,
   _prevState: unknown,
