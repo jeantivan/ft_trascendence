@@ -2,7 +2,10 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { orderedPair } from "@/lib/social/contact-pair";
-import { cancelPendingContactsWithoutSharedGroup } from "@/lib/social/cancel-pending-contacts";
+import {
+  cancelPendingContactsForUsers,
+  cancelPendingContactsWithoutSharedGroup,
+} from "@/lib/social/cancel-pending-contacts";
 
 const PREFIX = "cancel-pending-";
 let counter = 0;
@@ -63,5 +66,27 @@ describe("cancelPendingContactsWithoutSharedGroup", () => {
 
     expect(await cancel(me)).toBe(0);
     expect(await prisma.contact.count({ where: { OR: [{ userA: me }, { userB: me }] } })).toBe(2);
+  });
+});
+
+describe("cancelPendingContactsForUsers", () => {
+  it("does for many users what the single-user call does for each, in one pass", async () => {
+    const [a, b, c] = await createUsers();
+    const [d, e] = (await createUsers()).slice(0, 2);
+    // a and d still share a Group; b and c share none; e is outside the batch
+    await createGroup([a, d]);
+    await createContact(a, d, "pending"); // kept: shared Group
+    await createContact(a, e, "pending"); // cancelled: a no longer shares a Group with e
+    await createContact(b, c, "pending"); // cancelled: both in the batch, nothing shared
+    await createContact(b, e, "accepted"); // kept: accepted
+
+    const deleted = await prisma.$transaction((tx) => cancelPendingContactsForUsers(tx, [a, b, c]));
+
+    expect(deleted).toBe(2);
+    expect(await prisma.contact.count({ where: { userA: { in: [a, b, c, d, e] } } })).toBe(2);
+  });
+
+  it("does nothing for an empty list", async () => {
+    await expect(prisma.$transaction((tx) => cancelPendingContactsForUsers(tx, []))).resolves.toBe(0);
   });
 });

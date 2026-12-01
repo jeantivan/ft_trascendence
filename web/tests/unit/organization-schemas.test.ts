@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createOrganizationSchema, NAME_MAX_LENGTH, updateOrganizationSchema } from "@/lib/org/schemas";
+import {
+  createOrganizationSchema,
+  GROUP_ATTRIBUTE_MAX_LENGTH,
+  groupInputSchema,
+  NAME_MAX_LENGTH,
+  updateOrganizationSchema,
+} from "@/lib/org/schemas";
 
 const VALID = { description: "Salimos los martes", timezone: "Europe/Madrid" };
 
@@ -108,5 +114,43 @@ describe("createOrganizationSchema", () => {
     expect(
       createOrganizationSchema.safeParse({ ...NEW_CLUB, timezone: "Mars/Olympus" }).success,
     ).toBe(false);
+  });
+});
+
+describe("groupInputSchema", () => {
+  const GROUP = { name: "Maratón sub-4", level: "Intermedio", objective: "Maratón" };
+
+  it("accepts a name, a level and an objective", () => {
+    expect(groupInputSchema.safeParse(GROUP).success).toBe(true);
+  });
+
+  it("rejects a missing, empty or whitespace-only level or objective", () => {
+    expect(groupInputSchema.safeParse({ name: GROUP.name, objective: GROUP.objective }).success).toBe(false);
+    expect(groupInputSchema.safeParse({ ...GROUP, level: "" }).success).toBe(false);
+    expect(groupInputSchema.safeParse({ ...GROUP, objective: "   " }).success).toBe(false);
+  });
+
+  it("accepts 50 characters in level and objective and rejects 51", () => {
+    const ok = "a".repeat(GROUP_ATTRIBUTE_MAX_LENGTH);
+    const tooLong = "a".repeat(GROUP_ATTRIBUTE_MAX_LENGTH + 1);
+
+    expect(groupInputSchema.safeParse({ ...GROUP, level: ok, objective: ok }).success).toBe(true);
+    expect(groupInputSchema.safeParse({ ...GROUP, level: tooLong }).success).toBe(false);
+    expect(groupInputSchema.safeParse({ ...GROUP, objective: tooLong }).success).toBe(false);
+  });
+
+  it("trims the three fields and counts the length after trimming", () => {
+    const parsed = groupInputSchema.parse({
+      name: "  Grupo  ",
+      level: ` ${"a".repeat(GROUP_ATTRIBUTE_MAX_LENGTH)} `,
+      objective: "  Media  ",
+    });
+
+    expect(parsed).toEqual({ name: "Grupo", level: "a".repeat(GROUP_ATTRIBUTE_MAX_LENGTH), objective: "Media" });
+  });
+
+  it("applies the same name rules as a club", () => {
+    expect(groupInputSchema.safeParse({ ...GROUP, name: "" }).success).toBe(false);
+    expect(groupInputSchema.safeParse({ ...GROUP, name: "a".repeat(NAME_MAX_LENGTH + 1) }).success).toBe(false);
   });
 });
