@@ -5,11 +5,19 @@ import {
 } from "../../support/in-memory-training-repository";
 import { TrainingService } from "@/lib/training/training-service";
 import {
+  SESSION_ALREADY_LOGGED,
+  SESSION_LINKED_TO_EVENT,
+  TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
 } from "@/lib/training/errors";
 import {
+  CUSTOMIZED_SESSION_CREATED,
+  CUSTOMIZED_SESSION_DELETED,
+  CUSTOMIZED_SESSION_UPDATED,
+  TRAINING_SESSION_DELETED,
+  TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
@@ -619,6 +627,405 @@ describe("TrainingService", () => {
       await expect(
         service.listClubSessions(STRANGER, ORG_A)
       ).rejects.toThrow(TrainingNotFoundError);
+    });
+  });
+
+  describe("createCustomizedSession, updateManagerSession, and deleteManagerSession", () => {
+    const ATHLETE_2 = "13400000-0000-4000-8000-000000000022";
+
+    it("notifies target athlete on Customized Session CRUD with IDs only and notifies non-substituted group athletes on group session update/delete", async () => {
+      repo.addMember(ORG_A, ATHLETE_2, "athlete");
+      repo.addAthleteToGroup(ATHLETE_2, GROUP_1);
+
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        scheduledAt: new Date("2026-10-01T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      const created = await service.createCustomizedSession(MANAGER_1, ORG_A, {
+        athleteId: ATHLETE_1,
+        customizesSessionId: groupSession.id,
+        sessionType: "rodaje",
+        scheduledAt: "2026-10-01",
+        targetDistanceM: 6000,
+      });
+      expect(notifiedCalls).toHaveLength(1);
+      expect(notifiedCalls[0].tx).toBe(IN_MEMORY_TX_TOKEN);
+      expect(notifiedCalls[0].input).toEqual({
+        userId: ATHLETE_1,
+        type: CUSTOMIZED_SESSION_CREATED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: created.id,
+          athleteId: ATHLETE_1,
+        },
+      });
+
+      // Updating groupSession notifies only ATHLETE_2 (ATHLETE_1 has a substitution)
+      notifiedCalls = [];
+      const updatedGroup = await service.updateManagerSession(
+        MANAGER_1,
+        ORG_A,
+        groupSession.id,
+        { sessionType: "intervalos", targetDistanceM: 12000 }
+      );
+      expect(updatedGroup.sessionType).toBe("intervalos");
+      expect(notifiedCalls).toHaveLength(1);
+      expect(notifiedCalls[0].input).toEqual({
+        userId: ATHLETE_2,
+        type: TRAINING_SESSION_UPDATED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          groupId: GROUP_1,
+        },
+      });
+
+      // Deleting groupSession also notifies only ATHLETE_2
+      notifiedCalls = [];
+      await service.deleteManagerSession(MANAGER_1, ORG_A, groupSession.id);
+      expect(notifiedCalls).toHaveLength(1);
+      expect(notifiedCalls[0].input).toEqual({
+        userId: ATHLETE_2,
+        type: TRAINING_SESSION_DELETED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          groupId: GROUP_1,
+        },
+      });
+
+      // Updating and deleting the Customized Session notifies ATHLETE_1
+      notifiedCalls = [];
+      await service.updateManagerSession(MANAGER_1, ORG_A, created.id, {
+        targetDistanceM: 7000,
+      });
+      await service.deleteManagerSession(MANAGER_1, ORG_A, created.id);
+      expect(notifiedCalls.map((c) => c.input)).toEqual([
+        {
+          userId: ATHLETE_1,
+          type: CUSTOMIZED_SESSION_UPDATED,
+          payload: {
+            orgId: ORG_A,
+            sessionId: created.id,
+            athleteId: ATHLETE_1,
+          },
+        },
+        {
+          userId: ATHLETE_1,
+          type: CUSTOMIZED_SESSION_DELETED,
+          payload: {
+            orgId: ORG_A,
+            sessionId: created.id,
+            athleteId: ATHLETE_1,
+          },
+        },
+      ]);
+      for (const call of notifiedCalls) {
+        expect(
+          Object.keys(call.input.payload).every((key) => key.endsWith("Id"))
+        ).toBe(true);
+      }
+    });
+
+    it("emits zero notifications when deleting an orphan template session whose group was deleted", async () => {
+      const orphanSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-10-05T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      repo.deleteGroup(GROUP_1);
+
+      await service.deleteManagerSession(MANAGER_1, ORG_A, orphanSession.id);
+      expect(notifiedCalls).toHaveLength(0);
+    });
+
+    it("enforces role permissions (403 athlete, 404 outsider, 403 manager on free session) and validation/conflict errors", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-10-10T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      const freeSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "fartlek",
+        scheduledAt: new Date("2026-10-11T08:00:00.000Z"),
+        athleteId: ATHLETE_1,
+      });
+
+      await expect(
+        service.createCustomizedSession(ATHLETE_1, ORG_A, {
+          athleteId: ATHLETE_1,
+          sessionType: "rodaje",
+          scheduledAt: "2026-10-12",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.updateManagerSession(ATHLETE_1, ORG_A, groupSession.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteManagerSession(ATHLETE_1, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+
+      await expect(
+        service.createCustomizedSession(STRANGER, ORG_A, {
+          athleteId: ATHLETE_1,
+          sessionType: "rodaje",
+          scheduledAt: "2026-10-12",
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.updateManagerSession(STRANGER, ORG_A, groupSession.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.deleteManagerSession(STRANGER, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Manager cannot edit/delete Free Session (403)
+      await expect(
+        service.updateManagerSession(MANAGER_1, ORG_A, freeSession.id, {
+          sessionType: "rodaje",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteManagerSession(MANAGER_1, ORG_A, freeSession.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+
+      // Inconsistent metrics fail validation (400) on create and partial update
+      await expect(
+        service.createCustomizedSession(MANAGER_1, ORG_A, {
+          athleteId: ATHLETE_1,
+          sessionType: "rodaje",
+          scheduledAt: "2026-10-12",
+          targetDistanceM: 12000,
+          targetPaceSPerKm: 300,
+          targetDurationS: 3000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      const metricSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+        scheduledAt: new Date("2026-10-13T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await expect(
+        service.updateManagerSession(MANAGER_1, ORG_A, metricSession.id, {
+          targetDistanceM: 12000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Session linked to an active Event fails delete with 409 SESSION_LINKED_TO_EVENT
+      repo.seedLinkedEvent(metricSession.id, null);
+      await expect(
+        service.deleteManagerSession(MANAGER_1, ORG_A, metricSession.id)
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof TrainingConflictError &&
+          err.code === SESSION_LINKED_TO_EVENT
+      );
+
+      // Empty update fails validation (400)
+      await expect(
+        service.updateManagerSession(MANAGER_1, ORG_A, groupSession.id, {})
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Logged session returns 409 SESSION_ALREADY_LOGGED
+      repo.seedSessionLog(groupSession.id, ATHLETE_1);
+      await expect(
+        service.updateManagerSession(MANAGER_1, ORG_A, groupSession.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof TrainingConflictError &&
+          err.code === SESSION_ALREADY_LOGGED
+      );
+    });
+  });
+
+  describe("createFreeSession, updateFreeSession, and deleteFreeSession", () => {
+    const ATHLETE_2 = "13900000-0000-4000-8000-000000000022";
+
+    it("allows an active club athlete to create, update, and delete their own Free Sessions (including logged ones) without emitting notifications", async () => {
+      const created = await service.createFreeSession(ATHLETE_1, ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-01",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 360,
+        targetDurationS: 3600,
+      });
+
+      expect(created).toMatchObject({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "rodaje",
+        athleteId: ATHLETE_1,
+        groupId: null,
+        sourceTemplateId: null,
+        customizesSessionId: null,
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 360,
+        targetDurationS: 3600,
+      });
+
+      const updated = await service.updateFreeSession(
+        ATHLETE_1,
+        ORG_A,
+        created.id,
+        {
+          sessionType: "fartlek",
+          targetPaceSPerKm: null,
+        }
+      );
+      expect(updated.sessionType).toBe("fartlek");
+      expect(updated.targetDistanceM).toBe(10000);
+      expect(updated.targetDurationS).toBe(3600);
+      expect(updated.targetPaceSPerKm).toBeNull();
+
+      // Still editable and deletable after logging metrics
+      repo.seedSessionLog(created.id, ATHLETE_1);
+      await service.deleteFreeSession(ATHLETE_1, ORG_A, created.id);
+      expect(await service.getAthleteSchedule(ATHLETE_1, ORG_A)).toEqual([]);
+      expect(notifiedCalls).toHaveLength(0);
+    });
+
+    it("enforces permissions (#2): 403 for club manager or athlete writing template/customized, 404 for another athlete or user without club", async () => {
+      repo.addMember(ORG_A, ATHLETE_2, "athlete");
+
+      const ownFree = await service.createFreeSession(ATHLETE_1, ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-02",
+      });
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-11-03T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      const customizedSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "customized",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-11-04T08:00:00.000Z"),
+        athleteId: ATHLETE_1,
+      });
+
+      // Manager receives 403 Forbidden on create/update/delete of Free Sessions
+      await expect(
+        service.createFreeSession(MANAGER_1, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-11-05",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.updateFreeSession(MANAGER_1, ORG_A, ownFree.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteFreeSession(MANAGER_1, ORG_A, ownFree.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+
+      // User without club membership receives 404 NotFound
+      await expect(
+        service.createFreeSession(STRANGER, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-11-05",
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.updateFreeSession(STRANGER, ORG_A, ownFree.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.deleteFreeSession(STRANGER, ORG_A, ownFree.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Another athlete in the same club receives 404 NotFound
+      await expect(
+        service.updateFreeSession(ATHLETE_2, ORG_A, ownFree.id, {
+          sessionType: "cuestas",
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.deleteFreeSession(ATHLETE_2, ORG_A, ownFree.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Athlete trying to write visible template or customized session receives 403 Forbidden
+      await expect(
+        service.updateFreeSession(ATHLETE_1, ORG_A, groupSession.id, {
+          sessionType: "fartlek",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteFreeSession(ATHLETE_1, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.updateFreeSession(ATHLETE_1, ORG_A, customizedSession.id, {
+          sessionType: "fartlek",
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteFreeSession(ATHLETE_1, ORG_A, customizedSession.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+    });
+
+    it("rejects invalid payloads, inconsistent metrics, empty updates, and disallowed fields with TrainingValidationError", async () => {
+      const created = await service.createFreeSession(ATHLETE_1, ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-10",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 3000,
+      });
+
+      await expect(
+        service.createFreeSession(ATHLETE_1, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-11-11",
+          targetDistanceM: 10000,
+          targetPaceSPerKm: 300,
+          targetDurationS: 5000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      await expect(
+        service.createFreeSession(ATHLETE_1, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-11-11",
+          athleteId: ATHLETE_1,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      await expect(
+        service.updateFreeSession(ATHLETE_1, ORG_A, created.id, {})
+      ).rejects.toThrow(TrainingValidationError);
+
+      await expect(
+        service.updateFreeSession(ATHLETE_1, ORG_A, created.id, {
+          targetDistanceM: 12000,
+        })
+      ).rejects.toThrow(TrainingValidationError);
     });
   });
 });
