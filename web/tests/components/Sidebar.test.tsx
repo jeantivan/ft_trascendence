@@ -47,4 +47,10 @@ describe("Sidebar", () => {
     const nav = screen.getByRole("navigation", { name: "Principal" });
     expect(within(nav).getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/admin/accounts");
   });
+
+  it("fija la altura al viewport y mantiene visible el pie al hacer scroll", () => {
+    render(<Sidebar />);
+    const aside = screen.getByRole("complementary");
+    expect(aside).toHaveClass("md:sticky", "md:top-0", "md:h-screen", "md:overflow-y-auto");
+  });
 });
