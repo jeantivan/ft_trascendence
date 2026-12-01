@@ -1,0 +1,98 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminClubsSection } from "@/components/club/AdminClubsSection";
+import { assignManagerAction, removeManagerAction } from "@/lib/org/actions";
+import type { AdminClubSummary, ManagerCandidate } from "@/lib/org/admin-club-queries";
+
+vi.mock("@/lib/org/actions", () => ({
+  assignManagerAction: vi.fn(),
+  removeManagerAction: vi.fn(),
+}));
+
+const CLUB: AdminClubSummary = {
+  id: "org-1",
+  name: "Club Demo",
+  description: "Salimos por el Retiro",
+  timezone: "Europe/Madrid",
+  deleteAt: null,
+  memberCount: 4,
+  managers: [
+    { id: "mgr-1", nick: "Ana", email: "ana@demo.local", blocked: false },
+    { id: "mgr-2", nick: "Bloq", email: "bloq@demo.local", blocked: true },
+  ],
+};
+
+const CANDIDATES: ManagerCandidate[] = [
+  { id: "mgr-1", nick: "Ana", email: "ana@demo.local" },
+  { id: "user-3", nick: "Carlos", email: "carlos@demo.local" },
+];
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  });
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("AdminClubsSection", () => {
+  it("shows empty message when there are no clubs", () => {
+    render(<AdminClubsSection clubs={[]} candidates={CANDIDATES} />);
+
+    expect(screen.getByText("Todavía no hay clubes.")).toBeInTheDocument();
+  });
+
+  it("assigns a candidate who is not already a Manager of the club", async () => {
+    vi.mocked(assignManagerAction).mockResolvedValue({ success: true });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    expect(screen.getByText("Bloqueado")).toBeInTheDocument();
+    const select = screen.getByLabelText("Asignar Manager") as HTMLSelectElement;
+    const optionValues = Array.from(select.options).map((o) => o.value);
+    expect(optionValues).not.toContain("mgr-1");
+    expect(optionValues).toContain("user-3");
+
+    const assignButton = screen.getByRole("button", { name: "Asignar Manager" });
+    expect(assignButton).toBeDisabled();
+
+    fireEvent.change(select, { target: { value: "user-3" } });
+    expect(assignButton).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.submit(assignButton.closest("form")!);
+    });
+
+    expect(assignManagerAction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(assignManagerAction).mock.calls[0][0]).toBe("org-1");
+    expect(vi.mocked(assignManagerAction).mock.calls[0][2].get("userId")).toBe("user-3");
+    expect(screen.getByRole("status")).toHaveTextContent("Manager asignado al club.");
+  });
+
+  it("asks confirmation in a Modal before removing a Manager and shows LastManagerError", async () => {
+    vi.mocked(removeManagerAction).mockResolvedValue({
+      success: false,
+      error: "El club no puede quedarse sin Manager",
+    });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Retirar" })[0]);
+
+    expect(screen.getByText(/¿Retirar a Ana \(ana@demo.local\) como Manager\?/)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole("button", { name: "Sí, retirar" }).closest("form")!);
+    });
+
+    expect(removeManagerAction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(removeManagerAction).mock.calls[0][0]).toBe("org-1");
+    expect(vi.mocked(removeManagerAction).mock.calls[0][2].get("userId")).toBe("mgr-1");
+    expect(screen.getByRole("alert")).toHaveTextContent("El club no puede quedarse sin Manager");
+  });
+});

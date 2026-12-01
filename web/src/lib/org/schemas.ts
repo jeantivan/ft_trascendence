@@ -42,3 +42,18 @@ export const createOrganizationSchema = updateOrganizationSchema.extend({
 });
 
 export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
+
+// level and objective are required here only: the columns are nullable, so a Group
+// that predates this rule (or is written by hand) still reads fine (#151)
+export const GROUP_ATTRIBUTE_MAX_LENGTH = 50;
+
+const groupAttributeSchema = z.string().trim().min(1).max(GROUP_ATTRIBUTE_MAX_LENGTH);
+
+// What a Manager gives to create or edit a Group. Editing sends all three fields
+export const groupInputSchema = z.object({
+  name: z.string().trim().min(1).max(NAME_MAX_LENGTH),
+  level: groupAttributeSchema,
+  objective: groupAttributeSchema,
+});
+
+export type GroupInput = z.infer<typeof groupInputSchema>;
