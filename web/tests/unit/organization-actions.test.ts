@@ -205,6 +205,7 @@ describe("createOrganizationAction", () => {
     const result = await createOrganizationAction(null, formWith(NEW_CLUB_FORM));
 
     expect(result).toEqual({ success: true, orgId: ORG_ID });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(createOrganization).toHaveBeenCalledWith("admin-from-session", {
       name: "Club nuevo",
       description: "Salimos los viernes",
@@ -333,6 +334,7 @@ describe.each([
     const result = await action(ORG_ID, null, formWith({ userId: USER_ID, adminId: "someone-else" }));
 
     expect(result).toEqual({ success: true });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(serviceMethod).toHaveBeenCalledWith("admin-from-session", ORG_ID, USER_ID);
   });
 
