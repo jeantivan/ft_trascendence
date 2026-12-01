@@ -210,4 +210,45 @@ describe("/club page", () => {
     expect(screen.getByRole("heading", { name: "Directorio de clubes" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Solicitar" })).toHaveLength(2);
   });
+
+  describe("with two clubs and ?org on the second one", () => {
+    const CLUB_B = { ...CLUB_A, id: CLUB_B_ID, name: "Club Sur", description: "Series en pista" };
+    const TWO_CLUBS = [
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete" as const, isLastManager: false },
+      { orgId: CLUB_B_ID, name: CLUB_B.name, role: "athlete" as const, isLastManager: false },
+    ];
+
+    beforeEach(() => {
+      vi.mocked(getMyClubs).mockResolvedValue(TWO_CLUBS);
+      vi.mocked(getOrganizationPage).mockImplementation(async (orgId: string) =>
+        orgId === CLUB_B_ID ? CLUB_B : CLUB_A,
+      );
+    });
+
+    it("shows the selected club and links the directory with that club", async () => {
+      render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_B_ID }) }));
+
+      expect(getOrganizationPage).toHaveBeenCalledWith(CLUB_B_ID);
+      expect(getOrganizationPage).not.toHaveBeenCalledWith(CLUB_A_ID);
+      expect(screen.getByRole("heading", { level: 1, name: "Club Sur" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Club activo")).toHaveValue(CLUB_B_ID);
+      expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
+        "href",
+        `/club?view=directory&org=${CLUB_B_ID}`,
+      );
+    });
+
+    it("keeps the selected club in Volver a mi club and the Miembro badges on the directory", async () => {
+      render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_B_ID }) }));
+
+      expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
+        "href",
+        `/club?org=${CLUB_B_ID}`,
+      );
+      for (const name of ["Club Norte", "Club Sur"]) {
+        const row = screen.getByText(name).closest("li")!;
+        expect(within(row).getByText("Miembro")).toBeInTheDocument();
+      }
+    });
+  });
 });
