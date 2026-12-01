@@ -1,13 +1,17 @@
 import { AdminClubsSection } from "@/components/club/AdminClubsSection";
 import { ClubDirectory } from "@/components/club/ClubDirectory";
+import { ClubHeader } from "@/components/club/ClubHeader";
+import { ClubInvitationsSection } from "@/components/club/ClubInvitationsSection";
+import { ClubMembersSection } from "@/components/club/ClubMembersSection";
+import { ClubRequestsSection } from "@/components/club/ClubRequestsSection";
+import { ClubSelector } from "@/components/club/ClubSelector";
 import { CreateClubForm } from "@/components/club/CreateClubForm";
 import { PendingInvitations } from "@/components/club/PendingInvitations";
 import { SentRequests } from "@/components/club/SentRequests";
-import { ClubHeader } from "@/components/club/ClubHeader";
-import { ClubSelector } from "@/components/club/ClubSelector";
 import {
   getAdminClubWorkspace,
   getCatalog,
+  getManagerClubData,
   getMyClubs,
   getMyMembershipRequests,
   getOrganizationPage,
@@ -41,6 +45,36 @@ export default async function ClubPage({ searchParams }: { searchParams: Promise
   if (myClubs.length > 0) {
     const { org } = await searchParams;
     const membership = myClubs.find((club) => club.orgId === org) ?? myClubs[0];
+    if (membership.role === "manager") {
+      const [club, managerData] = await Promise.all([
+        getOrganizationPage(membership.orgId),
+        getManagerClubData(membership.orgId),
+      ]);
+      return (
+        <div className="flex flex-col gap-6">
+          <ClubSelector clubs={myClubs} currentOrgId={membership.orgId} />
+          <ClubHeader club={club} membership={membership} />
+          <ClubRequestsSection
+            key={`requests-${membership.orgId}`}
+            orgId={membership.orgId}
+            pendingRequests={managerData.pendingRequests}
+          />
+          <ClubInvitationsSection
+            key={`invitations-${membership.orgId}`}
+            orgId={membership.orgId}
+            deletionScheduled={club.deleteAt !== null}
+            pendingInvitations={managerData.pendingInvitations}
+          />
+          <ClubMembersSection
+            key={`members-${membership.orgId}`}
+            orgId={membership.orgId}
+            currentUserId={user.id}
+            members={managerData.members}
+          />
+        </div>
+      );
+    }
+
     const club = await getOrganizationPage(membership.orgId);
     return (
       <div className="flex flex-col gap-6">

@@ -4,6 +4,8 @@ import {
   assignManagerAction,
   cancelOrganizationDeletionAction,
   createOrganizationAction,
+  expelMemberAction,
+  inviteByEmailAction,
   inviteUserAction,
   leaveClubAction,
   removeManagerAction,
@@ -15,7 +17,7 @@ import {
   withdrawRequestAction,
 } from "@/lib/org/actions";
 import { requireAuth } from "@/lib/permissions/require-auth";
-import { NotMemberError } from "@/lib/org/club-exit";
+import { CannotExpelSelfError, NotMemberError } from "@/lib/org/club-exit";
 import {
   AlreadyManagerError,
   AlreadyMemberError,
@@ -52,12 +54,15 @@ const withdrawRequest = vi.hoisted(() => vi.fn());
 const answerInvitation = vi.hoisted(() => vi.fn());
 const reviewRequest = vi.hoisted(() => vi.fn());
 const leaveClub = vi.hoisted(() => vi.fn());
+const expelMember = vi.hoisted(() => vi.fn());
+const findInviteeIdByEmail = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/permissions/require-admin", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
+vi.mock("@/lib/org/manager-club-queries", () => ({ findInviteeIdByEmail }));
 // Real error classes, fake service: the schema does not run here, so a ZodError is simulated
 // and these tests check what the action passes on and how it translates errors
 vi.mock("@/lib/org/organization-service", async (importOriginal) => ({
@@ -76,6 +81,7 @@ vi.mock("@/lib/org/organization-service", async (importOriginal) => ({
     answerInvitation = answerInvitation;
     reviewRequest = reviewRequest;
     leaveClub = leaveClub;
+    expelMember = expelMember;
   },
 }));
 
@@ -671,5 +677,220 @@ describe("leaveClubAction", () => {
     await expect(leaveClubAction(ORG_ID)).rejects.toThrow("database down");
 
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("manager actions in /club refresh the view", () => {
+  const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
+  const USER_ID = "00000000-0000-4000-8000-000000000003";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: MANAGER, role: "manager" });
+  });
+
+  it("revalidates /club after inviteUserAction, revokeInvitationAction and reviewRequestAction succeed", async () => {
+    inviteUser.mockResolvedValue({});
+    revokeInvitation.mockResolvedValue(undefined);
+    reviewRequest.mockResolvedValue(undefined);
+
+    await inviteUserAction(ORG_ID, undefined, formWith({ userId: USER_ID }));
+    await revokeInvitationAction(ORG_ID, undefined, formWith({ requestId: REQUEST_ID }));
+    await reviewRequestAction(ORG_ID, undefined, formWith({ requestId: REQUEST_ID, decision: "approve" }));
+
+    expect(revalidatePath).toHaveBeenCalledTimes(3);
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
+  });
+
+  it("does not revalidate when a Manager action fails", async () => {
+    reviewRequest.mockRejectedValue(new MembershipRequestNotPendingError());
+
+    await expect(
+      reviewRequestAction(ORG_ID, undefined, formWith({ requestId: REQUEST_ID, decision: "reject" })),
+    ).resolves.toEqual({ success: false, error: "La solicitud ya está resuelta" });
+
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("inviteByEmailAction", () => {
+  const USER_ID = "00000000-0000-4000-8000-000000000003";
+  const NEUTRAL = {
+    success: true,
+    message: "Si existe una cuenta activa con ese correo y aún no forma parte del club, recibirá la invitación.",
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: MANAGER, role: "manager" });
+  });
+
+  it("checks invitation.manage, looks up normalized email, invites the user and revalidates /club", async () => {
+    findInviteeIdByEmail.mockResolvedValue(USER_ID);
+    inviteUser.mockResolvedValue({});
+
+    const result = await inviteByEmailAction(
+      ORG_ID.toUpperCase(),
+      undefined,
+      formWith({ email: "  Atleta@Demo.Local " }),
+    );
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID.toUpperCase(), ORG_ROLES["invitation.manage"]);
+    expect(findInviteeIdByEmail).toHaveBeenCalledWith("atleta@demo.local");
+    expect(inviteUser).toHaveBeenCalledWith(MANAGER.id, ORG_ID, USER_ID);
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
+    expect(result).toEqual(NEUTRAL);
+  });
+
+  it("propagates permission rejection without looking up or inviting", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new ForbiddenSignal());
+
+    await expect(inviteByEmailAction(ORG_ID, undefined, formWith({ email: "a@b.com" }))).rejects.toBeInstanceOf(
+      ForbiddenSignal,
+    );
+    expect(findInviteeIdByEmail).not.toHaveBeenCalled();
+    expect(inviteUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed orgId without looking up", async () => {
+    await expect(inviteByEmailAction("bad-id", undefined, formWith({ email: "a@b.com" }))).resolves.toEqual({
+      success: false,
+      error: "Club no válido",
+    });
+    expect(findInviteeIdByEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["empty", formWith({ email: "   " })],
+    ["invalid format", formWith({ email: "not-an-email" })],
+    ["missing", new FormData()],
+    ["a file", fileForm("email")],
+  ])("rejects an email that is %s", async (_label, form) => {
+    await expect(inviteByEmailAction(ORG_ID, undefined, form)).resolves.toEqual({
+      success: false,
+      error: "Introduce un correo electrónico válido",
+    });
+    expect(findInviteeIdByEmail).not.toHaveBeenCalled();
+    expect(inviteUser).not.toHaveBeenCalled();
+  });
+
+  it("returns the same neutral answer when no account exists for the email", async () => {
+    findInviteeIdByEmail.mockResolvedValue(null);
+
+    const result = await inviteByEmailAction(ORG_ID, undefined, formWith({ email: "unknown@demo.local" }));
+
+    expect(result).toEqual(NEUTRAL);
+    expect(inviteUser).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["blocked or hidden user", new UserNotFoundError()],
+    ["already a member", new AlreadyMemberError()],
+    ["already has a pending invitation or request", new RequestAlreadyPendingError()],
+  ])("returns the same neutral answer when the invitee is %s", async (_label, error) => {
+    findInviteeIdByEmail.mockResolvedValue(USER_ID);
+    inviteUser.mockRejectedValue(error);
+
+    const result = await inviteByEmailAction(ORG_ID, undefined, formWith({ email: "atleta@demo.local" }));
+
+    expect(result).toEqual(NEUTRAL);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new OrganizationNotFoundError(), "El club ya no existe"],
+    [new OrganizationDeletionAlreadyScheduledError(), "El club tiene el borrado programado"],
+  ])("reports club-level error %o", async (error, message) => {
+    findInviteeIdByEmail.mockResolvedValue(USER_ID);
+    inviteUser.mockRejectedValue(error);
+
+    await expect(inviteByEmailAction(ORG_ID, undefined, formWith({ email: "atleta@demo.local" }))).resolves.toEqual({
+      success: false,
+      error: message,
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("propagates unexpected errors", async () => {
+    findInviteeIdByEmail.mockRejectedValue(new Error("database down"));
+
+    await expect(inviteByEmailAction(ORG_ID, undefined, formWith({ email: "atleta@demo.local" }))).rejects.toThrow(
+      "database down",
+    );
+  });
+});
+
+describe("expelMemberAction", () => {
+  const USER_ID = "00000000-0000-4000-8000-000000000003";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: MANAGER, role: "manager" });
+  });
+
+  it("checks member.expel, expels the member with lower-cased ids and refreshes /club", async () => {
+    expelMember.mockResolvedValue(undefined);
+
+    const result = await expelMemberAction(
+      ORG_ID.toUpperCase(),
+      undefined,
+      formWith({ userId: USER_ID.toUpperCase() }),
+    );
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID.toUpperCase(), ORG_ROLES["member.expel"]);
+    expect(expelMember).toHaveBeenCalledWith({ id: MANAGER.id, role: "manager" }, ORG_ID, USER_ID);
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
+    expect(result).toEqual({ success: true });
+  });
+
+  it("passes admin role when called by an Admin", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
+    expelMember.mockResolvedValue(undefined);
+
+    await expect(expelMemberAction(ORG_ID, undefined, formWith({ userId: USER_ID }))).resolves.toEqual({
+      success: true,
+    });
+    expect(expelMember).toHaveBeenCalledWith({ id: ADMIN.id, role: "admin" }, ORG_ID, USER_ID);
+  });
+
+  it("propagates permission rejection without calling expelMember", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new ForbiddenSignal());
+
+    await expect(expelMemberAction(ORG_ID, undefined, formWith({ userId: USER_ID }))).rejects.toBeInstanceOf(
+      ForbiddenSignal,
+    );
+    expect(expelMember).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed orgId or userId without calling expelMember", async () => {
+    await expect(expelMemberAction("bad", undefined, formWith({ userId: USER_ID }))).resolves.toEqual({
+      success: false,
+      error: "Club no válido",
+    });
+    await expect(expelMemberAction(ORG_ID, undefined, formWith({ userId: "bad" }))).resolves.toEqual({
+      success: false,
+      error: "Usuario no válido",
+    });
+    expect(expelMember).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new CannotExpelSelfError(), "No puedes expulsarte a ti mismo del club"],
+    [new NotMemberError(), "El usuario ya no es miembro del club"],
+  ])("translates domain error %o without revalidating", async (error, message) => {
+    expelMember.mockRejectedValue(error);
+
+    await expect(expelMemberAction(ORG_ID, undefined, formWith({ userId: USER_ID }))).resolves.toEqual({
+      success: false,
+      error: message,
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("propagates unexpected errors", async () => {
+    expelMember.mockRejectedValue(new Error("database down"));
+
+    await expect(expelMemberAction(ORG_ID, undefined, formWith({ userId: USER_ID }))).rejects.toThrow("database down");
   });
 });
