@@ -178,7 +178,11 @@ export function ExportDataSection({ initialExport = null }: ExportDataSectionPro
             el enlace de descarga se envía únicamente a tu correo electrónico.
           </p>
         </div>
-        {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+        {badge && (
+          <Badge variant={badge.variant} className="w-fit">
+            {badge.label}
+          </Badge>
+        )}
       </div>
 
       {exportState?.status === "pending" && (

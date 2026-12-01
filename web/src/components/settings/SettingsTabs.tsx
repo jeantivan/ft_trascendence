@@ -91,7 +91,7 @@ export function SettingsTabs({
         />
       </TabsContent>
 
-      <TabsContent value="privacidad" className="flex flex-col gap-6">
+      <TabsContent value="privacidad" keepMounted className="flex flex-col gap-6">
         <PrivacySettingsSection profile={profile} activeExport={activeExport} />
       </TabsContent>
     </Tabs>
