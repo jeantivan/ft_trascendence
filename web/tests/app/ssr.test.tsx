@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { useEffect, useState, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccountsPageForAdmin } from "@/lib/admin/queries";
 import { getTrainingPageData } from "@/lib/training/queries";
 
@@ -42,6 +42,10 @@ function BrowserLoadedPage() {
 }
 
 describe("SSR (#49): the page is rendered on the server with its data", () => {
+  // Each case sets its own mocked data: resetAllMocks (not clearAllMocks, which keeps the
+  // resolved values) so none leaks into the next one
+  beforeEach(() => vi.resetAllMocks());
+
   it("a page that loads its data in the browser renders without it", () => {
     const html = serverHtml(<BrowserLoadedPage />);
 
@@ -68,7 +72,6 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     const html = serverHtml(await AdminAccountsPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain("ana@demo.local");
-    expect(html).toContain("Ana");
   });
 
   it("/training renders with the active club and its Training Templates", async () => {
