@@ -7,6 +7,7 @@ import {
   type GroupRepository,
 } from "@/lib/org/group-repository";
 import { OrganizationNotFoundError, UserNotFoundError } from "@/lib/org/club-locks";
+import { BlockedAccountError } from "@/lib/org/organization-repository";
 
 // A valid id that nothing has
 const UNKNOWN_ID = "33333333-3333-4333-8333-333333333333";
@@ -16,6 +17,7 @@ export interface GroupFixture {
   createClub(): Promise<string>;
   // A user that is an Athlete (or Manager) of the club; "none" is a user of no club
   createUser(role: "athlete" | "manager" | "none", orgId?: string): Promise<string>;
+  blockUser(userId: string): Promise<void>;
 }
 
 // The order the database gives these names: by code point, so capitals before lower case and
@@ -158,6 +160,27 @@ export function runGroupRepositoryContract(name: string, createFixture: () => Gr
       await expect(repo.addMember(orgId, id, UNKNOWN_ID)).rejects.toBeInstanceOf(UserNotFoundError);
       await expect(repo.addMember(UNKNOWN_ID, id, athlete)).rejects.toBeInstanceOf(OrganizationNotFoundError);
       await expect(repo.addMember(orgId, UNKNOWN_ID, athlete)).rejects.toBeInstanceOf(GroupNotFoundError);
+    });
+
+    it("addMember refuses a blocked Athlete of the club with BlockedAccountError and leaves the Group empty", async () => {
+      const { repo, createClub, createUser, blockUser } = createFixture();
+      const orgId = await createClub();
+      const { id } = await repo.createGroup(orgId, INPUT);
+      const athlete = await createUser("athlete", orgId);
+      await blockUser(athlete);
+
+      await expect(repo.addMember(orgId, id, athlete)).rejects.toBeInstanceOf(BlockedAccountError);
+      await expect(repo.listMemberIds(orgId, id)).resolves.toEqual([]);
+    });
+
+    it("addMember answers NotClubAthleteError (not BlockedAccountError) for a blocked outsider", async () => {
+      const { repo, createClub, createUser, blockUser } = createFixture();
+      const orgId = await createClub();
+      const { id } = await repo.createGroup(orgId, INPUT);
+      const outsider = await createUser("none");
+      await blockUser(outsider);
+
+      await expect(repo.addMember(orgId, id, outsider)).rejects.toBeInstanceOf(NotClubAthleteError);
     });
 
     it("removeMember takes the Athlete out of that Group only", async () => {

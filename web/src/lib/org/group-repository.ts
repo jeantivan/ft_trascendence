@@ -124,7 +124,7 @@ export class PrismaGroupRepository implements GroupRepository {
     }, READ_COMMITTED);
   }
 
-  // Known limit: the Athletes' user rows are not locked (ADR 0004 order is users, then club):
+  // Known limit (#238): the Athletes' user rows are not locked (ADR 0004 order is users, then club):
   // only the club is, and the Contacts are deleted by key without touching the users. An
   // Athlete deleting their account at that very moment waits for or follows this transaction.
   async deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void> {

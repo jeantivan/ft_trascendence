@@ -4,10 +4,8 @@ import { prisma } from "@/lib/prisma";
 import {
   AlreadyGroupMemberError,
   GroupNotFoundError,
-  NotClubAthleteError,
   PrismaGroupRepository,
 } from "@/lib/org/group-repository";
-import { BlockedAccountError } from "@/lib/org/organization-repository";
 import { runGroupRepositoryContract } from "../support/group-repository-contract";
 
 const PREFIX = "group-repository-";
@@ -31,6 +29,10 @@ async function createUser(role: "athlete" | "manager" | "none", orgId?: string):
   return user.id;
 }
 
+async function blockUser(userId: string): Promise<void> {
+  await prisma.user.update({ where: { id: userId }, data: { blockedAt: new Date() } });
+}
+
 const INPUT = { name: "Grupo", level: "Intermedio", objective: "Maratón" };
 
 afterEach(async () => {
@@ -49,7 +51,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-runGroupRepositoryContract("Prisma", () => ({ repo: repository, createClub, createUser }));
+runGroupRepositoryContract("Prisma", () => ({ repo: repository, createClub, createUser, blockUser }));
 
 // What the contract cannot see: Contacts, sessions, audit rows and locks only exist in the database
 describe("PrismaGroupRepository", () => {
@@ -106,26 +108,6 @@ describe("PrismaGroupRepository", () => {
     await expect(prisma.contact.findMany({ select: { status: true }, where: { requestedBy: x } })).resolves.toEqual([
       { status: "accepted" },
     ]);
-  });
-
-  it("addMember refuses a blocked Athlete and leaves the Group as it was", async () => {
-    const orgId = await createClub();
-    const group = await repository.createGroup(orgId, INPUT);
-    const athlete = await createUser("athlete", orgId);
-    await prisma.user.update({ where: { id: athlete }, data: { blockedAt: new Date() } });
-
-    await expect(repository.addMember(orgId, group.id, athlete)).rejects.toBeInstanceOf(BlockedAccountError);
-
-    await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([]);
-  });
-
-  it("addMember answers NotClubAthleteError (not BlockedAccountError) for a blocked outsider", async () => {
-    const orgId = await createClub();
-    const group = await repository.createGroup(orgId, INPUT);
-    const outsider = await createUser("none");
-    await prisma.user.update({ where: { id: outsider }, data: { blockedAt: new Date() } });
-
-    await expect(repository.addMember(orgId, group.id, outsider)).rejects.toBeInstanceOf(NotClubAthleteError);
   });
 
   it("addMember still works for an Athlete of a club with a scheduled deletion (not a new member)", async () => {

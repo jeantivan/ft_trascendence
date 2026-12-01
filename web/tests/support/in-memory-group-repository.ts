@@ -8,6 +8,7 @@ import {
   type GroupRepository,
 } from "@/lib/org/group-repository";
 import { OrganizationNotFoundError, UserNotFoundError } from "@/lib/org/club-locks";
+import { BlockedAccountError } from "@/lib/org/organization-repository";
 import { normalizeId, type GroupInput } from "@/lib/org/schemas";
 
 type Role = "athlete" | "manager";
@@ -20,6 +21,7 @@ interface StoredGroup extends GroupInput {
 // Like the Prisma implementation, without the database: the fixture registers the clubs and users
 export class InMemoryGroupRepository implements GroupRepository {
   private users = new Set<string>();
+  private blocked = new Set<string>();
   private clubs = new Map<string, Map<string, Role>>();
   private groups = new Map<string, StoredGroup>();
   // The users whose pending Contacts were reviewed, in order (the Contacts only exist in the database)
@@ -38,6 +40,10 @@ export class InMemoryGroupRepository implements GroupRepository {
     this.users.add(id);
     if (role && orgId) this.clubs.get(orgId)?.set(id, role);
     return id;
+  }
+
+  blockUser(userId: string): void {
+    this.blocked.add(normalizeId(userId));
   }
 
   private club(orgId: string): Map<string, Role> {
@@ -139,7 +145,9 @@ export class InMemoryGroupRepository implements GroupRepository {
     groupId = normalizeId(groupId);
     userId = normalizeId(userId);
     const { club, group } = this.target(orgId, groupId, userId);
+    // Membership before isBlocked: matches Prisma anti-enumeration order
     if (club.get(userId) !== "athlete") throw new NotClubAthleteError();
+    if (this.blocked.has(userId)) throw new BlockedAccountError();
     if (group.members.has(userId)) throw new AlreadyGroupMemberError();
     group.members.add(userId);
   }

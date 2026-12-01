@@ -8,6 +8,7 @@ runGroupRepositoryContract("in memory", () => {
     repo,
     createClub: async () => repo.addClub(),
     createUser: async (role, orgId) => repo.addUser(role === "none" ? null : role, orgId),
+    blockUser: async (userId) => repo.blockUser(userId),
   };
 });
 
