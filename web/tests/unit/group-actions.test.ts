@@ -16,6 +16,7 @@ import {
   GroupNotFoundError,
   NotClubAthleteError,
   OrganizationNotFoundError,
+  UserNotFoundError,
 } from "@/lib/org/group-service";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
@@ -204,6 +205,20 @@ describe("members", () => {
 
     expect(notAthlete).toEqual({ success: false, error: "Solo se puede añadir a un Athlete del club" });
     expect(already).toEqual({ success: false, error: "El Athlete ya está en el grupo" });
+  });
+
+  it("hides whether an unknown external userId exists behind the same club/group error", async () => {
+    addMember.mockRejectedValueOnce(new UserNotFoundError());
+    removeMember.mockRejectedValueOnce(new UserNotFoundError());
+
+    await expect(addGroupMemberAction(ORG_ID, GROUP_ID, null, formWith(MEMBER_FORM))).resolves.toEqual({
+      success: false,
+      error: "Solo se puede añadir a un Athlete del club",
+    });
+    await expect(removeGroupMemberAction(ORG_ID, GROUP_ID, null, formWith(MEMBER_FORM))).resolves.toEqual({
+      success: false,
+      error: "El Athlete no está en el grupo",
+    });
   });
 
   it("explains that a blocked account cannot be added", async () => {

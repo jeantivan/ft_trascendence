@@ -33,7 +33,12 @@ export async function cancelPendingContactsForUsers(
         });
   const membersOf = new Map<string, string[]>();
   for (const { groupId, userId } of everyone) {
-    membersOf.set(groupId, [...(membersOf.get(groupId) ?? []), userId]);
+    let list = membersOf.get(groupId);
+    if (!list) {
+      list = [];
+      membersOf.set(groupId, list);
+    }
+    list.push(userId);
   }
   // For each user: the people who still share at least one Group with them
   const groupMates = new Map<string, Set<string>>(userIds.map((id) => [id, new Set<string>()]));
@@ -54,6 +59,6 @@ export async function cancelPendingContactsForUsers(
   );
   if (doomed.length === 0) return 0;
 
-  const deleted = await tx.contact.deleteMany({ where: { OR: doomed } });
+  const deleted = await tx.contact.deleteMany({ where: { status: "pending", OR: doomed } });
   return deleted.count;
 }

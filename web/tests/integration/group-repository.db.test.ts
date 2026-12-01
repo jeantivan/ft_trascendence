@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import {
   AlreadyGroupMemberError,
   GroupNotFoundError,
+  NotClubAthleteError,
   PrismaGroupRepository,
 } from "@/lib/org/group-repository";
 import { BlockedAccountError } from "@/lib/org/organization-repository";
@@ -116,6 +117,15 @@ describe("PrismaGroupRepository", () => {
     await expect(repository.addMember(orgId, group.id, athlete)).rejects.toBeInstanceOf(BlockedAccountError);
 
     await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([]);
+  });
+
+  it("addMember answers NotClubAthleteError (not BlockedAccountError) for a blocked outsider", async () => {
+    const orgId = await createClub();
+    const group = await repository.createGroup(orgId, INPUT);
+    const outsider = await createUser("none");
+    await prisma.user.update({ where: { id: outsider }, data: { blockedAt: new Date() } });
+
+    await expect(repository.addMember(orgId, group.id, outsider)).rejects.toBeInstanceOf(NotClubAthleteError);
   });
 
   it("addMember still works for an Athlete of a club with a scheduled deletion (not a new member)", async () => {

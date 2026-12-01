@@ -67,9 +67,6 @@ function groupErrorResult(error: unknown): { success: false; error: string } {
   if (error instanceof OrganizationNotFoundError) {
     return { success: false, error: "El club ya no existe" };
   }
-  if (error instanceof UserNotFoundError) {
-    return { success: false, error: "El usuario no existe" };
-  }
   if (error instanceof BlockedAccountError) {
     return { success: false, error: "La cuenta está bloqueada y no puede añadirse a un grupo" };
   }
@@ -166,7 +163,7 @@ export async function addGroupMemberAction(
   formData: FormData
 ): Promise<GroupActionResult> {
   await requireOrgRole(orgId, ORG_ROLES["group.write"]);
-  return changeMember(orgId, groupId, formData, (club, group, user) =>
+  return changeMember(orgId, groupId, formData, "Solo se puede añadir a un Athlete del club", (club, group, user) =>
     groupService.addMember(club, group, user)
   );
 }
@@ -179,7 +176,7 @@ export async function removeGroupMemberAction(
   formData: FormData
 ): Promise<GroupActionResult> {
   await requireOrgRole(orgId, ORG_ROLES["group.write"]);
-  return changeMember(orgId, groupId, formData, (club, group, user) =>
+  return changeMember(orgId, groupId, formData, "El Athlete no está en el grupo", (club, group, user) =>
     groupService.removeMember(club, group, user)
   );
 }
@@ -188,6 +185,7 @@ async function changeMember(
   orgId: string,
   groupId: string,
   formData: FormData,
+  userNotFoundError: string,
   change: (orgId: string, groupId: string, userId: string) => Promise<void>
 ): Promise<GroupActionResult> {
   const club = idSchema.safeParse(orgId);
@@ -202,6 +200,10 @@ async function changeMember(
   try {
     await change(club.data, group.data, user.data);
   } catch (error) {
+    // Same answer as non-athlete / non-member so Managers cannot probe external user UUIDs
+    if (error instanceof UserNotFoundError) {
+      return { success: false, error: userNotFoundError };
+    }
     return groupErrorResult(error);
   }
   revalidatePath("/club");

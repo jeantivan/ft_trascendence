@@ -197,7 +197,7 @@ export class PrismaGroupRepository implements GroupRepository {
       const { isBlocked } = await lockUserThenClub(tx, orgId, userId);
       const group = await tx.group.findFirst({ where: { id: groupId, orgId }, select: { id: true } });
       if (!group) throw new GroupNotFoundError();
-      if (isBlocked) throw new BlockedAccountError();
+      // Membership before isBlocked: a Manager must not learn whether an outsider account is blocked.
       // A scheduled deletion of the club does not stop this: the Athlete is already a member,
       // and only new members are refused in the notice period (#217)
       const membership = await tx.membership.findUnique({
@@ -205,6 +205,7 @@ export class PrismaGroupRepository implements GroupRepository {
         select: { role: true },
       });
       if (membership?.role !== "athlete") throw new NotClubAthleteError();
+      if (isBlocked) throw new BlockedAccountError();
       const already = await tx.groupMember.findUnique({
         where: { groupId_userId: { groupId, userId } },
         select: { userId: true },
