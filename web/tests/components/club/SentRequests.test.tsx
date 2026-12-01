@@ -48,6 +48,7 @@ describe("SentRequests", () => {
     const pendingRow = screen.getByText("Club Pendiente").closest("li")!;
     expect(pendingRow).toHaveTextContent("Enviada el 24/11/2026");
     expect(within(pendingRow).getByText("Pendiente")).toBeInTheDocument();
+    expect(pendingRow.querySelector('input[name="requestId"]')).toHaveValue(REQUESTS[0].id);
     expect(within(pendingRow).getByRole("button", { name: "Retirar" })).toBeInTheDocument();
 
     const rejectedRow = screen.getByText("Club Rechazado").closest("li")!;

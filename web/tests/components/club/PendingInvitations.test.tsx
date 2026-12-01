@@ -30,6 +30,7 @@ describe("PendingInvitations", () => {
     expect(screen.getByRole("heading", { name: "Invitaciones recibidas" })).toBeInTheDocument();
     const row = screen.getByText("Club Norte").closest("li")!;
     expect(row).toHaveTextContent("Te invitó el 25/11/2026");
+    expect(row.querySelector('input[name="requestId"]')).toHaveValue(INVITATIONS[0].id);
     expect(within(row).getByRole("button", { name: "Aceptar" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Rechazar" })).toBeInTheDocument();
   });
