@@ -1,0 +1,35 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClubSelector } from "@/components/club/ClubSelector";
+
+const push = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+}));
+
+const CLUB_A = { orgId: "11111111-1111-4111-8111-111111111111", name: "Club Norte", role: "manager" as const, isLastManager: false };
+const CLUB_B = { orgId: "22222222-2222-4222-8222-222222222222", name: "Club Sur", role: "athlete" as const, isLastManager: false };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("ClubSelector", () => {
+  it("renders nothing when the user belongs to a single club", () => {
+    const { container } = render(<ClubSelector clubs={[CLUB_A]} currentOrgId={CLUB_A.orgId} />);
+
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("shows the active club select and navigates with ?org on change", () => {
+    render(<ClubSelector clubs={[CLUB_A, CLUB_B]} currentOrgId={CLUB_A.orgId} />);
+
+    const select = screen.getByLabelText("Club activo") as HTMLSelectElement;
+    expect(select.value).toBe(CLUB_A.orgId);
+
+    fireEvent.change(select, { target: { value: CLUB_B.orgId } });
+
+    expect(push).toHaveBeenCalledWith(`/club?org=${CLUB_B.orgId}`);
+  });
+});
