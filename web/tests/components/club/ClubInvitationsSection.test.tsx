@@ -14,7 +14,6 @@ const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
 const INVITATIONS = [
   {
     requestId: REQUEST_ID,
-    userId: "00000000-0000-4000-8000-000000000004",
     email: "invitado@demo.local",
     createdAt: new Date("2026-11-20T10:00:00Z"),
   },

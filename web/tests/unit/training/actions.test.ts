@@ -14,6 +14,9 @@ import {
   createCustomizedSessionAction,
   updateManagerSessionAction,
   deleteManagerSessionAction,
+  createFreeSessionAction,
+  updateFreeSessionAction,
+  deleteFreeSessionAction,
 } from "@/lib/training/actions";
 import {
   SESSION_ALREADY_LOGGED,
@@ -803,6 +806,160 @@ describe("Training Server Actions", () => {
         deleteManagerSessionAction(ORG_A, "13800000-0000-4000-8000-000000000999")
       ).rejects.toThrow("NEXT_NOT_FOUND");
       expect(notFound).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("Athlete Free Session actions (#139)", () => {
+    const GROUP_1 = "13900000-0000-4000-8000-000000000041";
+    const OTHER_ATHLETE = "13900000-0000-4000-8000-000000000022";
+
+    beforeEach(() => {
+      repo.addMember(ORG_A, OTHER_ATHLETE, "athlete");
+      repo.addGroup(ORG_A, GROUP_1);
+      repo.addAthleteToGroup(ATHLETE_USER.id, GROUP_1);
+    });
+
+    it("uses freeSession.write to create, update, and delete the athlete's own Free Session without notifying", async () => {
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const created = await createFreeSessionAction(ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-15",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 360,
+        targetDurationS: 3600,
+      });
+      expect(requireOrgRole).toHaveBeenCalledWith(
+        ORG_A,
+        ORG_ROLES["freeSession.write"]
+      );
+      expect(created.success).toBe(true);
+      if (!created.success) {
+        return;
+      }
+      expect(created.data.origin).toBe("free");
+      expect(created.data.athleteId).toBe(ATHLETE_USER.id);
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const updated = await updateFreeSessionAction(ORG_A, created.data.id, {
+        sessionType: "fartlek",
+        targetPaceSPerKm: null,
+      });
+      expect(updated.success).toBe(true);
+      if (updated.success) {
+        expect(updated.data.sessionType).toBe("fartlek");
+        expect(updated.data.targetDistanceM).toBe(10000);
+        expect(updated.data.targetPaceSPerKm).toBeNull();
+      }
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const deleted = await deleteFreeSessionAction(ORG_A, created.data.id);
+      expect(deleted.success).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("returns { success: false, error } on validation or merged metric coherence errors", async () => {
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const invalidCreate = await createFreeSessionAction(ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-11-15",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 360,
+        targetDurationS: 7200,
+      });
+      expect(invalidCreate.success).toBe(false);
+
+      const session = repo.seedSession({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 360,
+        targetDurationS: 3600,
+        scheduledAt: new Date("2026-11-16T08:00:00.000Z"),
+        athleteId: ATHLETE_USER.id,
+      });
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const invalidPartialUpdate = await updateFreeSessionAction(
+        ORG_A,
+        session.id,
+        { targetDistanceM: 5000 }
+      );
+      expect(invalidPartialUpdate.success).toBe(false);
+    });
+
+    it("propagates 403/404 from requireOrgRole and translates domain forbidden/notFound errors", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-11-17T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      const otherAthleteFree = repo.seedSession({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-11-18T08:00:00.000Z"),
+        athleteId: OTHER_ATHLETE,
+      });
+
+      // Manager rejected by requireOrgRole -> 403
+      vi.mocked(requireOrgRole).mockImplementationOnce(() => {
+        forbidden();
+      });
+      await expect(
+        createFreeSessionAction(ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-11-19",
+        })
+      ).rejects.toThrow("NEXT_FORBIDDEN");
+
+      // Non-member rejected by requireOrgRole -> 404
+      vi.mocked(requireOrgRole).mockImplementationOnce(() => {
+        notFound();
+      });
+      await expect(
+        deleteFreeSessionAction(ORG_A, otherAthleteFree.id)
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+
+      // Athlete trying to edit/delete a visible group template session -> 403
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      await expect(
+        updateFreeSessionAction(ORG_A, groupSession.id, {
+          sessionType: "fartlek",
+        })
+      ).rejects.toThrow("NEXT_FORBIDDEN");
+
+      // Athlete trying to edit/delete another athlete's Free Session -> 404
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      await expect(
+        deleteFreeSessionAction(ORG_A, otherAthleteFree.id)
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+
+      expect(forbidden).toHaveBeenCalledTimes(2);
+      expect(notFound).toHaveBeenCalledTimes(2);
     });
   });
 });

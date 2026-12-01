@@ -20,7 +20,6 @@ export interface ClubPendingItem {
 
 export interface ClubPendingInvitationItem {
   requestId: string;
-  userId: string;
   email: string;
   createdAt: Date;
 }
@@ -93,10 +92,9 @@ export async function listClubMembersAndPending(
         createdAt: row.createdAt,
       });
     } else {
-      // Sent invitations omit nick: the account is not a club member yet (#221)
+      // Sent invitations omit nick and userId: the account is not a club member yet (#221)
       pendingInvitations.push({
         requestId: row.id,
-        userId: row.user.id,
         email: row.user.email,
         createdAt: row.createdAt,
       });

@@ -1022,4 +1022,158 @@ describe("Integration: PrismaTrainingRepository", () => {
     });
     expect(persistedEvent?.sessionId).toBe(session.id);
   });
+
+  it("supports TrainingService.createFreeSession inside an external transaction (atomic commit and rollback for #142) and cascades SessionLog on deleteFreeSession", async () => {
+    const trainingService = new TrainingService(repo, notify);
+
+    // External tx rollback must also roll back the created Free Session
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await trainingService.createFreeSession(
+          athleteId,
+          orgId,
+          {
+            sessionType: "rodaje",
+            scheduledAt: "2026-12-15",
+            targetDistanceM: 8000,
+            targetDurationS: 2400,
+            targetPaceSPerKm: 300,
+          },
+          tx
+        );
+        throw new Error("Simulated #142 SessionLog failure");
+      })
+    ).rejects.toThrow("Simulated #142 SessionLog failure");
+
+    const afterRollback = await prisma.trainingSession.findMany({
+      where: { orgId, origin: "free", athleteId },
+    });
+    expect(afterRollback).toHaveLength(0);
+
+    // External tx commit persists both Free Session and SessionLog atomically
+    const created = await prisma.$transaction(async (tx) => {
+      const session = await trainingService.createFreeSession(
+        athleteId,
+        orgId,
+        {
+          sessionType: "fartlek",
+          scheduledAt: "2026-12-16",
+          targetDistanceM: 10000,
+          targetDurationS: 3000,
+          targetPaceSPerKm: 300,
+        },
+        tx
+      );
+      await tx.sessionLog.create({
+        data: {
+          sessionId: session.id,
+          athleteId,
+          completed: true,
+          performedAt: new Date("2026-12-16T10:00:00.000Z"),
+        },
+      });
+      return session;
+    });
+
+    const logsBeforeDelete = await prisma.sessionLog.findMany({
+      where: { sessionId: created.id },
+      select: { id: true },
+    });
+    expect(logsBeforeDelete).toHaveLength(1);
+
+    await repo.deleteFreeSession(orgId, athleteId, created.id);
+    expect(
+      await prisma.trainingSession.findUnique({ where: { id: created.id } })
+    ).toBeNull();
+    expect(
+      await prisma.sessionLog.findMany({
+        where: { sessionId: created.id },
+        select: { id: true },
+      })
+    ).toHaveLength(0);
+  });
+
+  it("serializes concurrent deleteFreeSession calls without P2025", async () => {
+    for (let i = 0; i < 5; i++) {
+      const freeSession = await repo.createFreeSession({
+        orgId,
+        athleteId,
+        sessionType: "rodaje",
+        scheduledAt: `2026-12-2${i}`,
+        targetDistanceM: 5000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+      });
+
+      const results = await Promise.allSettled([
+        repo.deleteFreeSession(orgId, athleteId, freeSession.id),
+        repo.deleteFreeSession(orgId, athleteId, freeSession.id),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toBeInstanceOf(TrainingNotFoundError);
+    }
+  });
+
+  it("serializes deleteFreeSession behind an uncommitted SessionLog insert via FOR UPDATE and cascades cleanly", async () => {
+    const freeSession = await repo.createFreeSession({
+      orgId,
+      athleteId,
+      sessionType: "cuestas",
+      scheduledAt: "2026-12-28",
+      targetDistanceM: 6000,
+      targetDurationS: null,
+      targetPaceSPerKm: null,
+    });
+
+    const outcome = await withLockHarness(async (harness) => {
+      // Inserting SessionLog takes FOR KEY SHARE on sessions(id); FOR UPDATE blocks until commit.
+      const gate = await harness.holdLock("free-log-insert", (tx) =>
+        tx.sessionLog.create({
+          data: {
+            sessionId: freeSession.id,
+            athleteId,
+            completed: true,
+            performedAt: new Date("2026-12-28T10:00:00.000Z"),
+          },
+        })
+      );
+      const deleteClient = harness.client("free-delete");
+      const deletion = harness.track(
+        new PrismaTrainingRepository(deleteClient.db).deleteFreeSession(
+          orgId,
+          athleteId,
+          freeSession.id
+        )
+      );
+
+      await harness.waitUntilWaiting(gate, [
+        {
+          name: "deleteFreeSession",
+          client: deleteClient,
+          queryFragment: "FROM sessions",
+        },
+      ]);
+
+      gate.release();
+      return deletion.then(
+        () => ({ ok: true as const }),
+        (reason: unknown) => ({ ok: false as const, reason })
+      );
+    });
+
+    expect(outcome).toEqual({ ok: true });
+    expect(
+      await prisma.trainingSession.findUnique({ where: { id: freeSession.id } })
+    ).toBeNull();
+    expect(
+      await prisma.sessionLog.findMany({
+        where: { sessionId: freeSession.id },
+        select: { id: true },
+      })
+    ).toHaveLength(0);
+  });
 });

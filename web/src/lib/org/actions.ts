@@ -113,6 +113,7 @@ export async function createOrganizationAction(
       timezone: formData.get("timezone") ?? undefined,
       managerIds: formData.getAll("managerIds"),
     });
+    revalidatePath("/club");
     return { success: true, orgId: club.id };
   } catch (error) {
     if (error instanceof ZodError) {
@@ -176,6 +177,7 @@ export async function assignManagerAction(
   } catch (error) {
     return managerErrorResult(error);
   }
+  revalidatePath("/club");
   return { success: true };
 }
 
@@ -198,6 +200,7 @@ export async function removeManagerAction(
   } catch (error) {
     return managerErrorResult(error);
   }
+  revalidatePath("/club");
   return { success: true };
 }
 

@@ -67,13 +67,27 @@ export interface CreateCustomizedSessionInput {
   targetPaceSPerKm: number | null;
 }
 
-export interface UpdateManagerSessionInput {
+export interface UpdateTrainingSessionFieldsInput {
   sessionType?: SessionType;
   scheduledAt?: string;
   targetDistanceM?: number | null;
   targetDurationS?: number | null;
   targetPaceSPerKm?: number | null;
 }
+
+export type UpdateManagerSessionInput = UpdateTrainingSessionFieldsInput;
+
+export interface CreateFreeSessionInput {
+  orgId: string;
+  athleteId: string;
+  sessionType: SessionType;
+  scheduledAt: string;
+  targetDistanceM: number | null;
+  targetDurationS: number | null;
+  targetPaceSPerKm: number | null;
+}
+
+export type UpdateFreeSessionInput = UpdateTrainingSessionFieldsInput;
 
 export const TRAINING_TEMPLATE_CREATED = "training_template_created";
 export const TRAINING_TEMPLATE_UPDATED = "training_template_updated";
@@ -186,7 +200,11 @@ export type TrainingSessionMutationCallback = (
 ) => Promise<void>;
 
 export interface TrainingRepository {
-  findRole(orgId: string, userId: string): Promise<MembershipRole | null>;
+  findRole(
+    orgId: string,
+    userId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<MembershipRole | null>;
   findOtherManagerIds(
     orgId: string,
     excludeUserId: string,
@@ -233,5 +251,20 @@ export interface TrainingRepository {
     orgId: string,
     sessionId: string,
     afterDelete?: TrainingSessionMutationCallback
+  ): Promise<void>;
+  createFreeSession(
+    input: CreateFreeSessionInput,
+    tx?: Prisma.TransactionClient
+  ): Promise<TrainingSessionData>;
+  updateFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateFreeSessionInput
+  ): Promise<TrainingSessionData>;
+  deleteFreeSession(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
   ): Promise<void>;
 }

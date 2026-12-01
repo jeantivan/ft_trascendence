@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getAdminClubWorkspace,
   getCatalog,
   getManagerClubData,
   getMyClubs,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/org/queries";
 import { OrganizationNotFoundError } from "@/lib/org/organization-service";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
@@ -18,12 +20,15 @@ const listUserRequests = vi.hoisted(() => vi.fn());
 const hasClub = vi.hoisted(() => vi.fn());
 const listUserClubs = vi.hoisted(() => vi.fn());
 const listClubMembersAndPending = vi.hoisted(() => vi.fn());
+const listAdminClubsAndCandidates = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/permissions/require-admin", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/org/manager-club-queries", () => ({ listClubMembersAndPending }));
+vi.mock("@/lib/org/admin-club-queries", () => ({ listAdminClubsAndCandidates }));
 // Like Next's notFound(), which throws to stop rendering; here any thrown error stands for it
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
@@ -221,5 +226,30 @@ describe("getManagerClubData", () => {
     await expect(getManagerClubData(ORG_ID)).rejects.toBeInstanceOf(RejectionSignal);
 
     expect(listClubMembersAndPending).not.toHaveBeenCalled();
+  });
+});
+
+describe("getAdminClubWorkspace", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("checks requireAdmin and returns clubs with managers and eligible candidates", async () => {
+    const workspace = { clubs: [], candidates: [] };
+    vi.mocked(requireAdmin).mockResolvedValue({ ...USER, roleGlobal: "admin" });
+    listAdminClubsAndCandidates.mockResolvedValue(workspace);
+
+    await expect(getAdminClubWorkspace()).resolves.toBe(workspace);
+
+    expect(requireAdmin).toHaveBeenCalledTimes(1);
+    expect(listAdminClubsAndCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates the rejection of requireAdmin and does not query the database", async () => {
+    vi.mocked(requireAdmin).mockRejectedValue(new RejectionSignal());
+
+    await expect(getAdminClubWorkspace()).rejects.toBeInstanceOf(RejectionSignal);
+
+    expect(listAdminClubsAndCandidates).not.toHaveBeenCalled();
   });
 });

@@ -90,11 +90,11 @@ describe("listClubMembersAndPending", () => {
     expect(data.pendingInvitations).toEqual([
       {
         requestId: expect.any(String),
-        userId: invited.id,
         email: invited.email,
         createdAt: expect.any(Date),
       },
     ]);
     expect(data.pendingInvitations[0]).not.toHaveProperty("nick");
+    expect(data.pendingInvitations[0]).not.toHaveProperty("userId");
   });
 });
