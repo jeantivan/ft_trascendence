@@ -110,7 +110,7 @@ With rootless Docker (as on the 42 campus computers), `make dev` and `make test`
 
 The pages are React Server Components, the default in the Next.js App Router. The server reads the data from the database and sends the browser an HTML page that already has it. No second request is needed to fill the page.
 
-- **Pages with data**: `/admin/accounts` (the list of accounts of the admin panel) and `/training` (the active club and its Training Templates). Every page that reads its data in its `page.tsx` works the same way.
+- **Pages with data**: `/admin/accounts` (the list of accounts of the admin panel) and `/training` (the active club and its scheduled Sessions). Every page that reads its data in its `page.tsx` works the same way.
 - **Why**:
   - Performance: the first response already shows the content, without waiting for JavaScript to load and fetch it.
   - Security: the server checks who the user is and their role before it reads the data of the page, so that data never reaches someone who may not see it.

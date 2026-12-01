@@ -178,7 +178,8 @@ export function TrainingScheduleView({
         <span className="font-heading text-label-caps uppercase tabular-nums text-text-secondary">
           {filteredSessions.length === sessions.length
             ? `${sessions.length} ${sessions.length === 1 ? "sesión" : "sesiones"}`
-            : `${filteredSessions.length} de ${sessions.length} sesiones`}
+            : `${filteredSessions.length} de ${sessions.length} sesiones`}{" "}
+          en {clubName}
         </span>
       </div>
 
