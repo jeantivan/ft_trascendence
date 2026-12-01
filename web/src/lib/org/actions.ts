@@ -6,8 +6,10 @@ import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import { emailSchema } from "@/lib/auth/schemas";
+import { findInviteeIdByEmail } from "./manager-club-queries";
 import { idSchema } from "./schemas";
-import { NotMemberError } from "./club-exit";
+import { CannotExpelSelfError, NotMemberError } from "./club-exit";
 import {
   AlreadyManagerError,
   BlockedAccountError,
@@ -46,6 +48,10 @@ export type OrganizationDeletionActionResult =
 
 export type MembershipRequestActionResult =
   | { success: true }
+  | { success: false; error: string };
+
+export type InviteByEmailActionResult =
+  | { success: true; message: string }
   | { success: false; error: string };
 
 const organizationService = new OrganizationService();
@@ -294,7 +300,7 @@ const INVALID_REQUEST: MembershipRequestActionResult = { success: false, error: 
 
 // Expected errors of these actions; anything else propagates. `own` is true when the caller acts
 // on their own invitation or request (the wording changes: "you", not "the user")
-function membershipRequestErrorResult(error: unknown, own: boolean): MembershipRequestActionResult {
+function membershipRequestErrorResult(error: unknown, own: boolean): { success: false; error: string } {
   if (error instanceof AlreadyMemberError) {
     return { success: false, error: own ? "Ya eres miembro del club" : "El usuario ya es miembro del club" };
   }
@@ -343,7 +349,51 @@ export async function inviteUserAction(
   } catch (error) {
     return membershipRequestErrorResult(error, false);
   }
+  revalidatePath("/club");
   return { success: true };
+}
+
+const INVITE_BY_EMAIL_SENT: InviteByEmailActionResult = {
+  success: true,
+  message: "Si existe una cuenta activa con ese correo y aún no forma parte del club, recibirá la invitación.",
+};
+
+// Bind the club: inviteByEmailAction.bind(null, orgId). Field: email. Manager of the club only (#221).
+// Uses a neutral answer when the email does not exist, is blocked, is already a member or has a pending row (#149).
+export async function inviteByEmailAction(
+  orgId: string,
+  _prevState: unknown,
+  formData: FormData
+): Promise<InviteByEmailActionResult> {
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["invitation.manage"]);
+
+  const club = idSchema.safeParse(orgId);
+  if (!club.success) {
+    return { success: false, error: "Club no válido" };
+  }
+  const parsedEmail = emailSchema.safeParse(formData.get("email"));
+  if (!parsedEmail.success) {
+    return { success: false, error: "Introduce un correo electrónico válido" };
+  }
+
+  try {
+    const inviteeId = await findInviteeIdByEmail(parsedEmail.data);
+    if (!inviteeId) {
+      return INVITE_BY_EMAIL_SENT;
+    }
+    await organizationService.inviteUser(user.id, club.data, inviteeId);
+    revalidatePath("/club");
+    return INVITE_BY_EMAIL_SENT;
+  } catch (error) {
+    if (
+      error instanceof UserNotFoundError ||
+      error instanceof AlreadyMemberError ||
+      error instanceof RequestAlreadyPendingError
+    ) {
+      return INVITE_BY_EMAIL_SENT;
+    }
+    return membershipRequestErrorResult(error, false);
+  }
 }
 
 // Bind the club. Field: requestId. Manager of the club only.
@@ -364,6 +414,7 @@ export async function revokeInvitationAction(
   } catch (error) {
     return membershipRequestErrorResult(error, false);
   }
+  revalidatePath("/club");
   return { success: true };
 }
 
@@ -386,6 +437,7 @@ export async function reviewRequestAction(
   } catch (error) {
     return membershipRequestErrorResult(error, false);
   }
+  revalidatePath("/club");
   return { success: true };
 }
 
@@ -470,6 +522,36 @@ export async function leaveClubAction(orgId: string): Promise<MembershipRequestA
     }
   }
   // /club decides which club or view the user sees now
+  revalidatePath("/club");
+  return { success: true };
+}
+
+// Bind the club: expelMemberAction.bind(null, orgId). Field: userId. Manager of the club (or Admin) (#221).
+export async function expelMemberAction(
+  orgId: string,
+  _prevState: unknown,
+  formData: FormData
+): Promise<MembershipRequestActionResult> {
+  const { user, role } = await requireOrgRole(orgId, ORG_ROLES["member.expel"]);
+  if (role !== "manager" && role !== "admin") {
+    throw new Error("Rol no autorizado para expulsar miembros");
+  }
+
+  const target = parseManagerTarget(orgId, formData);
+  if (!target.ok) {
+    return { success: false, error: target.error };
+  }
+  try {
+    await organizationService.expelMember({ id: user.id, role }, target.orgId, target.userId);
+  } catch (error) {
+    if (error instanceof CannotExpelSelfError) {
+      return { success: false, error: "No puedes expulsarte a ti mismo del club" };
+    }
+    if (error instanceof NotMemberError) {
+      return { success: false, error: "El usuario ya no es miembro del club" };
+    }
+    throw error;
+  }
   revalidatePath("/club");
   return { success: true };
 }

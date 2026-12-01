@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getCatalog, getMyClubs, getMyMembershipRequests, getOrganizationPage, userHasClub } from "@/lib/org/queries";
+import {
+  getCatalog,
+  getManagerClubData,
+  getMyClubs,
+  getMyMembershipRequests,
+  getOrganizationPage,
+  userHasClub,
+} from "@/lib/org/queries";
 import { OrganizationNotFoundError } from "@/lib/org/organization-service";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireAuth } from "@/lib/permissions/require-auth";
@@ -10,11 +17,13 @@ const getOrganization = vi.hoisted(() => vi.fn());
 const listUserRequests = vi.hoisted(() => vi.fn());
 const hasClub = vi.hoisted(() => vi.fn());
 const listUserClubs = vi.hoisted(() => vi.fn());
+const listClubMembersAndPending = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
+vi.mock("@/lib/org/manager-club-queries", () => ({ listClubMembersAndPending }));
 // Like Next's notFound(), which throws to stop rendering; here any thrown error stands for it
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
@@ -187,5 +196,30 @@ describe("getMyClubs", () => {
     await expect(getMyClubs()).rejects.toBeInstanceOf(RejectionSignal);
 
     expect(listUserClubs).not.toHaveBeenCalled();
+  });
+});
+
+describe("getManagerClubData", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("checks member.read and returns members and pending rows for the club", async () => {
+    const data = { members: [], pendingRequests: [], pendingInvitations: [] };
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "manager" });
+    listClubMembersAndPending.mockResolvedValue(data);
+
+    await expect(getManagerClubData(ORG_ID)).resolves.toBe(data);
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["member.read"]);
+    expect(listClubMembersAndPending).toHaveBeenCalledWith(ORG_ID);
+  });
+
+  it("propagates the rejection of requireOrgRole and does not query the database", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new RejectionSignal());
+
+    await expect(getManagerClubData(ORG_ID)).rejects.toBeInstanceOf(RejectionSignal);
+
+    expect(listClubMembersAndPending).not.toHaveBeenCalled();
   });
 });

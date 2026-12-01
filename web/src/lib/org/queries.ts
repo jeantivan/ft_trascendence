@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import type { OrganizationDetail, OrganizationSummary, UserClub, UserMembershipRequest } from "./organization-repository";
 import { OrganizationNotFoundError, OrganizationService } from "./organization-service";
+import { listClubMembersAndPending, type ManagerClubData } from "./manager-club-queries";
 
 // Club reads for Server Components (pages). Not a "use server" file: those exports would become
 // public endpoints, and reads need none. "server-only" makes the build fail if a Client Component
@@ -62,4 +63,11 @@ export async function userHasClub(): Promise<boolean> {
   // Outside try/catch: it redirects by throwing
   const user = await requireAuth();
   return organizationService.hasClub(user.id);
+}
+
+// Members, pending join requests and pending invitations of a club. Manager only (#221).
+export async function getManagerClubData(orgId: string): Promise<ManagerClubData> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["member.read"]);
+  return listClubMembersAndPending(orgId);
 }
