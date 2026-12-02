@@ -4,6 +4,7 @@ import ClubPage from "@/app/(app)/club/page";
 import {
   getAdminClubWorkspace,
   getCatalog,
+  getClubGroupPeople,
   getClubGroups,
   getManagerClubData,
   getMyClubs,
@@ -23,11 +24,20 @@ vi.mock("@/lib/permissions/require-auth", () => ({
 vi.mock("@/lib/org/queries", () => ({
   getAdminClubWorkspace: vi.fn(),
   getCatalog: vi.fn(),
+  getClubGroupPeople: vi.fn(),
   getClubGroups: vi.fn(),
   getManagerClubData: vi.fn(),
   getMyClubs: vi.fn(),
   getMyMembershipRequests: vi.fn(),
   getOrganizationPage: vi.fn(),
+}));
+
+vi.mock("@/lib/org/group-actions", () => ({
+  createGroupAction: vi.fn(),
+  updateGroupAction: vi.fn(),
+  deleteGroupAction: vi.fn(),
+  addGroupMemberAction: vi.fn(),
+  removeGroupMemberAction: vi.fn(),
 }));
 
 vi.mock("@/lib/org/actions", () => ({
@@ -94,6 +104,7 @@ describe("/club page", () => {
     ]);
     vi.mocked(getMyMembershipRequests).mockResolvedValue({ invitations: [], sentRequests: [] });
     vi.mocked(getClubGroups).mockResolvedValue([]);
+    vi.mocked(getClubGroupPeople).mockResolvedValue({ membersByGroup: {}, athletes: [] });
   });
 
   it("shows Admin club controls without checking personal memberships or join directory", async () => {
@@ -142,6 +153,9 @@ describe("/club page", () => {
     expect(screen.getByRole("heading", { name: "Solicitudes pendientes" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Invitar al club" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Miembros del club" })).toBeInTheDocument();
+    expect(getClubGroups).toHaveBeenCalledWith(CLUB_A_ID);
+    expect(getClubGroupPeople).toHaveBeenCalledWith(CLUB_A_ID);
+    expect(screen.getByRole("heading", { name: "Grupos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
       "href",
       `/club?view=directory&org=${CLUB_A_ID}`,
@@ -156,6 +170,7 @@ describe("/club page", () => {
     render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_A_ID }) }));
 
     expect(getManagerClubData).not.toHaveBeenCalled();
+    expect(getClubGroupPeople).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Directorio de clubes" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
       "href",

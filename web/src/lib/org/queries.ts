@@ -9,7 +9,12 @@ import type { GroupDetail } from "./group-repository";
 import { listAdminClubsAndCandidates, type AdminClubWorkspace } from "./admin-club-queries";
 import type { OrganizationDetail, OrganizationSummary, UserClub, UserMembershipRequest } from "./organization-repository";
 import { OrganizationNotFoundError, OrganizationService } from "./organization-service";
-import { listClubMembersAndPending, type ManagerClubData } from "./manager-club-queries";
+import {
+  listClubGroupPeople,
+  listClubMembersAndPending,
+  type ClubGroupPeople,
+  type ManagerClubData,
+} from "./manager-club-queries";
 
 // Club reads for Server Components (pages). Not a "use server" file: those exports would become
 // public endpoints, and reads need none. "server-only" makes the build fail if a Client Component
@@ -75,6 +80,14 @@ export async function getManagerClubData(orgId: string): Promise<ManagerClubData
   // Outside try/catch: redirects, 404s or 403s by throwing
   await requireOrgRole(orgId, ORG_ROLES["member.read"]);
   return listClubMembersAndPending(orgId);
+}
+
+// Who is in each Group and which Athletes can be added. Manager only (group.write, as the
+// mutations that use it) (#220)
+export async function getClubGroupPeople(orgId: string): Promise<ClubGroupPeople> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["group.write"]);
+  return listClubGroupPeople(orgId);
 }
 
 // Admin only (#222): every club with its Managers and eligible non-blocked user candidates

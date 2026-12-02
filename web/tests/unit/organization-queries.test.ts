@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getAdminClubWorkspace,
   getCatalog,
+  getClubGroupPeople,
   getClubGroups,
   getManagerClubData,
   getMyClubs,
@@ -23,13 +24,14 @@ const listUserClubs = vi.hoisted(() => vi.fn());
 const listClubMembersAndPending = vi.hoisted(() => vi.fn());
 const listAdminClubsAndCandidates = vi.hoisted(() => vi.fn());
 const listGroups = vi.hoisted(() => vi.fn());
+const listClubGroupPeople = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/permissions/require-admin", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
-vi.mock("@/lib/org/manager-club-queries", () => ({ listClubMembersAndPending }));
+vi.mock("@/lib/org/manager-club-queries", () => ({ listClubMembersAndPending, listClubGroupPeople }));
 vi.mock("@/lib/org/admin-club-queries", () => ({ listAdminClubsAndCandidates }));
 vi.mock("@/lib/org/group-service", () => ({
   GroupService: class {
@@ -258,6 +260,31 @@ describe("getClubGroups", () => {
     await expect(getClubGroups(ORG_ID)).rejects.toBeInstanceOf(RejectionSignal);
 
     expect(listGroups).not.toHaveBeenCalled();
+  });
+});
+
+describe("getClubGroupPeople", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("checks group.write and returns the names of members and Athletes", async () => {
+    const people = { membersByGroup: {}, athletes: [] };
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "manager" });
+    listClubGroupPeople.mockResolvedValue(people);
+
+    await expect(getClubGroupPeople(ORG_ID)).resolves.toBe(people);
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["group.write"]);
+    expect(listClubGroupPeople).toHaveBeenCalledWith(ORG_ID);
+  });
+
+  it("propagates the rejection of requireOrgRole and does not query the database", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new RejectionSignal());
+
+    await expect(getClubGroupPeople(ORG_ID)).rejects.toBeInstanceOf(RejectionSignal);
+
+    expect(listClubGroupPeople).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,6 @@
 import { AdminClubsSection } from "@/components/club/AdminClubsSection";
 import { ClubDirectory } from "@/components/club/ClubDirectory";
+import { ClubGroupsManagerSection } from "@/components/club/ClubGroupsManagerSection";
 import { ClubGroupsSection } from "@/components/club/ClubGroupsSection";
 import { ClubHeader } from "@/components/club/ClubHeader";
 import { ClubInvitationsSection } from "@/components/club/ClubInvitationsSection";
@@ -12,6 +13,7 @@ import { SentRequests } from "@/components/club/SentRequests";
 import { Button } from "@/components/ui/Button";
 import {
   getAdminClubWorkspace,
+  getClubGroupPeople,
   getClubGroups,
   getCatalog,
   getManagerClubData,
@@ -106,9 +108,11 @@ export default async function ClubPage({
     }
 
     if (membership.role === "manager") {
-      const [club, managerData] = await Promise.all([
+      const [club, managerData, groups, groupPeople] = await Promise.all([
         getOrganizationPage(membership.orgId),
         getManagerClubData(membership.orgId),
+        getClubGroups(membership.orgId),
+        getClubGroupPeople(membership.orgId),
       ]);
       return (
         <div className="flex flex-col gap-6">
@@ -130,6 +134,13 @@ export default async function ClubPage({
             orgId={membership.orgId}
             currentUserId={user.id}
             members={managerData.members}
+          />
+          <ClubGroupsManagerSection
+            key={`groups-${membership.orgId}`}
+            orgId={membership.orgId}
+            groups={groups}
+            membersByGroup={groupPeople.membersByGroup}
+            athletes={groupPeople.athletes}
           />
         </div>
       );
