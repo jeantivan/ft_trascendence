@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ClubPage from "@/app/(app)/club/page";
 import {
@@ -52,27 +52,44 @@ beforeAll(() => {
   };
 });
 
-const ORG_ID = "11111111-1111-4111-8111-111111111111";
+const CLUB_A_ID = "11111111-1111-4111-8111-111111111111";
+const CLUB_B_ID = "22222222-2222-4222-8222-222222222222";
 const USER = {
   id: "00000000-0000-4000-8000-000000000001",
   email: "m@demo.local",
   nick: "Marta",
   roleGlobal: "user" as const,
 };
-const CLUB = {
-  id: ORG_ID,
+const CLUB_A = {
+  id: CLUB_A_ID,
   name: "Club Norte",
   description: "Salidas por el parque",
   timezone: "Europe/Madrid",
   deleteAt: null,
+};
+const MANAGER_DATA = {
+  members: [
+    {
+      id: USER.id,
+      email: USER.email,
+      nick: USER.nick,
+      role: "manager" as const,
+      joinedAt: new Date("2026-11-01T10:00:00Z"),
+    },
+  ],
+  pendingRequests: [],
+  pendingInvitations: [],
 };
 
 describe("/club page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(requireAuth).mockResolvedValue(USER);
-    vi.mocked(getOrganizationPage).mockResolvedValue(CLUB);
-    vi.mocked(getCatalog).mockResolvedValue([]);
+    vi.mocked(getOrganizationPage).mockResolvedValue(CLUB_A);
+    vi.mocked(getCatalog).mockResolvedValue([
+      { id: CLUB_A_ID, name: "Club Norte", description: "Salidas suaves", deleteAt: null, memberCount: 3 },
+      { id: CLUB_B_ID, name: "Club Sur", description: "Series en pista", deleteAt: null, memberCount: 5 },
+    ]);
     vi.mocked(getMyMembershipRequests).mockResolvedValue({ invitations: [], sentRequests: [] });
   });
 
@@ -109,54 +126,129 @@ describe("/club page", () => {
     expect(screen.queryByText("Directorio de clubes")).not.toBeInTheDocument();
   });
 
-  it("loads and renders Manager sections when the user is Manager of the selected club", async () => {
+  it("loads and renders Manager sections, with the directory link, when the user is Manager of the selected club", async () => {
     vi.mocked(getMyClubs).mockResolvedValue([
-      { orgId: ORG_ID, name: CLUB.name, role: "manager", isLastManager: true },
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "manager", isLastManager: true },
     ]);
-    vi.mocked(getManagerClubData).mockResolvedValue({
-      members: [
-        {
-          id: USER.id,
-          email: USER.email,
-          nick: USER.nick,
-          role: "manager",
-          joinedAt: new Date("2026-11-01T10:00:00Z"),
-        },
-      ],
-      pendingRequests: [],
-      pendingInvitations: [],
-    });
+    vi.mocked(getManagerClubData).mockResolvedValue(MANAGER_DATA);
 
-    render(await ClubPage({ searchParams: Promise.resolve({}) }));
+    render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_A_ID }) }));
 
     expect(getAdminClubWorkspace).not.toHaveBeenCalled();
-    expect(getManagerClubData).toHaveBeenCalledWith(ORG_ID);
+    expect(getManagerClubData).toHaveBeenCalledWith(CLUB_A_ID);
     expect(screen.getByRole("heading", { name: "Solicitudes pendientes" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Invitar al club" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Miembros del club" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
+      "href",
+      `/club?view=directory&org=${CLUB_A_ID}`,
+    );
   });
 
-  it("shows club header without Manager sections for a non-admin Athlete", async () => {
+  it("shows the directory to a Manager on ?view=directory without loading Manager data", async () => {
     vi.mocked(getMyClubs).mockResolvedValue([
-      { orgId: ORG_ID, name: CLUB.name, role: "athlete", isLastManager: false },
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "manager", isLastManager: true },
     ]);
 
-    render(await ClubPage({ searchParams: Promise.resolve({}) }));
+    render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_A_ID }) }));
+
+    expect(getManagerClubData).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Directorio de clubes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
+      "href",
+      `/club?org=${CLUB_A_ID}`,
+    );
+    expect(screen.queryByRole("heading", { name: "Solicitudes pendientes" })).not.toBeInTheDocument();
+  });
+
+  it("shows club header, the directory link and no Manager sections for an Athlete", async () => {
+    vi.mocked(getMyClubs).mockResolvedValue([
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete", isLastManager: false },
+    ]);
+
+    render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_A_ID }) }));
 
     expect(getAdminClubWorkspace).not.toHaveBeenCalled();
     expect(getManagerClubData).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { level: 1, name: CLUB.name })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: CLUB_A.name })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
+      "href",
+      `/club?view=directory&org=${CLUB_A_ID}`,
+    );
     expect(screen.queryByRole("heading", { name: "Solicitudes pendientes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Invitar al club" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Miembros del club" })).not.toBeInTheDocument();
   });
 
-  it("shows the join directory for a non-admin user without a club", async () => {
+  it("shows the directory, Miembro badge and Volver a mi club to an Athlete on ?view=directory", async () => {
+    vi.mocked(getMyClubs).mockResolvedValue([
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete", isLastManager: false },
+    ]);
+
+    render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_A_ID }) }));
+
+    expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
+      "href",
+      `/club?org=${CLUB_A_ID}`,
+    );
+
+    const memberRow = screen.getByText("Club Norte").closest("li")!;
+    expect(within(memberRow).getByText("Miembro")).toBeInTheDocument();
+
+    const openRow = screen.getByText("Club Sur").closest("li")!;
+    expect(within(openRow).getByRole("button", { name: "Solicitar" })).toBeInTheDocument();
+  });
+
+  it("shows the join directory without Volver a mi club for a non-admin user without a club", async () => {
     vi.mocked(getMyClubs).mockResolvedValue([]);
 
     render(await ClubPage({ searchParams: Promise.resolve({}) }));
 
     expect(getAdminClubWorkspace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Volver a mi club" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Club" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Directorio de clubes" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Solicitar" })).toHaveLength(2);
+  });
+
+  describe("with two clubs and ?org on the second one", () => {
+    const CLUB_B = { ...CLUB_A, id: CLUB_B_ID, name: "Club Sur", description: "Series en pista" };
+    const TWO_CLUBS = [
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete" as const, isLastManager: false },
+      { orgId: CLUB_B_ID, name: CLUB_B.name, role: "athlete" as const, isLastManager: false },
+    ];
+
+    beforeEach(() => {
+      vi.mocked(getMyClubs).mockResolvedValue(TWO_CLUBS);
+      vi.mocked(getOrganizationPage).mockImplementation(async (orgId: string) =>
+        orgId === CLUB_B_ID ? CLUB_B : CLUB_A,
+      );
+    });
+
+    it("shows the selected club and links the directory with that club", async () => {
+      render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_B_ID }) }));
+
+      expect(getOrganizationPage).toHaveBeenCalledWith(CLUB_B_ID);
+      expect(getOrganizationPage).not.toHaveBeenCalledWith(CLUB_A_ID);
+      expect(screen.getByRole("heading", { level: 1, name: "Club Sur" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Club activo")).toHaveValue(CLUB_B_ID);
+      expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
+        "href",
+        `/club?view=directory&org=${CLUB_B_ID}`,
+      );
+    });
+
+    it("keeps the selected club in Volver a mi club and the Miembro badges on the directory", async () => {
+      render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_B_ID }) }));
+
+      expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
+        "href",
+        `/club?org=${CLUB_B_ID}`,
+      );
+      for (const name of ["Club Norte", "Club Sur"]) {
+        const row = screen.getByText(name).closest("li")!;
+        expect(within(row).getByText("Miembro")).toBeInTheDocument();
+      }
+    });
   });
 });

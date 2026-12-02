@@ -8,6 +8,7 @@ import { ClubSelector } from "@/components/club/ClubSelector";
 import { CreateClubForm } from "@/components/club/CreateClubForm";
 import { PendingInvitations } from "@/components/club/PendingInvitations";
 import { SentRequests } from "@/components/club/SentRequests";
+import { Button } from "@/components/ui/Button";
 import {
   getAdminClubWorkspace,
   getCatalog,
@@ -16,12 +17,61 @@ import {
   getMyMembershipRequests,
   getOrganizationPage,
 } from "@/lib/org/queries";
+import type { UserClub } from "@/lib/org/organization-repository";
 import { requireAuth } from "@/lib/permissions/require-auth";
 
+async function renderDirectoryView({
+  backHref,
+  memberClubIds,
+}: {
+  backHref?: string;
+  memberClubIds?: ReadonlySet<string>;
+} = {}) {
+  const [clubs, { invitations, sentRequests }] = await Promise.all([getCatalog(), getMyMembershipRequests()]);
+  const pending = new Map(
+    [...invitations, ...sentRequests.filter((r) => r.status === "pending")].map((r) => [r.orgId, r]),
+  );
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-heading text-3xl font-semibold">{backHref ? "Clubes" : "Club"}</h1>
+        {backHref && (
+          <Button variant="ghost" href={backHref}>
+            Volver a mi club
+          </Button>
+        )}
+      </div>
+      <PendingInvitations invitations={invitations} />
+      <SentRequests requests={sentRequests} />
+      <ClubDirectory clubs={clubs} pending={pending} memberClubIds={memberClubIds} />
+    </div>
+  );
+}
+
+// Shared by the Manager and the Athlete view of a club: pick another of my clubs, or see them all
+function ClubSwitcher({ myClubs, currentOrgId }: { myClubs: UserClub[]; currentOrgId: string }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <ClubSelector clubs={myClubs} currentOrgId={currentOrgId} />
+      <Button variant="ghost" href={`/club?view=directory&org=${encodeURIComponent(currentOrgId)}`}>
+        Ver todos los clubes
+      </Button>
+    </div>
+  );
+}
+
 // Admin (#222) sees every club, its Managers and club/Manager controls before checking personal
-// memberships. A member (#219) sees the header of one of their clubs, picked with ?org=<id>;
-// the user without a club (#218) sees invitations, requests and the directory.
-export default async function ClubPage({ searchParams }: { searchParams: Promise<{ org?: string | string[] }> }) {
+// memberships. A member (#219) sees one of their clubs, picked with ?org=<id>, or the directory
+// when ?view=directory is requested (checked before the role, so the Manager gets it too); the
+// user without a club (#218) sees invitations, requests and the directory. The choice is made
+// here, on the server. An ?org that is not one of the user's clubs (made up, or the one they just
+// left) falls back to the first one.
+export default async function ClubPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ org?: string | string[]; view?: string | string[] }>;
+}) {
   const user = await requireAuth();
   if (user.roleGlobal === "admin") {
     const { clubs, candidates } = await getAdminClubWorkspace();
@@ -43,8 +93,16 @@ export default async function ClubPage({ searchParams }: { searchParams: Promise
 
   const myClubs = await getMyClubs();
   if (myClubs.length > 0) {
-    const { org } = await searchParams;
+    const { org, view } = await searchParams;
     const membership = myClubs.find((club) => club.orgId === org) ?? myClubs[0];
+
+    if (view === "directory") {
+      return renderDirectoryView({
+        backHref: `/club?org=${encodeURIComponent(membership.orgId)}`,
+        memberClubIds: new Set(myClubs.map((club) => club.orgId)),
+      });
+    }
+
     if (membership.role === "manager") {
       const [club, managerData] = await Promise.all([
         getOrganizationPage(membership.orgId),
@@ -52,7 +110,7 @@ export default async function ClubPage({ searchParams }: { searchParams: Promise
       ]);
       return (
         <div className="flex flex-col gap-6">
-          <ClubSelector clubs={myClubs} currentOrgId={membership.orgId} />
+          <ClubSwitcher myClubs={myClubs} currentOrgId={membership.orgId} />
           <ClubHeader club={club} membership={membership} />
           <ClubRequestsSection
             key={`requests-${membership.orgId}`}
@@ -78,23 +136,11 @@ export default async function ClubPage({ searchParams }: { searchParams: Promise
     const club = await getOrganizationPage(membership.orgId);
     return (
       <div className="flex flex-col gap-6">
-        <ClubSelector clubs={myClubs} currentOrgId={membership.orgId} />
+        <ClubSwitcher myClubs={myClubs} currentOrgId={membership.orgId} />
         <ClubHeader club={club} membership={membership} />
       </div>
     );
   }
 
-  const [clubs, { invitations, sentRequests }] = await Promise.all([getCatalog(), getMyMembershipRequests()]);
-  const pending = new Map(
-    [...invitations, ...sentRequests.filter((r) => r.status === "pending")].map((r) => [r.orgId, r]),
-  );
-
-  return (
-    <div className="flex flex-col gap-8">
-      <h1 className="font-heading text-3xl font-semibold">Club</h1>
-      <PendingInvitations invitations={invitations} />
-      <SentRequests requests={sentRequests} />
-      <ClubDirectory clubs={clubs} pending={pending} />
-    </div>
-  );
+  return renderDirectoryView();
 }
