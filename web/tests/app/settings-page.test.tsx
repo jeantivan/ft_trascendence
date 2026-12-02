@@ -38,8 +38,12 @@ vi.mock("@/lib/gdpr/actions", () => ({
   requestDeleteCodeAction: vi.fn(),
   deleteAccountAction: vi.fn(async () => ({ success: true })),
 }));
+vi.mock("@/lib/gdpr/export/get-export-status", () => ({
+  getActiveExport: vi.fn(async () => null),
+}));
 
 import SettingsPage from "@/app/(app)/settings/page";
+import { getActiveExport } from "@/lib/gdpr/export/get-export-status";
 
 describe("/settings page", () => {
   beforeEach(() => {
@@ -56,5 +60,18 @@ describe("/settings page", () => {
     render(await SettingsPage({ searchParams: Promise.resolve({ tab: ["privacidad", "perfil"] }) }));
 
     expect(screen.getByRole("heading", { name: "Avatar" })).toBeInTheDocument();
+  });
+
+  it("muestra la exportación activa cargada por SSR en Privacidad", async () => {
+    vi.mocked(getActiveExport).mockResolvedValueOnce({
+      id: "exp-1",
+      status: "ready",
+      expiresAt: new Date("2026-12-07T10:00:00Z"),
+    });
+
+    render(await SettingsPage({ searchParams: Promise.resolve({ tab: "privacidad" }) }));
+
+    expect(screen.getByText("Lista")).toBeInTheDocument();
+    expect(screen.getByText(/Tu exportación está lista/)).toBeInTheDocument();
   });
 });

@@ -3,11 +3,11 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DeleteAccountSection } from "@/components/gdpr/DeleteAccountSection";
+import { ExportDataSection, type ExportViewState } from "@/components/gdpr/ExportDataSection";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import {
@@ -21,6 +21,7 @@ import type { SettingsProfile } from "@/lib/user/user-settings-service";
 
 interface PrivacySettingsSectionProps {
   profile: SettingsProfile;
+  activeExport?: ExportViewState | null;
 }
 
 type PrivacyKey = "statsPublic" | "showOnline" | "notificationsEnabled";
@@ -73,7 +74,10 @@ function PrivacySwitchRow({
   );
 }
 
-export function PrivacySettingsSection({ profile }: PrivacySettingsSectionProps) {
+export function PrivacySettingsSection({
+  profile,
+  activeExport = null,
+}: PrivacySettingsSectionProps) {
   const router = useRouter();
 
   const [privacy, setPrivacy] = useState({
@@ -260,26 +264,7 @@ export function PrivacySettingsSection({ profile }: PrivacySettingsSectionProps)
         )}
       </Card>
 
-      <Card as="section" aria-labelledby="gdpr-export-title" className="flex flex-col gap-4">
-        <div className="border-b border-border-subtle pb-4">
-          <h2 id="gdpr-export-title" className="font-heading text-headline-md text-text-primary">
-            Derechos GDPR · Exportación de datos
-          </h2>
-          <p className="mt-1 text-body-sm text-text-secondary">
-            Descarga una copia de tus datos personales, sesiones y actividad en formato ZIP.
-          </p>
-        </div>
-
-        <div className="flex flex-col justify-between gap-4 rounded border border-border-subtle bg-surface-overlay p-4 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2 text-body-sm text-text-secondary">
-            <Icon name="info" size={18} className="shrink-0 text-session-rodaje" />
-            <span>La descarga de exportación en ZIP estará disponible aquí próximamente.</span>
-          </div>
-          <Button variant="ghost" disabled className="shrink-0">
-            Exportar datos (ZIP)
-          </Button>
-        </div>
-      </Card>
+      <ExportDataSection initialExport={activeExport} />
 
       <DeleteAccountSection />
 

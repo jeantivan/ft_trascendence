@@ -9,9 +9,11 @@ import { formatDate } from "./request-status";
 export function ClubDirectory({
   clubs,
   pending,
+  memberClubIds,
 }: {
   clubs: OrganizationSummary[];
   pending: Map<string, UserMembershipRequest>;
+  memberClubIds?: ReadonlySet<string>;
 }) {
   return (
     <section aria-labelledby="directory-heading" className="flex flex-col gap-4">
@@ -37,7 +39,11 @@ export function ClubDirectory({
                     </p>
                   )}
                 </div>
-                <ClubAction club={club} request={pending.get(club.id)} />
+                <ClubAction
+                  club={club}
+                  isMember={memberClubIds?.has(club.id) ?? false}
+                  request={pending.get(club.id)}
+                />
               </Card>
             </li>
           ))}
@@ -47,7 +53,16 @@ export function ClubDirectory({
   );
 }
 
-function ClubAction({ club, request }: { club: OrganizationSummary; request: UserMembershipRequest | undefined }) {
+function ClubAction({
+  club,
+  isMember,
+  request,
+}: {
+  club: OrganizationSummary;
+  isMember: boolean;
+  request: UserMembershipRequest | undefined;
+}) {
+  if (isMember) return <Badge variant="success">Miembro</Badge>;
   if (club.deleteAt) return <Badge variant="warning">Borrado programado</Badge>;
   if (request?.kind === "invite") return <Badge variant="info">Invitación recibida</Badge>;
   if (request) return <Badge variant="info">Solicitud pendiente</Badge>;
