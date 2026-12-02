@@ -5,11 +5,15 @@ import {
   assignTrainingTemplateSchema,
   createCustomizedSessionSchema,
   createFreeSessionSchema,
+  createFreeSessionWithLogSchema,
+  createSessionLogSchema,
+  normalizeSessionLogExtra,
   trainingTemplateSchema,
   templateSessionSchema,
   trainingTemplateNameSchema,
   updateFreeSessionSchema,
   updateManagerSessionSchema,
+  updateSessionLogSchema,
 } from "./schemas";
 import {
   CUSTOMIZED_SESSION_CREATED,
@@ -21,6 +25,8 @@ import {
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
   TRAINING_TEMPLATE_UPDATED,
+  type FreeSessionWithLogData,
+  type SessionLogData,
   type TrainingNotify,
   type TrainingRepository,
   type TrainingSessionData,
@@ -624,5 +630,158 @@ export class TrainingService {
       normalizedActorId,
       normalizedSessionId
     );
+  }
+
+  // Known limit (#238):
+  // - concurrent club expulsion, role change, or group removal in the same millisecond
+  //   are independent events and out of scope.
+  // - duplicate submits on the same (sessionId, athleteId) are guarded by the DB unique
+  //   index and return TrainingConflictError (SESSION_LOG_ALREADY_EXISTS, #238 row 11).
+  async createSessionLog(
+    actorId: string,
+    orgId: string,
+    sessionId: string,
+    input: unknown
+  ): Promise<SessionLogData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    const parseResult = createSessionLogSchema.safeParse(input);
+    if (!parseResult.success) {
+      const message = parseResult.error.issues[0]?.message ?? "Datos inválidos";
+      throw new TrainingValidationError(message);
+    }
+
+    const data = parseResult.data;
+    return this.repo.createSessionLog({
+      orgId: normalizedOrgId,
+      sessionId: normalizedSessionId,
+      athleteId: normalizedActorId,
+      completed: data.completed,
+      rpe: data.rpe,
+      distanceM: data.distanceM,
+      durationS: data.durationS,
+      performedAt: data.performedAt,
+      extra: normalizeSessionLogExtra(data.extra),
+      grantHealthConsent: data.grantHealthConsent,
+    });
+  }
+
+  // Known limit (#238): concurrent club expulsion or role change in the same millisecond
+  // as a SessionLog edit are independent events.
+  async updateSessionLog(
+    actorId: string,
+    orgId: string,
+    sessionId: string,
+    input: unknown
+  ): Promise<SessionLogData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    const parseResult = updateSessionLogSchema.safeParse(input);
+    if (!parseResult.success) {
+      const message = parseResult.error.issues[0]?.message ?? "Datos inválidos";
+      throw new TrainingValidationError(message);
+    }
+
+    const data = parseResult.data;
+    return this.repo.updateSessionLog(
+      normalizedOrgId,
+      normalizedActorId,
+      normalizedSessionId,
+      {
+        ...(data.completed !== undefined ? { completed: data.completed } : {}),
+        ...(data.rpe !== undefined ? { rpe: data.rpe } : {}),
+        ...(data.distanceM !== undefined ? { distanceM: data.distanceM } : {}),
+        ...(data.durationS !== undefined ? { durationS: data.durationS } : {}),
+        ...(data.performedAt !== undefined
+          ? { performedAt: data.performedAt }
+          : {}),
+        ...(data.extra !== undefined
+          ? { extra: normalizeSessionLogExtra(data.extra) }
+          : {}),
+        ...(data.grantHealthConsent !== undefined
+          ? { grantHealthConsent: data.grantHealthConsent }
+          : {}),
+      }
+    );
+  }
+
+  // Known limit (#238): concurrent club expulsion or role change in the same millisecond
+  // as a SessionLog delete are independent events.
+  async deleteSessionLog(
+    actorId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<void> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    await this.repo.deleteSessionLog(
+      normalizedOrgId,
+      normalizedActorId,
+      normalizedSessionId
+    );
+  }
+
+  // Known limit (#238):
+  // - multiple Free Sessions on the same day are valid, so accidental double-clicks are
+  //   prevented in UI (rule 1 of #238) rather than a DB unique index.
+  // - concurrent club expulsion, role change, account deletion, or club purge in the same
+  //   millisecond are independent events and out of scope.
+  async createFreeSessionWithLog(
+    actorId: string,
+    orgId: string,
+    input: unknown
+  ): Promise<FreeSessionWithLogData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+    if (role !== "athlete") {
+      throw new TrainingForbiddenError();
+    }
+
+    const parseResult = createFreeSessionWithLogSchema.safeParse(input);
+    if (!parseResult.success) {
+      const message = parseResult.error.issues[0]?.message ?? "Datos inválidos";
+      throw new TrainingValidationError(message);
+    }
+
+    const data = parseResult.data;
+    return this.repo.createFreeSessionWithLog({
+      orgId: normalizedOrgId,
+      athleteId: normalizedActorId,
+      session: {
+        sessionType: data.sessionType,
+        scheduledAt: data.scheduledAt,
+        targetDistanceM: data.targetDistanceM,
+        targetDurationS: data.targetDurationS,
+        targetPaceSPerKm: data.targetPaceSPerKm,
+      },
+      log: {
+        completed: data.completed,
+        rpe: data.rpe,
+        distanceM: data.distanceM,
+        durationS: data.durationS,
+        performedAt: data.performedAt,
+        extra: normalizeSessionLogExtra(data.extra),
+        grantHealthConsent: data.grantHealthConsent,
+      },
+    });
   }
 }

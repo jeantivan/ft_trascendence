@@ -8,21 +8,27 @@ import { notify } from "@/lib/notifications/notify";
 import { trainingRepository } from "./prisma-training-repository";
 import { TrainingService } from "./training-service";
 import {
+  HealthConsentRequiredError,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
   type TemplateValidationFieldErrors,
-  type TrainingConflictCode,
+  type TrainingActionErrorCode,
 } from "./errors";
-import type { TrainingSessionData, TrainingTemplateData } from "./types";
+import type {
+  FreeSessionWithLogData,
+  SessionLogData,
+  TrainingSessionData,
+  TrainingTemplateData,
+} from "./types";
 
 export type ActionResult<T = void> =
   | { success: true; data: T }
   | {
       success: false;
       error: string;
-      code?: TrainingConflictCode;
+      code?: TrainingActionErrorCode;
       fieldErrors?: TemplateValidationFieldErrors;
     };
 
@@ -41,6 +47,9 @@ async function runTrainingAction<T>(
     }
     if (error instanceof TrainingForbiddenError) {
       forbidden();
+    }
+    if (error instanceof HealthConsentRequiredError) {
+      return { success: false, error: error.message, code: error.code };
     }
     if (error instanceof TrainingConflictError) {
       return error.code !== undefined
@@ -200,5 +209,64 @@ export async function deleteFreeSessionAction(
   const { user } = await requireOrgRole(orgId, ORG_ROLES["freeSession.write"]);
   return runTrainingAction(() =>
     trainingService.deleteFreeSession(user.id, orgId, sessionId)
+  );
+}
+
+export async function createSessionLogAction(
+  orgId: string,
+  sessionId: string,
+  input: unknown
+): Promise<ActionResult<SessionLogData>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.write"]
+  );
+  return runTrainingAction(() =>
+    trainingService.createSessionLog(user.id, orgId, sessionId, input)
+  );
+}
+
+export async function updateSessionLogAction(
+  orgId: string,
+  sessionId: string,
+  input: unknown
+): Promise<ActionResult<SessionLogData>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.write"]
+  );
+  return runTrainingAction(() =>
+    trainingService.updateSessionLog(user.id, orgId, sessionId, input)
+  );
+}
+
+export async function deleteSessionLogAction(
+  orgId: string,
+  sessionId: string
+): Promise<ActionResult<void>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.write"]
+  );
+  return runTrainingAction(() =>
+    trainingService.deleteSessionLog(user.id, orgId, sessionId)
+  );
+}
+
+// Creating a Free Session + SessionLog in one step writes both entities, so access
+// requires a role present in both rows of ORG_ROLES.
+const sessionMetricsWriteRoles: readonly OrgRole[] =
+  ORG_ROLES["sessionMetrics.write"];
+const FREE_SESSION_WITH_LOG_WRITE_ROLES: readonly OrgRole[] = ORG_ROLES[
+  "freeSession.write"
+].filter((role) => sessionMetricsWriteRoles.includes(role));
+
+export async function createFreeSessionWithLogAction(
+  orgId: string,
+  input: unknown
+): Promise<ActionResult<FreeSessionWithLogData>> {
+  const { user } = await requireOrgRole(orgId, FREE_SESSION_WITH_LOG_WRITE_ROLES);
+  return runTrainingAction(() =>
+    trainingService.createFreeSessionWithLog(user.id, orgId, input)
   );
 }
