@@ -99,7 +99,19 @@ describe("getTrainingPageData", () => {
       .mockResolvedValueOnce([
         {
           userId: "ath-1",
-          user: { nick: "Ana", groupMemberships: [{ groupId: GROUP.id }] },
+          user: {
+            nick: "Ana",
+            email: "ana@stridesync.es",
+            groupMemberships: [{ groupId: GROUP.id }],
+          },
+        },
+        {
+          userId: "ath-2",
+          user: {
+            nick: null,
+            email: "bruno@stridesync.es",
+            groupMemberships: [{ groupId: GROUP.id }],
+          },
         },
       ] as never);
     vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "manager" });
@@ -162,7 +174,10 @@ describe("getTrainingPageData", () => {
       role: "manager",
       templates: [TEMPLATE],
       groups: [GROUP],
-      athletes: [{ id: "ath-1", label: "Ana", groupIds: [GROUP.id] }],
+      athletes: [
+        { id: "ath-1", label: "Ana (ana@stridesync.es)", groupIds: [GROUP.id] },
+        { id: "ath-2", label: "bruno@stridesync.es", groupIds: [GROUP.id] },
+      ],
       sessions: [
         {
           id: "sess-group",
@@ -196,7 +211,7 @@ describe("getTrainingPageData", () => {
           groupId: null,
           groupName: null,
           athleteId: "ath-1",
-          athleteLabel: "Ana",
+          athleteLabel: "Ana (ana@stridesync.es)",
           customizesSessionId: "sess-group",
           athleteStatus: null,
           hasLogs: false,

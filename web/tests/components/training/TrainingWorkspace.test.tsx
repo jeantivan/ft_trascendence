@@ -1343,4 +1343,43 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     });
     expect(screen.getByText(/Grupo · Grupo Vacío/)).toBeInTheDocument();
   });
+
+  it("bloquea el doble envío en el mismo frame mediante ref síncrono antes del re-render", async () => {
+    let resolveCreate!: (value: { success: true; data: never }) => void;
+    vi.mocked(createFreeSessionAction).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    const form = within(createDialog).getByLabelText(/fecha/i).closest("form");
+    expect(form).not.toBeNull();
+
+    fireEvent.submit(form!);
+    fireEvent.submit(form!);
+
+    expect(createFreeSessionAction).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveCreate({ success: true, data: {} as never });
+    });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

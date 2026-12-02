@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import type { SessionType } from "@/generated/prisma/client";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -237,6 +237,7 @@ export function SessionFormModal({
   const [fieldErrors, setFieldErrors] = useState<SessionFieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const isCreateCustomized = mode?.kind === "create-customized";
   const adaptingGroupSession =
@@ -244,7 +245,7 @@ export function SessionFormModal({
   const hasAvailableAthletes = !isCreateCustomized || firstAvailableAthleteId !== "";
 
   function handleSafeClose() {
-    if (!submitting) {
+    if (!submitting && !submittingRef.current) {
       onClose();
     }
   }
@@ -262,7 +263,7 @@ export function SessionFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!mode || submitting || !hasAvailableAthletes) return;
+    if (!mode || submitting || submittingRef.current || !hasAvailableAthletes) return;
     setError(null);
 
     const nextErrors: SessionFieldErrors = {};
@@ -316,6 +317,7 @@ export function SessionFormModal({
     }
 
     setFieldErrors({});
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const baseFields = {
@@ -356,6 +358,7 @@ export function SessionFormModal({
         ),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }

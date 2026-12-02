@@ -1,6 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import type { SessionOrigin, SessionType } from "@/generated/prisma/client";
+import { formatMemberLabel } from "@/components/club/member-label";
 import { normalizeId } from "@/lib/org/schemas";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireAuth } from "@/lib/permissions/require-auth";
@@ -95,6 +96,7 @@ async function loadClubAthletes(orgId: string): Promise<AthleteOption[]> {
       user: {
         select: {
           nick: true,
+          email: true,
           groupMemberships: {
             where: { group: { orgId } },
             select: { groupId: true },
@@ -102,12 +104,15 @@ async function loadClubAthletes(orgId: string): Promise<AthleteOption[]> {
         },
       },
     },
-    orderBy: [{ user: { nick: "asc" } }, { userId: "asc" }],
+    orderBy: [{ user: { nick: "asc" } }, { user: { email: "asc" } }, { userId: "asc" }],
   });
 
   return rows.map((row) => ({
     id: row.userId,
-    label: row.user.nick?.trim() || "Atleta",
+    label: formatMemberLabel({
+      nick: row.user.nick,
+      email: row.user.email,
+    }),
     groupIds: row.user.groupMemberships.map((gm) => gm.groupId),
   }));
 }
