@@ -20,6 +20,12 @@ vi.mock("@/lib/training/actions", () => ({
   updateTrainingTemplateAction: vi.fn(),
   deleteTrainingTemplateAction: vi.fn(),
   assignTrainingTemplateAction: vi.fn(),
+  createCustomizedSessionAction: vi.fn(),
+  updateManagerSessionAction: vi.fn(),
+  deleteManagerSessionAction: vi.fn(),
+  createFreeSessionAction: vi.fn(),
+  updateFreeSessionAction: vi.fn(),
+  deleteFreeSessionAction: vi.fn(),
 }));
 
 import AdminAccountsPage from "@/app/(app)/admin/accounts/page";
@@ -74,7 +80,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("ana@demo.local");
   });
 
-  it("/training renders with the active club and its Training Templates", async () => {
+  it("/training renders with the active club and its scheduled sessions", async () => {
     const club = { id: "22222222-2222-4222-8222-222222222222", name: "Retiro Trail" };
     vi.mocked(getTrainingPageData).mockResolvedValue({
       status: "ready",
@@ -100,12 +106,36 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
         },
       ],
       groups: [],
+      athletes: [],
+      sessions: [
+        {
+          id: "sess-1",
+          orgId: club.id,
+          origin: "template",
+          sessionType: "cuestas",
+          targetDistanceM: 8000,
+          targetDurationS: 2240,
+          targetPaceSPerKm: 280,
+          scheduledDate: "2026-11-24",
+          groupId: "grp-trail",
+          groupName: "Trail Medio",
+          athleteId: null,
+          athleteLabel: null,
+          customizesSessionId: null,
+          athleteStatus: "pending",
+          hasLogs: false,
+          loggedAthleteIds: [],
+          customizedAthleteIds: [],
+          hasActiveEvent: false,
+        },
+      ],
       defaultStartDate: "2026-11-24",
     });
 
     const html = serverHtml(await TrainingPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain("Retiro Trail");
-    expect(html).toContain("Base Trail");
+    expect(html).toContain("Trail Medio");
+    expect(html).toContain("8 km");
   });
 });

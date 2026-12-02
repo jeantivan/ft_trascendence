@@ -16,6 +16,12 @@ vi.mock("@/lib/training/actions", () => ({
   updateTrainingTemplateAction: vi.fn(),
   deleteTrainingTemplateAction: vi.fn(),
   assignTrainingTemplateAction: vi.fn(),
+  createCustomizedSessionAction: vi.fn(),
+  updateManagerSessionAction: vi.fn(),
+  deleteManagerSessionAction: vi.fn(),
+  createFreeSessionAction: vi.fn(),
+  updateFreeSessionAction: vi.fn(),
+  deleteFreeSessionAction: vi.fn(),
 }));
 
 import TrainingPage from "@/app/(app)/training/page";
@@ -39,7 +45,7 @@ describe("/training page", () => {
     expect(screen.getByRole("link", { name: /explorar clubes/i })).toHaveAttribute("href", "/club");
   });
 
-  it("muestra la vista de atleta en solo lectura con selector de club cuando pertenece a varios clubes", async () => {
+  it("muestra la agenda del atleta con selector de club y controles de sesión libre sin controles de manager", async () => {
     vi.mocked(getTrainingPageData).mockResolvedValue({
       status: "ready",
       clubs: [CLUB_1, CLUB_2],
@@ -64,18 +70,41 @@ describe("/training page", () => {
         },
       ],
       groups: [],
+      athletes: [],
+      sessions: [
+        {
+          id: "sess-1",
+          orgId: CLUB_2.id,
+          origin: "template",
+          sessionType: "cuestas",
+          targetDistanceM: 8000,
+          targetDurationS: 2240,
+          targetPaceSPerKm: 280,
+          scheduledDate: "2026-11-24",
+          groupId: "grp-trail",
+          groupName: "Trail Medio",
+          athleteId: null,
+          athleteLabel: null,
+          customizesSessionId: null,
+          athleteStatus: "pending",
+          hasLogs: false,
+          loggedAthleteIds: [],
+          customizedAthleteIds: [],
+          hasActiveEvent: false,
+        },
+      ],
       defaultStartDate: "2026-11-24",
     });
 
     render(await TrainingPage({ searchParams: Promise.resolve({ orgId: CLUB_2.id }) }));
 
     expect(getTrainingPageData).toHaveBeenCalledWith(CLUB_2.id);
-    expect(screen.getByRole("status")).toHaveTextContent(/140|próxima/i);
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(CLUB_2.id);
-    expect(screen.getByText("Base Trail")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nueva sesión libre/i })).toBeInTheDocument();
+    expect(screen.getByText(/Grupo · Trail Medio/)).toBeInTheDocument();
+    expect(screen.getByText(/8 km · 4:40 \/km · 37:20/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /nueva plantilla/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /editar/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /eliminar/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /asignar a grupo/i })).toBeNull();
   });
 });
