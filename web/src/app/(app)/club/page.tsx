@@ -1,5 +1,6 @@
 import { AdminClubsSection } from "@/components/club/AdminClubsSection";
 import { ClubDirectory } from "@/components/club/ClubDirectory";
+import { ClubGroupsSection } from "@/components/club/ClubGroupsSection";
 import { ClubHeader } from "@/components/club/ClubHeader";
 import { ClubInvitationsSection } from "@/components/club/ClubInvitationsSection";
 import { ClubMembersSection } from "@/components/club/ClubMembersSection";
@@ -11,6 +12,7 @@ import { SentRequests } from "@/components/club/SentRequests";
 import { Button } from "@/components/ui/Button";
 import {
   getAdminClubWorkspace,
+  getClubGroups,
   getCatalog,
   getManagerClubData,
   getMyClubs,
@@ -133,11 +135,15 @@ export default async function ClubPage({
       );
     }
 
-    const club = await getOrganizationPage(membership.orgId);
+    const [club, groups] = await Promise.all([
+      getOrganizationPage(membership.orgId),
+      getClubGroups(membership.orgId),
+    ]);
     return (
       <div className="flex flex-col gap-6">
         <ClubSwitcher myClubs={myClubs} currentOrgId={membership.orgId} />
         <ClubHeader club={club} membership={membership} />
+        <ClubGroupsSection groups={groups} />
       </div>
     );
   }
