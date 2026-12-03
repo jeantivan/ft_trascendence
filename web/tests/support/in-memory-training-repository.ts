@@ -9,16 +9,26 @@ import {
   isDuplicateTemplateAssignment,
   type SessionSignature,
 } from "@/lib/training/duplicate-assignment";
+import { CURRENT_HEALTH_CONSENT_VERSION } from "@/lib/auth/user-repository";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
+  HealthConsentRequiredError,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
 } from "@/lib/training/errors";
 import { excludeSubstitutedGroupSessions } from "@/lib/training/schedule";
+import {
+  getSessionLogInvariantError,
+  hasSessionLogHealthData,
+  normalizeSessionLogExtra,
+  type SessionLogExtra,
+} from "@/lib/training/schemas";
 import {
   areSessionMetricsConsistent,
   computeScheduledAtUtc,
@@ -28,8 +38,14 @@ import type {
   AssignTrainingTemplateInput,
   CreateCustomizedSessionInput,
   CreateFreeSessionInput,
+  CreateFreeSessionWithLogInput,
+  CreateSessionLogInput,
   CreateTrainingTemplateInput,
   CustomizedSessionCreateCallback,
+  FreeSessionWithLogData,
+  SessionLogData,
+  SessionLogDeleteCallback,
+  SessionLogMutationCallback,
   TemplateSessionData,
   TrainingAssignCallback,
   TrainingMutationCallback,
@@ -40,6 +56,7 @@ import type {
   TrainingTemplateData,
   UpdateFreeSessionInput,
   UpdateManagerSessionInput,
+  UpdateSessionLogInput,
   UpdateTrainingTemplateInput,
 } from "@/lib/training/types";
 import type { SeedSessionInput } from "./training-repository-contract";
@@ -109,9 +126,42 @@ export class InMemoryTrainingRepository implements TrainingRepository {
   private groups: Map<string, string> = new Map();
   private athleteGroups: Map<string, Set<string>> = new Map();
   private groupTemplates: Map<string, Set<string>> = new Map();
-  private sessionLogs: Set<string> = new Set();
+  private sessionLogs: Map<string, SessionLogData> = new Map();
+  private healthConsents: Map<string, { at: Date; version: number }> = new Map();
+  public healthConsentAudits: Array<{
+    actorId: string;
+    subjectId: string;
+    actorRole: null;
+    action: "consent_given";
+    resource: "health_consent";
+    resourceId: null;
+  }> = [];
   private linkedEvents: Array<{ sessionId: string | null; cancelledAt: Date | null }> = [];
   public copiedSessions: StoredSession[] = [];
+
+  setHealthConsent(
+    userId: string,
+    at: Date | null,
+    version: number | null = at ? CURRENT_HEALTH_CONSENT_VERSION : null
+  ): void {
+    const normalizedUserId = normalizeId(userId);
+    if (at === null || version === null) {
+      this.healthConsents.delete(normalizedUserId);
+      return;
+    }
+    this.healthConsents.set(normalizedUserId, { at, version });
+  }
+
+  getHealthConsent(userId: string): { at: Date; version: number } | null {
+    return this.healthConsents.get(normalizeId(userId)) ?? null;
+  }
+
+  getSessionLog(sessionId: string, athleteId: string): SessionLogData | null {
+    const log = this.sessionLogs.get(
+      `${normalizeId(sessionId)}:${normalizeId(athleteId)}`
+    );
+    return log ? { ...log, extra: log.extra ? { ...log.extra } : null } : null;
+  }
 
   addOrganization(orgId: string, timezone = "Europe/Madrid"): void {
     this.orgTimezones.set(normalizeId(orgId), timezone);
@@ -189,7 +239,19 @@ export class InMemoryTrainingRepository implements TrainingRepository {
   }
 
   seedSessionLog(sessionId: string, athleteId: string): void {
-    this.sessionLogs.add(`${normalizeId(sessionId)}:${normalizeId(athleteId)}`);
+    const normalizedSessionId = normalizeId(sessionId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    this.sessionLogs.set(`${normalizedSessionId}:${normalizedAthleteId}`, {
+      id: randomUUID(),
+      sessionId: normalizedSessionId,
+      athleteId: normalizedAthleteId,
+      completed: true,
+      rpe: null,
+      distanceM: null,
+      durationS: null,
+      performedAt: new Date("2026-07-11T10:00:00.000Z"),
+      extra: null,
+    });
   }
 
   seedLinkedEvent(sessionId: string, cancelledAt: Date | null = null): void {
@@ -561,7 +623,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
   private hasAnySessionLog(sessionId: string): boolean {
     const prefix = `${normalizeId(sessionId)}:`;
-    for (const key of this.sessionLogs) {
+    for (const key of this.sessionLogs.keys()) {
       if (key.startsWith(prefix)) {
         return true;
       }
@@ -1053,10 +1115,414 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     this.copiedSessions.splice(index, 1);
     // Mirror Prisma SessionLog.session ON DELETE CASCADE
     const logPrefix = `${session.id}:`;
-    for (const key of Array.from(this.sessionLogs)) {
+    for (const key of Array.from(this.sessionLogs.keys())) {
       if (key.startsWith(logPrefix)) {
         this.sessionLogs.delete(key);
       }
     }
+  }
+
+  private assertSessionLogInvariants(state: {
+    completed: boolean;
+    rpe: number | null;
+    extra: SessionLogExtra | null;
+  }): void {
+    const violation = getSessionLogInvariantError(state);
+    if (violation) {
+      throw new TrainingValidationError(violation.message);
+    }
+  }
+
+  private assertExistingLogSessionAccess(
+    session: TrainingSessionData,
+    normalizedAthleteId: string
+  ): void {
+    if (session.origin === "template") {
+      if (session.athleteId !== null) {
+        throw new TrainingNotFoundError();
+      }
+      return;
+    }
+    if (session.athleteId !== normalizedAthleteId) {
+      throw new TrainingNotFoundError();
+    }
+  }
+
+  private resolvePerformedAtInMemory(
+    orgId: string,
+    performedAt: string | undefined,
+    fallback: () => Date
+  ): Date {
+    if (performedAt === undefined) {
+      return fallback();
+    }
+    const trimmed = performedAt.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const timezone = this.orgTimezones.get(orgId) ?? "Europe/Madrid";
+      return computeScheduledAtUtc(trimmed, 0, timezone);
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime()) || parsed.getUTCFullYear() < 1970) {
+      throw new TrainingValidationError("Fecha de realización inválida");
+    }
+    return parsed;
+  }
+
+  private applyHealthConsentCheck(
+    athleteId: string,
+    options: { requiresHealthData: boolean; grantHealthConsent: boolean }
+  ): () => void {
+    if (!options.requiresHealthData && !options.grantHealthConsent) {
+      return () => {};
+    }
+    const normalizedAthleteId = normalizeId(athleteId);
+    const previousConsent = this.healthConsents.get(normalizedAthleteId);
+
+    if (options.grantHealthConsent) {
+      const alreadyCurrent =
+        previousConsent !== undefined &&
+        previousConsent.version === CURRENT_HEALTH_CONSENT_VERSION;
+      if (!alreadyCurrent) {
+        this.healthConsents.set(normalizedAthleteId, {
+          at: new Date(),
+          version: CURRENT_HEALTH_CONSENT_VERSION,
+        });
+        this.healthConsentAudits.push({
+          actorId: normalizedAthleteId,
+          subjectId: normalizedAthleteId,
+          actorRole: null,
+          action: "consent_given",
+          resource: "health_consent",
+          resourceId: null,
+        });
+        return () => {
+          if (previousConsent) {
+            this.healthConsents.set(normalizedAthleteId, previousConsent);
+          } else {
+            this.healthConsents.delete(normalizedAthleteId);
+          }
+          this.healthConsentAudits.pop();
+        };
+      }
+      return () => {};
+    }
+
+    if (options.requiresHealthData && !previousConsent) {
+      throw new HealthConsentRequiredError();
+    }
+    return () => {};
+  }
+
+  private findClubSession(
+    orgId: string,
+    sessionId: string
+  ): TrainingSessionData {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+    for (const stored of this.copiedSessions) {
+      if (stored.id === normalizedSessionId) {
+        const session = toClubSessionData(stored, normalizedOrgId);
+        if (session) {
+          return session;
+        }
+        break;
+      }
+    }
+    throw new TrainingNotFoundError();
+  }
+
+  async createSessionLog(
+    input: CreateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData> {
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedSessionId = normalizeId(input.sessionId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+    const extra = normalizeSessionLogExtra(input.extra);
+
+    this.assertSessionLogInvariants({
+      completed: input.completed,
+      rpe: input.rpe,
+      extra,
+    });
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    if (session.origin === "free" || session.origin === "customized") {
+      if (session.athleteId !== normalizedAthleteId) {
+        throw new TrainingNotFoundError();
+      }
+    } else {
+      if (session.athleteId !== null || session.groupId === null) {
+        throw new TrainingNotFoundError();
+      }
+      const memberGroups =
+        this.athleteGroups.get(normalizedAthleteId) ?? new Set<string>();
+      if (
+        !memberGroups.has(session.groupId) ||
+        this.groups.get(session.groupId) !== normalizedOrgId
+      ) {
+        throw new TrainingNotFoundError();
+      }
+      const substituted = this.copiedSessions.some(
+        (stored) =>
+          stored.orgId === normalizedOrgId &&
+          stored.origin === "customized" &&
+          stored.athleteId === normalizedAthleteId &&
+          stored.customizesSessionId === session.id
+      );
+      if (substituted) {
+        throw new TrainingConflictError(
+          "Esta sesión ha sido sustituida por una sesión personalizada",
+          SESSION_SUBSTITUTED
+        );
+      }
+    }
+
+    const logKey = `${session.id}:${normalizedAthleteId}`;
+    if (this.sessionLogs.has(logKey)) {
+      throw new TrainingConflictError(
+        "Ya existe un registro para esta sesión",
+        SESSION_LOG_ALREADY_EXISTS
+      );
+    }
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.rpe,
+      extra,
+    });
+    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
+      requiresHealthData,
+      grantHealthConsent: input.grantHealthConsent === true,
+    });
+
+    const record: SessionLogData = {
+      id: randomUUID(),
+      sessionId: session.id,
+      athleteId: normalizedAthleteId,
+      completed: input.completed,
+      rpe: input.rpe,
+      distanceM: input.distanceM,
+      durationS: input.durationS,
+      performedAt: this.resolvePerformedAtInMemory(
+        normalizedOrgId,
+        input.performedAt,
+        () => new Date()
+      ),
+      extra: extra ? { ...extra } : null,
+    };
+
+    this.sessionLogs.set(logKey, record);
+    try {
+      await afterWrite?.(
+        { ...record, extra: record.extra ? { ...record.extra } : null },
+        IN_MEMORY_TX_TOKEN
+      );
+    } catch (error) {
+      this.sessionLogs.delete(logKey);
+      rollbackConsent();
+      throw error;
+    }
+
+    return { ...record, extra: record.extra ? { ...record.extra } : null };
+  }
+
+  async updateSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    this.assertExistingLogSessionAccess(session, normalizedAthleteId);
+
+    const logKey = `${session.id}:${normalizedAthleteId}`;
+    const existing = this.sessionLogs.get(logKey);
+    if (!existing) {
+      throw new TrainingNotFoundError();
+    }
+
+    const normalizedExtra =
+      input.extra !== undefined
+        ? normalizeSessionLogExtra(input.extra)
+        : undefined;
+
+    const nextCompleted =
+      input.completed !== undefined ? input.completed : existing.completed;
+    const nextRpe = input.rpe !== undefined ? input.rpe : existing.rpe;
+    const nextExtra =
+      normalizedExtra !== undefined ? normalizedExtra : existing.extra;
+
+    this.assertSessionLogInvariants({
+      completed: nextCompleted,
+      rpe: nextRpe,
+      extra: nextExtra,
+    });
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.rpe,
+      extra: normalizedExtra,
+    });
+    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
+      requiresHealthData,
+      grantHealthConsent: input.grantHealthConsent === true,
+    });
+
+    const updated: SessionLogData = {
+      ...existing,
+      completed: nextCompleted,
+      rpe: nextRpe,
+      distanceM:
+        input.distanceM !== undefined ? input.distanceM : existing.distanceM,
+      durationS:
+        input.durationS !== undefined ? input.durationS : existing.durationS,
+      performedAt:
+        input.performedAt !== undefined
+          ? this.resolvePerformedAtInMemory(
+              normalizedOrgId,
+              input.performedAt,
+              () => existing.performedAt
+            )
+          : existing.performedAt,
+      extra: nextExtra ? { ...nextExtra } : null,
+    };
+
+    this.sessionLogs.set(logKey, updated);
+    try {
+      await afterWrite?.(
+        { ...updated, extra: updated.extra ? { ...updated.extra } : null },
+        IN_MEMORY_TX_TOKEN
+      );
+    } catch (error) {
+      this.sessionLogs.set(logKey, existing);
+      rollbackConsent();
+      throw error;
+    }
+
+    return { ...updated, extra: updated.extra ? { ...updated.extra } : null };
+  }
+
+  async deleteSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
+  ): Promise<void> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    this.assertExistingLogSessionAccess(session, normalizedAthleteId);
+
+    const logKey = `${session.id}:${normalizedAthleteId}`;
+    const existing = this.sessionLogs.get(logKey);
+    if (!existing) {
+      throw new TrainingNotFoundError();
+    }
+
+    this.sessionLogs.delete(logKey);
+    try {
+      await afterDelete?.(
+        { sessionLogId: existing.id, sessionId: session.id },
+        IN_MEMORY_TX_TOKEN
+      );
+    } catch (error) {
+      this.sessionLogs.set(logKey, existing);
+      throw error;
+    }
+  }
+
+  async createFreeSessionWithLog(
+    input: CreateFreeSessionWithLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<FreeSessionWithLogData> {
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+    const extra = normalizeSessionLogExtra(input.log.extra);
+
+    if (
+      !areSessionMetricsConsistent(
+        input.session.targetDistanceM,
+        input.session.targetPaceSPerKm,
+        input.session.targetDurationS
+      )
+    ) {
+      throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+    }
+
+    this.assertSessionLogInvariants({
+      completed: input.log.completed,
+      rpe: input.log.rpe,
+      extra,
+    });
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.log.rpe,
+      extra,
+    });
+    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
+      requiresHealthData,
+      grantHealthConsent: input.log.grantHealthConsent === true,
+    });
+
+    const timezone = this.orgTimezones.get(normalizedOrgId) ?? "Europe/Madrid";
+    const session: TrainingSessionData = {
+      id: randomUUID(),
+      orgId: normalizedOrgId,
+      origin: "free",
+      sessionType: input.session.sessionType,
+      targetDistanceM: input.session.targetDistanceM,
+      targetDurationS: input.session.targetDurationS,
+      targetPaceSPerKm: input.session.targetPaceSPerKm,
+      scheduledAt: computeScheduledAtUtc(input.session.scheduledAt, 0, timezone),
+      groupId: null,
+      athleteId: normalizedAthleteId,
+      sourceTemplateId: null,
+      customizesSessionId: null,
+    };
+
+    const log: SessionLogData = {
+      id: randomUUID(),
+      sessionId: session.id,
+      athleteId: normalizedAthleteId,
+      completed: input.log.completed,
+      rpe: input.log.rpe,
+      distanceM: input.log.distanceM,
+      durationS: input.log.durationS,
+      performedAt: this.resolvePerformedAtInMemory(
+        normalizedOrgId,
+        input.log.performedAt,
+        () => session.scheduledAt
+      ),
+      extra: extra ? { ...extra } : null,
+    };
+
+    const logKey = `${session.id}:${normalizedAthleteId}`;
+    this.copiedSessions.push(session);
+    this.sessionLogs.set(logKey, log);
+    try {
+      await afterWrite?.(
+        { ...log, extra: log.extra ? { ...log.extra } : null },
+        IN_MEMORY_TX_TOKEN
+      );
+    } catch (error) {
+      this.copiedSessions.pop();
+      this.sessionLogs.delete(logKey);
+      rollbackConsent();
+      throw error;
+    }
+
+    return {
+      session: { ...session },
+      log: { ...log, extra: log.extra ? { ...log.extra } : null },
+    };
   }
 }

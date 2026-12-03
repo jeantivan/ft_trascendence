@@ -5,8 +5,12 @@ import {
 } from "../../support/in-memory-training-repository";
 import { TrainingService } from "@/lib/training/training-service";
 import {
+  HEALTH_CONSENT_REQUIRED,
+  HealthConsentRequiredError,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
@@ -1026,6 +1030,226 @@ describe("TrainingService", () => {
           targetDistanceM: 12000,
         })
       ).rejects.toThrow(TrainingValidationError);
+    });
+  });
+
+  describe("SessionLog CRUD and one-step Free Session with Log (#142)", () => {
+    const ATHLETE_2 = "13400000-0000-4000-8000-000000000022";
+
+    beforeEach(() => {
+      repo.addMember(ORG_A, ATHLETE_2, "athlete");
+    });
+
+    it("enforces role permissions: Manager gets 403, non-member/ex-member gets 404, other Athlete gets 404", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-01T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      // Manager -> 403 Forbidden on all SessionLog write operations
+      await expect(
+        service.createSessionLog(MANAGER_1, ORG_A, groupSession.id, {
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.updateSessionLog(MANAGER_1, ORG_A, groupSession.id, {
+          distanceM: 5000,
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.deleteSessionLog(MANAGER_1, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingForbiddenError);
+      await expect(
+        service.createFreeSessionWithLog(MANAGER_1, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-12-01",
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingForbiddenError);
+
+      // Non-member -> 404 NotFound on all SessionLog write operations
+      await expect(
+        service.createSessionLog(STRANGER, ORG_A, groupSession.id, {
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.updateSessionLog(STRANGER, ORG_A, groupSession.id, {
+          distanceM: 5000,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.deleteSessionLog(STRANGER, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.createFreeSessionWithLog(STRANGER, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-12-01",
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Athlete who does not belong to GROUP_1 -> 404 NotFound
+      await expect(
+        service.createSessionLog(ATHLETE_2, ORG_A, groupSession.id, {
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Ex-member who leaves the club cannot write or edit their historical log (#2)
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        distanceM: 8000,
+      });
+      repo.removeMember(ORG_A, ATHLETE_1);
+      await expect(
+        service.updateSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          distanceM: 9000,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+    });
+
+    it("enforces incomplete-session RPE rule (#142 review note) and health consent across CRUD and one-step Free Session", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-12-02T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      // Review note from #273 on #142: incomplete session cannot save RPE
+      await expect(
+        service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: false,
+          rpe: 6,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      await expect(
+        service.createFreeSessionWithLog(ATHLETE_1, ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-12-02",
+          completed: false,
+          rpe: 4,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Without health consent: RPE and cardiac metrics fail with HEALTH_CONSENT_REQUIRED
+      const healthErr = await service
+        .createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: true,
+          rpe: 7,
+          distanceM: 10000,
+        })
+        .catch((e: unknown) => e);
+      expect(healthErr).toBeInstanceOf(HealthConsentRequiredError);
+      expect((healthErr as HealthConsentRequiredError).code).toBe(
+        HEALTH_CONSENT_REQUIRED
+      );
+
+      // Without health consent: non-health metrics succeed
+      const created = await service.createSessionLog(
+        ATHLETE_1.toUpperCase(),
+        ORG_A.toUpperCase(),
+        groupSession.id.toUpperCase(),
+        {
+          completed: true,
+          rpe: null,
+          distanceM: 10000,
+          durationS: 3000,
+        }
+      );
+      expect(created.rpe).toBeNull();
+      expect(created.distanceM).toBe(10000);
+
+      // Duplicate create -> 409 SESSION_LOG_ALREADY_EXISTS
+      const dupErr = await service
+        .createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: true,
+        })
+        .catch((e: unknown) => e);
+      expect(dupErr).toBeInstanceOf(TrainingConflictError);
+      expect((dupErr as TrainingConflictError).code).toBe(
+        SESSION_LOG_ALREADY_EXISTS
+      );
+
+      // Inline grantHealthConsent on update succeeds and allows RPE + cardiac metrics
+      const updated = await service.updateSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        {
+          rpe: 8,
+          extra: { avg_heart_rate_bpm: 158, max_heart_rate_bpm: 184 },
+          grantHealthConsent: true,
+        }
+      );
+      expect(updated.rpe).toBe(8);
+      expect(updated.extra).toEqual({
+        avg_heart_rate_bpm: 158,
+        max_heart_rate_bpm: 184,
+      });
+
+      // Merged validation on update: switching completed to false without clearing rpe fails
+      await expect(
+        service.updateSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: false,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Delete own log succeeds
+      await service.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id);
+      expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).toBeNull();
+
+      // One-step Free Session + SessionLog succeeds with active health consent
+      const freeWithLog = await service.createFreeSessionWithLog(
+        ATHLETE_1,
+        ORG_A,
+        {
+          sessionType: "fartlek",
+          scheduledAt: "2026-12-03",
+          targetDistanceM: 8000,
+          completed: true,
+          rpe: 7,
+          distanceM: 8200,
+          durationS: 2460,
+        }
+      );
+      expect(freeWithLog.session.origin).toBe("free");
+      expect(freeWithLog.log.sessionId).toBe(freeWithLog.session.id);
+      expect(freeWithLog.log.rpe).toBe(7);
+
+      // Substituted group session -> SESSION_SUBSTITUTED
+      const subGroupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-12-04T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      repo.seedSession({
+        orgId: ORG_A,
+        origin: "customized",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-04T08:00:00.000Z"),
+        athleteId: ATHLETE_1,
+        customizesSessionId: subGroupSession.id,
+      });
+      const subErr = await service
+        .createSessionLog(ATHLETE_1, ORG_A, subGroupSession.id, {
+          completed: true,
+        })
+        .catch((e: unknown) => e);
+      expect(subErr).toBeInstanceOf(TrainingConflictError);
+      expect((subErr as TrainingConflictError).code).toBe(SESSION_SUBSTITUTED);
     });
   });
 });

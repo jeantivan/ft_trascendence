@@ -2,7 +2,7 @@
 
 > **Proyecto académico de 42.** Los datos identificativos del responsable y de contacto son ficticios y se utilizan exclusivamente para este ejercicio; no identifican a una empresa real responsable de este servicio.
 
-**Última actualización:** 24 de octubre de 2026
+**Última actualización:** 1 de diciembre de 2026
 
 ## 1. Quiénes somos
 
@@ -69,6 +69,7 @@ El RPE y el Feedback pueden revelar información sobre tu condición física. Lo
 | Dato | Quién lo ve |
 |---|---|
 | Nick y foto | Athletes y Managers de tu club |
+| Nick y correo | Managers de tu club y de los clubes a los que solicitas entrar |
 | Estadísticas de Club Profile | Athletes de tu club, solo si las activas |
 | RPE y resultados de tus sesiones | Tú y los Managers de tu club |
 | Feedback | Tú y el Manager autor |

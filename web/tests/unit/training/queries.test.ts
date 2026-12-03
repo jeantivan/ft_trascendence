@@ -6,6 +6,8 @@ import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { prisma } from "@/lib/prisma";
 
 const listTemplates = vi.hoisted(() => vi.fn());
+const listClubSessions = vi.hoisted(() => vi.fn());
+const getAthleteSchedule = vi.hoisted(() => vi.fn());
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
@@ -19,11 +21,15 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     membership: { findMany: vi.fn() },
     group: { findMany: vi.fn() },
+    sessionLog: { findMany: vi.fn() },
+    event: { findMany: vi.fn() },
   },
 }));
 vi.mock("@/lib/training/training-service", () => ({
   TrainingService: class {
     listTemplates = listTemplates;
+    listClubSessions = listClubSessions;
+    getAthleteSchedule = getAthleteSchedule;
   },
 }));
 
@@ -83,24 +89,80 @@ describe("getTrainingPageData", () => {
     });
   });
 
-  it("picks the first club by name ASC and loads templates and groups for a manager", async () => {
+  it("loads templates, groups, athletes and enriched club sessions for a manager without selecting rpe", async () => {
     vi.mocked(requireAuth).mockResolvedValue(USER);
-    vi.mocked(prisma.membership.findMany).mockResolvedValue([
-      { orgId: CLUB_A.id, organization: { name: CLUB_A.name, timezone: "Europe/Madrid" } },
-      { orgId: CLUB_B.id, organization: { name: CLUB_B.name, timezone: "Europe/Madrid" } },
-    ] as never);
+    vi.mocked(prisma.membership.findMany)
+      .mockResolvedValueOnce([
+        { orgId: CLUB_A.id, organization: { name: CLUB_A.name, timezone: "Europe/Madrid" } },
+        { orgId: CLUB_B.id, organization: { name: CLUB_B.name, timezone: "Europe/Madrid" } },
+      ] as never)
+      .mockResolvedValueOnce([
+        {
+          userId: "ath-1",
+          user: {
+            nick: "Ana",
+            email: "ana@stridesync.es",
+            groupMemberships: [{ groupId: GROUP.id }],
+          },
+        },
+        {
+          userId: "ath-2",
+          user: {
+            nick: null,
+            email: "bruno@stridesync.es",
+            groupMemberships: [{ groupId: GROUP.id }],
+          },
+        },
+      ] as never);
     vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "manager" });
     listTemplates.mockResolvedValue([TEMPLATE]);
     vi.mocked(prisma.group.findMany).mockResolvedValue([GROUP] as never);
+    listClubSessions.mockResolvedValue([
+      {
+        id: "sess-group",
+        orgId: CLUB_A.id,
+        origin: "template",
+        sessionType: "rodaje",
+        targetDistanceM: 10000,
+        targetDurationS: 3000,
+        targetPaceSPerKm: 300,
+        // 2026-11-24 00:00 Europe/Madrid = 2026-11-23T23:00:00Z
+        scheduledAt: new Date("2026-11-23T23:00:00.000Z"),
+        groupId: GROUP.id,
+        athleteId: null,
+        sourceTemplateId: TEMPLATE.id,
+        customizesSessionId: null,
+      },
+      {
+        id: "sess-custom",
+        orgId: CLUB_A.id,
+        origin: "customized",
+        sessionType: "intervalos",
+        targetDistanceM: 8000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+        scheduledAt: new Date("2026-11-23T23:00:00.000Z"),
+        groupId: null,
+        athleteId: "ath-1",
+        sourceTemplateId: null,
+        customizesSessionId: "sess-group",
+      },
+    ]);
+    vi.mocked(prisma.sessionLog.findMany).mockResolvedValue([
+      { sessionId: "sess-group", athleteId: "ath-1" },
+    ] as never);
+    vi.mocked(prisma.event.findMany).mockResolvedValue([
+      { sessionId: "sess-group" },
+    ] as never);
 
     const result = await getTrainingPageData();
 
     expect(requireOrgRole).toHaveBeenCalledWith(CLUB_A.id, ORG_ROLES["trainingTemplate.read"]);
     expect(listTemplates).toHaveBeenCalledWith(USER.id, CLUB_A.id);
-    expect(prisma.group.findMany).toHaveBeenCalledWith({
-      where: { orgId: CLUB_A.id },
-      select: { id: true, name: true, level: true, objective: true },
-      orderBy: { name: "asc" },
+    expect(listClubSessions).toHaveBeenCalledWith(USER.id, CLUB_A.id);
+    expect(prisma.sessionLog.findMany).toHaveBeenCalledWith({
+      where: { sessionId: { in: ["sess-group", "sess-custom"] } },
+      select: { sessionId: true, athleteId: true },
     });
     expect(result).toEqual({
       status: "ready",
@@ -112,23 +174,108 @@ describe("getTrainingPageData", () => {
       role: "manager",
       templates: [TEMPLATE],
       groups: [GROUP],
+      athletes: [
+        { id: "ath-1", label: "Ana (ana@stridesync.es)", groupIds: [GROUP.id] },
+        { id: "ath-2", label: "bruno@stridesync.es", groupIds: [GROUP.id] },
+      ],
+      sessions: [
+        {
+          id: "sess-group",
+          orgId: CLUB_A.id,
+          origin: "template",
+          sessionType: "rodaje",
+          targetDistanceM: 10000,
+          targetDurationS: 3000,
+          targetPaceSPerKm: 300,
+          scheduledDate: "2026-11-24",
+          groupId: GROUP.id,
+          groupName: GROUP.name,
+          athleteId: null,
+          athleteLabel: null,
+          customizesSessionId: null,
+          athleteStatus: null,
+          hasLogs: true,
+          loggedAthleteIds: ["ath-1"],
+          customizedAthleteIds: ["ath-1"],
+          hasActiveEvent: true,
+        },
+        {
+          id: "sess-custom",
+          orgId: CLUB_A.id,
+          origin: "customized",
+          sessionType: "intervalos",
+          targetDistanceM: 8000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+          scheduledDate: "2026-11-24",
+          groupId: null,
+          groupName: null,
+          athleteId: "ath-1",
+          athleteLabel: "Ana (ana@stridesync.es)",
+          customizesSessionId: "sess-group",
+          athleteStatus: null,
+          hasLogs: false,
+          loggedAthleteIds: [],
+          customizedAthleteIds: [],
+          hasActiveEvent: false,
+        },
+      ],
       defaultStartDate: "2026-11-24",
     });
   });
 
-  it("loads only templates (and no groups) when active role is athlete", async () => {
+  it("loads athlete schedule with group names and completion status without selecting rpe", async () => {
     vi.mocked(requireAuth).mockResolvedValue(USER);
     vi.mocked(prisma.membership.findMany).mockResolvedValue([
       { orgId: CLUB_B.id, organization: { name: CLUB_B.name, timezone: "Europe/Madrid" } },
     ] as never);
     vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
     listTemplates.mockResolvedValue([TEMPLATE]);
+    getAthleteSchedule.mockResolvedValue([
+      {
+        id: "sess-1",
+        orgId: CLUB_B.id,
+        origin: "template",
+        sessionType: "intervalos",
+        targetDistanceM: 8000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+        scheduledAt: new Date("2026-11-23T23:00:00.000Z"),
+        groupId: "grp-b",
+        athleteId: null,
+        sourceTemplateId: TEMPLATE.id,
+        customizesSessionId: null,
+      },
+      {
+        id: "sess-2",
+        orgId: CLUB_B.id,
+        origin: "free",
+        sessionType: "rodaje",
+        targetDistanceM: 5000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+        scheduledAt: new Date("2026-11-24T23:00:00.000Z"),
+        groupId: null,
+        athleteId: USER.id,
+        sourceTemplateId: null,
+        customizesSessionId: null,
+      },
+    ]);
+    vi.mocked(prisma.group.findMany).mockResolvedValue([
+      { id: "grp-b", name: "Grupo Trail" },
+    ] as never);
+    vi.mocked(prisma.sessionLog.findMany).mockResolvedValue([
+      { sessionId: "sess-1", completed: true },
+    ] as never);
 
     const result = await getTrainingPageData(CLUB_B.id);
 
     expect(requireOrgRole).toHaveBeenCalledWith(CLUB_B.id, ORG_ROLES["trainingTemplate.read"]);
-    expect(listTemplates).toHaveBeenCalledWith(USER.id, CLUB_B.id);
-    expect(prisma.group.findMany).not.toHaveBeenCalled();
+    expect(getAthleteSchedule).toHaveBeenCalledWith(USER.id, CLUB_B.id);
+    expect(prisma.sessionLog.findMany).toHaveBeenCalledWith({
+      where: { athleteId: USER.id, sessionId: { in: ["sess-1", "sess-2"] } },
+      select: { sessionId: true, completed: true },
+    });
     expect(result).toEqual({
       status: "ready",
       clubs: [{ id: CLUB_B.id, name: CLUB_B.name }],
@@ -136,6 +283,49 @@ describe("getTrainingPageData", () => {
       role: "athlete",
       templates: [TEMPLATE],
       groups: [],
+      athletes: [],
+      sessions: [
+        {
+          id: "sess-1",
+          orgId: CLUB_B.id,
+          origin: "template",
+          sessionType: "intervalos",
+          targetDistanceM: 8000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+          scheduledDate: "2026-11-24",
+          groupId: "grp-b",
+          groupName: "Grupo Trail",
+          athleteId: null,
+          athleteLabel: null,
+          customizesSessionId: null,
+          athleteStatus: "completed",
+          hasLogs: true,
+          loggedAthleteIds: [],
+          customizedAthleteIds: [],
+          hasActiveEvent: false,
+        },
+        {
+          id: "sess-2",
+          orgId: CLUB_B.id,
+          origin: "free",
+          sessionType: "rodaje",
+          targetDistanceM: 5000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+          scheduledDate: "2026-11-25",
+          groupId: null,
+          groupName: null,
+          athleteId: USER.id,
+          athleteLabel: null,
+          customizesSessionId: null,
+          athleteStatus: "pending",
+          hasLogs: false,
+          loggedAthleteIds: [],
+          customizedAthleteIds: [],
+          hasActiveEvent: false,
+        },
+      ],
       defaultStartDate: "2026-11-24",
     });
   });
@@ -144,11 +334,14 @@ describe("getTrainingPageData", () => {
     // 23:30 UTC on Nov 24 is already 00:30 on Nov 25 in Europe/Madrid (CET, UTC+1)
     vi.setSystemTime(new Date("2026-11-24T23:30:00Z"));
     vi.mocked(requireAuth).mockResolvedValue(USER);
-    vi.mocked(prisma.membership.findMany).mockResolvedValue([
-      { orgId: CLUB_A.id, organization: { name: CLUB_A.name, timezone: "Europe/Madrid" } },
-    ] as never);
+    vi.mocked(prisma.membership.findMany)
+      .mockResolvedValueOnce([
+        { orgId: CLUB_A.id, organization: { name: CLUB_A.name, timezone: "Europe/Madrid" } },
+      ] as never)
+      .mockResolvedValueOnce([] as never);
     vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "manager" });
     listTemplates.mockResolvedValue([]);
+    listClubSessions.mockResolvedValue([]);
     vi.mocked(prisma.group.findMany).mockResolvedValue([] as never);
 
     const result = await getTrainingPageData(CLUB_A.id.toUpperCase());

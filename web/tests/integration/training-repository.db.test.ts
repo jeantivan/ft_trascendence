@@ -2,14 +2,22 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import {
+  CURRENT_HEALTH_CONSENT_VERSION,
+  PrismaUserRepository,
+} from "@/lib/auth/user-repository";
+import {
   PrismaTrainingRepository,
   toSessionData,
+  toSessionLogData,
 } from "@/lib/training/prisma-training-repository";
 import { notify } from "@/lib/notifications/notify";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
+  HealthConsentRequiredError,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
   TrainingConflictError,
   TrainingNotFoundError,
 } from "@/lib/training/errors";
@@ -114,6 +122,11 @@ describe("Integration: PrismaTrainingRepository", () => {
   });
 
   afterEach(async () => {
+    await prisma.auditLog.deleteMany({
+      where: {
+        actorId: { in: [manager1Id, manager2Id, athleteId, secondAthleteId] },
+      },
+    });
     await prisma.trainingSession.deleteMany({
       where: { orgId: { in: [orgId, otherOrgId] } },
     });
@@ -216,6 +229,52 @@ describe("Integration: PrismaTrainingRepository", () => {
     },
     deleteGroup: async (targetGroupId) => {
       await prisma.group.delete({ where: { id: targetGroupId } });
+    },
+    setHealthConsent: async (
+      userId,
+      at,
+      version = at ? CURRENT_HEALTH_CONSENT_VERSION : null
+    ) => {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          healthConsentAt: at,
+          healthConsentVersion: at === null ? null : version,
+        },
+      });
+    },
+    hasHealthConsent: async (userId) => {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { healthConsentAt: true, healthConsentVersion: true },
+      });
+      return (
+        user !== null &&
+        user.healthConsentAt !== null &&
+        user.healthConsentVersion !== null
+      );
+    },
+    countHealthConsentAudits: async (userId) =>
+      prisma.auditLog.count({
+        where: {
+          actorId: userId,
+          subjectId: userId,
+          actorRole: null,
+          action: "consent_given",
+          resource: "health_consent",
+          resourceId: null,
+        },
+      }),
+    getSessionLog: async (sessionId, targetAthleteId) => {
+      const row = await prisma.sessionLog.findUnique({
+        where: {
+          sessionId_athleteId: {
+            sessionId,
+            athleteId: targetAthleteId,
+          },
+        },
+      });
+      return row ? toSessionLogData(row) : null;
     },
   }));
 
@@ -1175,5 +1234,395 @@ describe("Integration: PrismaTrainingRepository", () => {
         select: { id: true },
       })
     ).toHaveLength(0);
+  });
+
+  it("preserves Manager Feedback on an Event linked to the session when the Athlete updates or deletes their SessionLog (#142, #2)", async () => {
+    await prisma.user.update({
+      where: { id: athleteId },
+      data: {
+        healthConsentAt: new Date(),
+        healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+      },
+    });
+
+    const session = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "tirada_larga",
+        targetDistanceM: 18000,
+        scheduledAt: new Date("2026-12-01T08:00:00.000Z"),
+        groupId,
+      },
+    });
+    const event = await prisma.event.create({
+      data: {
+        orgId,
+        title: `${PREFIX}FeedbackEvent`,
+        location: "Casa de Campo",
+        startsAt: new Date("2026-12-01T08:00:00.000Z"),
+        sessionId: session.id,
+        createdBy: manager1Id,
+      },
+    });
+    const feedback = await prisma.feedback.create({
+      data: {
+        eventId: event.id,
+        athleteId,
+        managerId: manager1Id,
+        body: "Gran progresión en los últimos 5 km",
+      },
+    });
+
+    const createdLog = await repo.createSessionLog({
+      orgId,
+      sessionId: session.id,
+      athleteId,
+      completed: true,
+      rpe: 7,
+      distanceM: 18000,
+      durationS: 5400,
+      extra: { avg_heart_rate_bpm: 152 },
+    });
+
+    const updatedLog = await repo.updateSessionLog(orgId, athleteId, session.id, {
+      rpe: 8,
+      distanceM: 18500,
+      durationS: 5520,
+      extra: { avg_heart_rate_bpm: 155, max_heart_rate_bpm: 178 },
+    });
+    expect(updatedLog.id).toBe(createdLog.id);
+    expect(updatedLog.rpe).toBe(8);
+    expect(updatedLog.distanceM).toBe(18500);
+
+    const feedbackAfterUpdate = await prisma.feedback.findUnique({
+      where: { id: feedback.id },
+    });
+    expect(feedbackAfterUpdate).toEqual(feedback);
+
+    await repo.deleteSessionLog(orgId, athleteId, session.id);
+    const feedbackAfterDelete = await prisma.feedback.findUnique({
+      where: { id: feedback.id },
+    });
+    expect(feedbackAfterDelete).toEqual(feedback);
+  });
+
+  it("handles concurrent duplicate createSessionLog calls via unique index returning SESSION_LOG_ALREADY_EXISTS (#238 row 11)", async () => {
+    for (let i = 0; i < 4; i++) {
+      const session = await prisma.trainingSession.create({
+        data: {
+          orgId,
+          origin: "template",
+          sessionType: "rodaje",
+          scheduledAt: new Date(`2026-12-0${i + 1}T08:00:00.000Z`),
+          groupId,
+        },
+      });
+
+      const results = await Promise.allSettled([
+        repo.createSessionLog({
+          orgId,
+          sessionId: session.id,
+          athleteId,
+          completed: true,
+          rpe: null,
+          distanceM: 10000,
+          durationS: 3000,
+          extra: null,
+        }),
+        repo.createSessionLog({
+          orgId,
+          sessionId: session.id,
+          athleteId,
+          completed: true,
+          rpe: null,
+          distanceM: 10000,
+          durationS: 3000,
+          extra: null,
+        }),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toBeInstanceOf(TrainingConflictError);
+      expect((rejected[0].reason as TrainingConflictError).code).toBe(
+        SESSION_LOG_ALREADY_EXISTS
+      );
+
+      expect(
+        await prisma.sessionLog.count({
+          where: { sessionId: session.id, athleteId },
+        })
+      ).toBe(1);
+    }
+  });
+
+  it("serializes concurrent deleteSessionLog calls without P2025", async () => {
+    for (let i = 0; i < 4; i++) {
+      const session = await prisma.trainingSession.create({
+        data: {
+          orgId,
+          origin: "free",
+          sessionType: "rodaje",
+          scheduledAt: new Date(`2026-12-1${i}T08:00:00.000Z`),
+          athleteId,
+        },
+      });
+      await repo.createSessionLog({
+        orgId,
+        sessionId: session.id,
+        athleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 5000,
+        durationS: 1500,
+        extra: null,
+      });
+
+      const results = await Promise.allSettled([
+        repo.deleteSessionLog(orgId, athleteId, session.id),
+        repo.deleteSessionLog(orgId, athleteId, session.id),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toBeInstanceOf(TrainingNotFoundError);
+    }
+  });
+
+  it("serializes createSessionLog with health data against purgeHealthData on users(id) leaving zero residual health metrics", async () => {
+    await prisma.user.update({
+      where: { id: athleteId },
+      data: {
+        healthConsentAt: new Date(),
+        healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+      },
+    });
+
+    const session = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "free",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-12-20T08:00:00.000Z"),
+        athleteId,
+      },
+    });
+
+    let openGate!: () => void;
+    const gatePromise = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let reportPid!: (pid: number) => void;
+    const pidPromise = new Promise<number>((resolve) => {
+      reportPid = resolve;
+    });
+
+    await withLockHarness(async (harness) => {
+      const logClient = harness.client("log-health-writer", {
+        transactionTimeoutMs: 15_000,
+      });
+      const purgeClient = harness.client("purge-health", {
+        transactionTimeoutMs: 15_000,
+      });
+
+      const logWrite = harness.track(
+        new PrismaTrainingRepository(logClient.db).createSessionLog(
+          {
+            orgId,
+            sessionId: session.id,
+            athleteId,
+            completed: true,
+            rpe: 9,
+            distanceM: 10000,
+            durationS: 2900,
+            extra: { avg_heart_rate_bpm: 170, max_heart_rate_bpm: 192 },
+          },
+          async (_log, tx) => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid
+            `;
+            reportPid(pid);
+            await gatePromise;
+          }
+        )
+      );
+
+      const holderPid = await pidPromise;
+      const purge = harness.track(
+        new PrismaUserRepository(purgeClient.db).purgeHealthData(athleteId)
+      );
+
+      try {
+        await harness.waitUntilWaiting(
+          {
+            pid: holderPid,
+            applicationName: logClient.applicationName,
+            release: openGate,
+            failure: () => undefined,
+          },
+          [
+            {
+              name: "purgeHealthData",
+              client: purgeClient,
+              queryFragment: "FROM users",
+            },
+          ]
+        );
+      } finally {
+        openGate();
+      }
+
+      await logWrite;
+      await purge;
+    });
+
+    const persisted = await prisma.sessionLog.findUnique({
+      where: {
+        sessionId_athleteId: { sessionId: session.id, athleteId },
+      },
+    });
+    expect(persisted).not.toBeNull();
+    expect(persisted?.rpe).toBeNull();
+    expect(persisted?.extra).toBeNull();
+    expect(persisted?.distanceM).toBe(10000);
+  });
+
+  it("serializes createSessionLog behind an in-flight createCustomizedSession via sessions(id) lock and rejects with SESSION_SUBSTITUTED", async () => {
+    const groupSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-12-22T08:00:00.000Z"),
+        groupId,
+      },
+    });
+
+    let openGate!: () => void;
+    const gatePromise = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let reportPid!: (pid: number) => void;
+    const pidPromise = new Promise<number>((resolve) => {
+      reportPid = resolve;
+    });
+
+    const outcome = await withLockHarness(async (harness) => {
+      const managerClient = harness.client("customize-holder", {
+        transactionTimeoutMs: 15_000,
+      });
+      const athleteClient = harness.client("log-waiter", {
+        transactionTimeoutMs: 15_000,
+      });
+
+      const customize = harness.track(
+        new PrismaTrainingRepository(managerClient.db).createCustomizedSession(
+          {
+            orgId,
+            athleteId,
+            customizesSessionId: groupSession.id,
+            sessionType: "rodaje",
+            scheduledAt: "2026-12-22",
+            targetDistanceM: 6000,
+            targetDurationS: null,
+            targetPaceSPerKm: null,
+          },
+          async (_sessionId, tx) => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid
+            `;
+            reportPid(pid);
+            await gatePromise;
+          }
+        )
+      );
+
+      const holderPid = await pidPromise;
+      const logAttempt = harness.track(
+        new PrismaTrainingRepository(athleteClient.db).createSessionLog({
+          orgId,
+          sessionId: groupSession.id,
+          athleteId,
+          completed: true,
+          rpe: null,
+          distanceM: 8000,
+          durationS: 2400,
+          extra: null,
+        })
+      );
+
+      try {
+        await harness.waitUntilWaiting(
+          {
+            pid: holderPid,
+            applicationName: managerClient.applicationName,
+            release: openGate,
+            failure: () => undefined,
+          },
+          [
+            {
+              name: "createSessionLog",
+              client: athleteClient,
+              queryFragment: "FROM sessions",
+            },
+          ]
+        );
+      } finally {
+        openGate();
+      }
+
+      await customize;
+      return logAttempt.then(
+        () => ({ rejected: false as const }),
+        (reason: unknown) => ({ rejected: true as const, reason })
+      );
+    });
+
+    expect(outcome.rejected).toBe(true);
+    if (outcome.rejected) {
+      expect(outcome.reason).toBeInstanceOf(TrainingConflictError);
+      expect((outcome.reason as TrainingConflictError).code).toBe(
+        SESSION_SUBSTITUTED
+      );
+    }
+    expect(
+      await prisma.sessionLog.count({
+        where: { sessionId: groupSession.id, athleteId },
+      })
+    ).toBe(0);
+  });
+
+  it("leaves no residual Free Session in Postgres when createFreeSessionWithLog fails health consent", async () => {
+    await expect(
+      repo.createFreeSessionWithLog({
+        orgId,
+        athleteId,
+        session: {
+          sessionType: "cuestas",
+          scheduledAt: "2026-12-24",
+          targetDistanceM: 7000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+        },
+        log: {
+          completed: true,
+          rpe: 8,
+          distanceM: 7000,
+          durationS: 2200,
+          extra: null,
+        },
+      })
+    ).rejects.toThrow(HealthConsentRequiredError);
+
+    expect(
+      await prisma.trainingSession.count({
+        where: { orgId, origin: "free", athleteId },
+      })
+    ).toBe(0);
   });
 });
