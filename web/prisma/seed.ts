@@ -16,6 +16,7 @@
 // Docker volumes (the database and any other volume), not only the demo data.
 // Demo users' password is configured via SEED_USER_PASSWORD env var.
 import { hashPassword } from "../src/lib/auth/password";
+import { TRAINING_SESSION_UPDATED } from "../src/lib/notifications/catalog";
 import { prisma } from "../src/lib/prisma";
 import type { GlobalRole, MembershipRole } from "../src/generated/prisma/client";
 import {
@@ -26,7 +27,11 @@ import {
   GROUP_ADVANCED_ID,
   GROUP_BEGINNERS_ID,
   MANAGER_ID,
+  NOTIFICATION_1_ID,
+  NOTIFICATION_2_ID,
+  NOTIFICATION_3_ID,
 } from "./seed/ids";
+import { ensureNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
 import { generateSessionHistory, historyStart, maxSessionCount, sessionId } from "./seed/session-logs";
@@ -162,10 +167,32 @@ async function main() {
     logCount += history.logs.length;
   }
 
+  // Each notification points to the first session of its group, read from the database:
+  // the history is created only once (#226), so this run's generated ids might not exist
+  async function firstGroupSessionId(groupId: string): Promise<string> {
+    const session = await prisma.trainingSession.findFirst({
+      where: { groupId },
+      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+      select: { id: true },
+    });
+    if (session === null) {
+      throw new Error(`Group ${groupId} has no session for its demo notification`);
+    }
+    return session.id;
+  }
+  const beginnersPayload = { orgId: CLUB_ID, sessionId: await firstGroupSessionId(GROUP_BEGINNERS_ID), groupId: GROUP_BEGINNERS_ID };
+  const advancedPayload = { orgId: CLUB_ID, sessionId: await firstGroupSessionId(GROUP_ADVANCED_ID), groupId: GROUP_ADVANCED_ID };
+  const notifications = [
+    { id: NOTIFICATION_1_ID, userId: ATHLETE_1_ID, type: TRAINING_SESSION_UPDATED, payload: beginnersPayload, readAt: null },
+    { id: NOTIFICATION_2_ID, userId: ATHLETE_1_ID, type: TRAINING_SESSION_UPDATED, payload: beginnersPayload, readAt: new Date() },
+    { id: NOTIFICATION_3_ID, userId: ATHLETE_2_ID, type: TRAINING_SESSION_UPDATED, payload: advancedPayload, readAt: null },
+  ];
+  await ensureNotifications(prisma, notifications);
+
   // Counts only: RPE is health data and never goes to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
-      `${sessionCount} sessions, ${logCount} session logs ready`,
+      `${sessionCount} sessions, ${logCount} session logs, ${notifications.length} notifications ready`,
   );
 }
 
