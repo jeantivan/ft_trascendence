@@ -3,9 +3,19 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { cn } from "@/lib/cn";
 import { notificationText } from "@/lib/notifications/catalog";
 import { useNotifications, type NotificationItem } from "./NotificationsProvider";
+
+// Always Madrid time, as the Admin panel: the same text on any machine, also in a CI in UTC.
+// Created once, not on every render
+const DATE_FORMAT = new Intl.DateTimeFormat("es-ES", {
+  timeZone: "Europe/Madrid",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 // The list of /notifications (#326), read from NotificationsProvider
 export function NotificationsList() {
@@ -53,13 +63,19 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
 
   return (
     <li>
-      {notificationText(notification.type)}
-      {failed && <Alert variant="error">No se ha podido marcar como leída. Inténtalo de nuevo.</Alert>}
-      {notification.readAt === null && (
-        <Button variant="ghost" disabled={sending} onClick={handleMarkRead}>
-          Marcar como leída
-        </Button>
-      )}
+      {/* Read ones dimmed, unread ones in full color (design choice for Jean to confirm in the PR) */}
+      <Card className={cn("flex flex-col items-start gap-3", notification.readAt !== null && "text-text-muted")}>
+        <p>{notificationText(notification.type)}</p>
+        <time dateTime={notification.createdAt} className="text-body-sm text-text-muted">
+          {DATE_FORMAT.format(new Date(notification.createdAt))}
+        </time>
+        {failed && <Alert variant="error">No se ha podido marcar como leída. Inténtalo de nuevo.</Alert>}
+        {notification.readAt === null && (
+          <Button variant="ghost" disabled={sending} onClick={handleMarkRead}>
+            Marcar como leída
+          </Button>
+        )}
+      </Card>
     </li>
   );
 }

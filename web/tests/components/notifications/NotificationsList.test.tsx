@@ -51,6 +51,19 @@ describe("NotificationsList", () => {
     expect(screen.getByRole("listitem")).toHaveTextContent("Una sesión de tu grupo ha cambiado");
   });
 
+  it("shows when each notification arrived, in Madrid time", async () => {
+    // 10:00 UTC is 11:00 in Madrid in December: a date printed in UTC would show 10:00
+    stubNotificationsApi(1, [
+      { id: "3", type: "training_session_updated", payload: {}, readAt: null, createdAt: "2026-12-03T10:00:00.000Z" },
+    ]);
+    renderWithNotifications(<NotificationsList />);
+    await act(async () => {
+      FakeEventSource.instances[0].emitOpen();
+    });
+
+    expect(screen.getByRole("listitem")).toHaveTextContent("3 dic 2026, 11:00");
+  });
+
   it("sends one POST on a double click and lowers the count once (I5)", async () => {
     // The POST waits until the test answers it, to look at the button while it is being sent
     let answerPost: (response: Response) => void = () => {};
