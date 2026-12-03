@@ -1,7 +1,9 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { notify as realNotify } from "@/lib/notifications/notify";
 
-export const CLUB_WITHOUT_MANAGER = "club_without_manager";
+// The type lives in the notification catalog (#326); re-exported so importers keep working
+import { CLUB_WITHOUT_MANAGER } from "@/lib/notifications/catalog";
+export { CLUB_WITHOUT_MANAGER };
 
 // The callers take notify() as a port so tests can swap it for a fake with the same signature
 export type Notify = typeof realNotify;

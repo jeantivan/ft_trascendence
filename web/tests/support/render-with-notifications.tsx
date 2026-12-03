@@ -3,14 +3,14 @@
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
-import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
+import { NotificationsProvider, type NotificationItem } from "@/components/notifications/NotificationsProvider";
 import { FakeEventSource } from "./fake-event-source";
 
-// In beforeEach: the list is empty and the count is the one given (0 by default)
-export function stubNotificationsApi(unreadCount = 0) {
+// In beforeEach, or again inside a test to change the answer (empty list and 0 by default)
+export function stubNotificationsApi(unreadCount = 0, notifications: NotificationItem[] = []) {
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ notifications: [], unreadCount })));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ notifications, unreadCount })));
 }
 
 export function renderWithNotifications(ui: ReactNode) {

@@ -1,0 +1,62 @@
+// Notification types and their texts (#326). The text function gets only the type, never
+// the payload, so no text can show RPE, Feedback or a message (I1)
+
+export const CLUB_WITHOUT_MANAGER = "club_without_manager";
+export const ORGANIZATION_DELETION_SCHEDULED = "organization_deletion_scheduled";
+export const ORGANIZATION_DELETION_CANCELLED = "organization_deletion_cancelled";
+export const MEMBERSHIP_REQUEST_CREATED = "membership_request_created";
+export const MEMBERSHIP_INVITATION_CREATED = "membership_invitation_created";
+export const MEMBERSHIP_ACCEPTED = "membership_accepted";
+export const MEMBERSHIP_REMOVED = "membership_removed";
+export const TRAINING_TEMPLATE_CREATED = "training_template_created";
+export const TRAINING_TEMPLATE_UPDATED = "training_template_updated";
+export const TRAINING_TEMPLATE_DELETED = "training_template_deleted";
+export const TRAINING_TEMPLATE_ASSIGNED = "training_template_assigned";
+export const TRAINING_SESSION_UPDATED = "training_session_updated";
+export const TRAINING_SESSION_DELETED = "training_session_deleted";
+export const CUSTOMIZED_SESSION_CREATED = "customized_session_created";
+export const CUSTOMIZED_SESSION_UPDATED = "customized_session_updated";
+export const CUSTOMIZED_SESSION_DELETED = "customized_session_deleted";
+
+// Both fields are required: a new type cannot be added without deciding if it is mandatory
+type CatalogEntry = {
+  text: string;
+  // Sent even when the user has notifications disabled: legal notices about the club or the account
+  mandatory: boolean;
+};
+
+const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
+  [CLUB_WITHOUT_MANAGER]: { text: "Un club se ha quedado sin Manager", mandatory: true },
+  [ORGANIZATION_DELETION_SCHEDULED]: { text: "Se ha programado el borrado de tu club", mandatory: true },
+  [ORGANIZATION_DELETION_CANCELLED]: { text: "Se ha cancelado el borrado de tu club", mandatory: true },
+  [MEMBERSHIP_REQUEST_CREATED]: { text: "Alguien ha pedido entrar en tu club", mandatory: false },
+  [MEMBERSHIP_INVITATION_CREATED]: { text: "Has sido invitado a un club", mandatory: false },
+  // Goes to the Athlete (request approved) and to the Manager who invited (invitation accepted):
+  // short on purpose until a separate PR splits this type in two (#326)
+  [MEMBERSHIP_ACCEPTED]: { text: "Solicitud aceptada", mandatory: false },
+  [MEMBERSHIP_REMOVED]: { text: "Has sido expulsado de un club", mandatory: false },
+  [TRAINING_TEMPLATE_CREATED]: { text: "Otro Manager ha creado una plantilla", mandatory: false },
+  [TRAINING_TEMPLATE_UPDATED]: { text: "Otro Manager ha editado una plantilla", mandatory: false },
+  [TRAINING_TEMPLATE_DELETED]: { text: "Otro Manager ha eliminado una plantilla", mandatory: false },
+  [TRAINING_TEMPLATE_ASSIGNED]: { text: "Te ha sido asignada una plantilla de entrenamiento", mandatory: false },
+  [TRAINING_SESSION_UPDATED]: { text: "Una sesión de tu grupo ha cambiado", mandatory: false },
+  [TRAINING_SESSION_DELETED]: { text: "Una sesión de tu grupo ha sido eliminada", mandatory: false },
+  [CUSTOMIZED_SESSION_CREATED]: { text: "Tienes una nueva sesión personalizada", mandatory: false },
+  [CUSTOMIZED_SESSION_UPDATED]: { text: "Una de tus sesiones personalizadas ha cambiado", mandatory: false },
+  [CUSTOMIZED_SESSION_DELETED]: { text: "Se ha eliminado una de tus sesiones personalizadas", mandatory: false },
+};
+
+export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(
+  (type) => NOTIFICATION_CATALOG[type].mandatory,
+);
+
+// For a type the catalog does not know yet (I7): neutral, true for read and unread ones
+const GENERIC_TEXT = "Aviso de StrideSync";
+
+export function notificationText(type: string): string {
+  // hasOwn: a type such as "toString" must not find what every object inherits
+  if (Object.hasOwn(NOTIFICATION_CATALOG, type)) {
+    return NOTIFICATION_CATALOG[type].text;
+  }
+  return GENERIC_TEXT;
+}

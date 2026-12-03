@@ -1,2 +1,2 @@
-export const ORGANIZATION_DELETION_SCHEDULED = "organization_deletion_scheduled";
-export const ORGANIZATION_DELETION_CANCELLED = "organization_deletion_cancelled";
+// The types live in the notification catalog (#326); re-exported so importers keep working
+export { ORGANIZATION_DELETION_CANCELLED, ORGANIZATION_DELETION_SCHEDULED } from "@/lib/notifications/catalog";
