@@ -8,7 +8,8 @@ import type { Job } from "./run-jobs";
 
 // The cleanups that run on start and every 24 hours (#224). Each one is a promise
 // of the Privacy Policy: the audit_log purge, section 7; the orphan avatar sweep,
-// section 8 (a deleted account takes its photo with it, #254); the expired data exports,
+// section 8 (a deleted account takes its photo with it, #254); the club purge, section 8
+// (a club the Admin deletes goes 30 days after the notice, #217); the expired data exports,
 // section 9 (the link and the ZIP last 7 days, #170).
 export const JOBS: readonly Job[] = [
   { name: "audit_log purge", run: () => purgeOldAuditRows(prisma, new Date()) },

@@ -1,54 +1,70 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { purgeOldAuditRows as PurgeOldAuditRows } from "@/lib/gdpr/audit";
+import type { purgeExpiredExports as PurgeExpiredExports } from "@/lib/gdpr/export/purge-expired-exports";
+import type { purgeExpiredOrganizations as PurgeExpiredOrganizations } from "@/lib/org/purge-expired-organizations";
+import type { sweepOrphanAvatars as SweepOrphanAvatars } from "@/lib/uploads/sweep-orphan-avatars";
 
-// vi.mock runs before the rest of the file, so its values are created with vi.hoisted
-const { prisma, purgeOldAuditRows, sweepOrphanAvatars, purgeExpiredExports } = vi.hoisted(() => ({
-  prisma: { fake: "prisma client" },
-  purgeOldAuditRows: vi.fn(async () => 4),
-  sweepOrphanAvatars: vi.fn(async () => 3),
-  purgeExpiredExports: vi.fn(async () => 2),
-}));
+// vi.mock runs before the rest of the file, so its values are created with vi.hoisted.
+// Each mock has the type of the function it replaces, so its calls are typed too
+const { prisma, purgeOldAuditRows, sweepOrphanAvatars, purgeExpiredOrganizations, purgeExpiredExports } =
+  vi.hoisted(() => ({
+    prisma: { fake: "prisma client" },
+    purgeOldAuditRows: vi.fn<typeof PurgeOldAuditRows>(async () => 4),
+    sweepOrphanAvatars: vi.fn<typeof SweepOrphanAvatars>(async () => 3),
+    purgeExpiredOrganizations: vi.fn<typeof PurgeExpiredOrganizations>(async () => 1),
+    purgeExpiredExports: vi.fn<typeof PurgeExpiredExports>(async () => 2),
+  }));
 vi.mock("@/lib/prisma", () => ({ prisma }));
 vi.mock("@/lib/gdpr/audit", () => ({ purgeOldAuditRows }));
 vi.mock("@/lib/uploads/sweep-orphan-avatars", () => ({ sweepOrphanAvatars }));
+vi.mock("@/lib/org/purge-expired-organizations", () => ({ purgeExpiredOrganizations }));
 vi.mock("@/lib/gdpr/export/purge-expired-exports", () => ({ purgeExpiredExports }));
 
 import { JOBS } from "@/lib/jobs/jobs";
 
-describe("JOBS", () => {
-  it("purges the audit_log rows older than 12 months with the app's database and today's date", async () => {
-    const job = JOBS.find((j) => j.name === "audit_log purge");
-    expect(job).toBeDefined();
+// The clock is fixed, so each job must pass exactly this date: a date in the future
+// (or any other) fails, not only one in the past
+const NOW = new Date("2026-12-01T03:00:00.000Z");
 
-    const before = Date.now();
-    expect(await job!.run()).toBe(4);
-    const [db, now] = purgeOldAuditRows.mock.calls[0] as unknown as [unknown, Date];
-    expect(db).toBe(prisma);
-    expect(now.getTime()).toBeGreaterThanOrEqual(before);
+// The uploads volume as docker-compose.yml mounts it in the app container. Written here on
+// purpose instead of importing lib/uploads/uploads-dir.ts: if that path changes, this test fails
+const UPLOADS_DIR = "/data/uploads";
+
+function job(name: string) {
+  const found = JOBS.find((j) => j.name === name);
+  expect(found, `job "${name}"`).toBeDefined();
+  return found!;
+}
+
+describe("JOBS", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
   });
 
-  // The uploads volume as docker-compose.yml mounts it in the app container
-  it("sweeps the orphan avatar files with the app's database, the uploads volume and today's date", async () => {
-    const job = JOBS.find((j) => j.name === "orphan avatar sweep");
-    expect(job).toBeDefined();
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    const before = Date.now();
-    expect(await job!.run()).toBe(3);
-    const [db, uploadsDir, now] = sweepOrphanAvatars.mock.calls[0] as unknown as [unknown, string, Date];
-    expect(db).toBe(prisma);
-    expect(uploadsDir).toBe("/data/uploads");
-    expect(now.getTime()).toBeGreaterThanOrEqual(before);
+  it("purges the audit_log rows older than 12 months with the app's database and today's date", async () => {
+    expect(await job("audit_log purge").run()).toBe(4);
+    expect(purgeOldAuditRows).toHaveBeenCalledExactlyOnceWith(prisma, NOW);
+  });
+
+  it("sweeps the orphan avatar files with the app's database, the uploads volume and today's date", async () => {
+    expect(await job("orphan avatar sweep").run()).toBe(3);
+    expect(sweepOrphanAvatars).toHaveBeenCalledExactlyOnceWith(prisma, UPLOADS_DIR, NOW);
+  });
+
+  it("purges the clubs whose scheduled deletion has come with the app's database and today's date", async () => {
+    expect(await job("organization purge").run()).toBe(1);
+    expect(purgeExpiredOrganizations).toHaveBeenCalledExactlyOnceWith(prisma, NOW);
   });
 
   it("purges the expired exports with the app's database, the uploads volume and today's date", async () => {
-    const job = JOBS.find((j) => j.name === "export purge");
-    expect(job).toBeDefined();
-
-    const before = Date.now();
-    expect(await job!.run()).toBe(2);
-    const [db, uploadsDir, now] = purgeExpiredExports.mock.calls[0] as unknown as [unknown, string, Date];
-    expect(db).toBe(prisma);
-    expect(uploadsDir).toBe("/data/uploads");
-    expect(now.getTime()).toBeGreaterThanOrEqual(before);
+    expect(await job("export purge").run()).toBe(2);
+    expect(purgeExpiredExports).toHaveBeenCalledExactlyOnceWith(prisma, UPLOADS_DIR, NOW);
   });
 });
