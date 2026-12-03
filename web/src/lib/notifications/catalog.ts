@@ -30,11 +30,11 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [ORGANIZATION_DELETION_SCHEDULED]: { text: "Se ha programado el borrado de tu club", mandatory: true },
   [ORGANIZATION_DELETION_CANCELLED]: { text: "Se ha cancelado el borrado de tu club", mandatory: true },
   [MEMBERSHIP_REQUEST_CREATED]: { text: "Alguien ha pedido entrar en tu club", mandatory: false },
-  [MEMBERSHIP_INVITATION_CREATED]: { text: "Has sido invitado a un club", mandatory: false },
+  [MEMBERSHIP_INVITATION_CREATED]: { text: "Tienes una invitación a un club", mandatory: false },
   // Goes to the Athlete (request approved) and to the Manager who invited (invitation accepted):
   // short on purpose until a separate PR splits this type in two (#326)
   [MEMBERSHIP_ACCEPTED]: { text: "Solicitud aceptada", mandatory: false },
-  [MEMBERSHIP_REMOVED]: { text: "Has sido expulsado de un club", mandatory: false },
+  [MEMBERSHIP_REMOVED]: { text: "Ya no eres miembro de un club", mandatory: false },
   [TRAINING_TEMPLATE_CREATED]: { text: "Otro Manager ha creado una plantilla", mandatory: false },
   [TRAINING_TEMPLATE_UPDATED]: { text: "Otro Manager ha editado una plantilla", mandatory: false },
   [TRAINING_TEMPLATE_DELETED]: { text: "Otro Manager ha eliminado una plantilla", mandatory: false },
