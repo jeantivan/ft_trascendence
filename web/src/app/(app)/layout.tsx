@@ -1,18 +1,20 @@
 import { MobileNav } from "@/components/MobileNav";
 import { Sidebar } from "@/components/Sidebar";
 import { LegalLinks } from "@/components/ui/LegalLinks";
+import { getSidebarUser } from "@/lib/navigation/sidebar-user";
 import { getCurrentUser } from "@/lib/permissions/current-user";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Only to show the Admin panel link (#102); each page still checks its own access
   const current = await getCurrentUser();
   const isAdmin = current.ok && current.user.roleGlobal === "admin";
+  const sidebarUser = current.ok ? await getSidebarUser(current.user) : null;
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar isAdmin={isAdmin} />
+      <Sidebar isAdmin={isAdmin} user={sidebarUser} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileNav isAdmin={isAdmin} />
+        <MobileNav isAdmin={isAdmin} user={sidebarUser} />
         <main className="flex-1 p-4 md:p-8">{children}</main>
         <footer className="flex gap-4 border-t border-border-subtle px-4 py-4 text-sm text-text-secondary md:px-8">
           <LegalLinks />

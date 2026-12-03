@@ -3,10 +3,18 @@
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/ui/Logo";
 import { navItemsFor } from "@/config/navigation";
+import type { SidebarUser } from "@/lib/navigation/sidebar-user";
 import { LogoutButton } from "./LogoutButton";
 import { NavLink } from "./NavLink";
+import { SidebarUserItem } from "./SidebarUserItem";
 
-export function MobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
+export function MobileNav({
+  isAdmin = false,
+  user = null,
+}: {
+  isAdmin?: boolean;
+  user?: SidebarUser | null;
+}) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -46,7 +54,12 @@ export function MobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
           {navItemsFor(isAdmin).map((item) => (
             <NavLink key={item.href} href={item.href} label={item.label} />
           ))}
-          <LogoutButton />
+          <div className="mt-2 flex flex-col gap-2">
+            {user && <SidebarUserItem user={user} />}
+            <div className="border-t border-border-subtle pt-2">
+              <LogoutButton />
+            </div>
+          </div>
         </nav>
       )}
     </header>
