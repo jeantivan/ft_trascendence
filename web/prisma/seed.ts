@@ -1,7 +1,8 @@
 // Demo data (issue #19): 1 Admin, 1 Club with 1 Manager,
 // 2 Athletes and 2 Groups, plus 6 weeks of session history per Group (issue
-// #23, seed/session-logs.ts). make dev loads it on every start; in make mode,
-// only when someone runs make seed (#213).
+// #23, seed/session-logs.ts) and 3 notifications (#326, seed/notifications.ts).
+// make dev loads it on every start; in make mode, only when someone runs make
+// seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
 // exist; if it exists, leave it as it is") or an updateMany that only fills
 // fields that are still empty. The session history too (#226): a group gets
@@ -10,13 +11,14 @@
 // Events linked to it. So its dates stay those of the first run, and a change
 // to seed/session-logs.ts, a moved firstSessionNumber or a different number
 // of Athletes only shows on a new database (make fclean + make dev).
+// The one other write moves the notifications id sequence forward past the
+// demo ids, never back (setval in seed/notifications.ts).
 // A database seeded before users had fixed ids fails here with a duplicate
 // email: recreate it with make fclean + make dev (or make + make seed).
 // WARNING: make fclean DELETES ALL the local data stored in the project's
 // Docker volumes (the database and any other volume), not only the demo data.
 // Demo users' password is configured via SEED_USER_PASSWORD env var.
 import { hashPassword } from "../src/lib/auth/password";
-import { TRAINING_SESSION_UPDATED } from "../src/lib/notifications/catalog";
 import { prisma } from "../src/lib/prisma";
 import type { GlobalRole, MembershipRole } from "../src/generated/prisma/client";
 import {
@@ -27,11 +29,8 @@ import {
   GROUP_ADVANCED_ID,
   GROUP_BEGINNERS_ID,
   MANAGER_ID,
-  NOTIFICATION_1_ID,
-  NOTIFICATION_2_ID,
-  NOTIFICATION_3_ID,
 } from "./seed/ids";
-import { ensureNotifications } from "./seed/notifications";
+import { seedNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
 import { generateSessionHistory, historyStart, maxSessionCount, sessionId } from "./seed/session-logs";
@@ -167,32 +166,13 @@ async function main() {
     logCount += history.logs.length;
   }
 
-  // Each notification points to the first session of its group, read from the database:
-  // the history is created only once (#226), so this run's generated ids might not exist
-  async function firstGroupSessionId(groupId: string): Promise<string> {
-    const session = await prisma.trainingSession.findFirst({
-      where: { groupId },
-      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-      select: { id: true },
-    });
-    if (session === null) {
-      throw new Error(`Group ${groupId} has no session for its demo notification`);
-    }
-    return session.id;
-  }
-  const beginnersPayload = { orgId: CLUB_ID, sessionId: await firstGroupSessionId(GROUP_BEGINNERS_ID), groupId: GROUP_BEGINNERS_ID };
-  const advancedPayload = { orgId: CLUB_ID, sessionId: await firstGroupSessionId(GROUP_ADVANCED_ID), groupId: GROUP_ADVANCED_ID };
-  const notifications = [
-    { id: NOTIFICATION_1_ID, userId: ATHLETE_1_ID, type: TRAINING_SESSION_UPDATED, payload: beginnersPayload, readAt: null },
-    { id: NOTIFICATION_2_ID, userId: ATHLETE_1_ID, type: TRAINING_SESSION_UPDATED, payload: beginnersPayload, readAt: new Date() },
-    { id: NOTIFICATION_3_ID, userId: ATHLETE_2_ID, type: TRAINING_SESSION_UPDATED, payload: advancedPayload, readAt: null },
-  ];
-  await ensureNotifications(prisma, notifications);
+  // After the history: each notification points to a session of its group
+  const notificationCount = await seedNotifications(prisma);
 
   // Counts only: RPE is health data and never goes to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
-      `${sessionCount} sessions, ${logCount} session logs, ${notifications.length} notifications ready`,
+      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications ready`,
   );
 }
 
