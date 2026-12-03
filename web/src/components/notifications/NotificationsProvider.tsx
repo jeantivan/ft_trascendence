@@ -37,6 +37,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
     // Known limit: if the GET fails (error answer or no network), the list stays as it was
     // until the next "open", "resync" or event. Not emptied: a false "0" would be worse
+    // Known limit (#238): two races between independent events, until the next GET:
+    // - a GET that started before a markRead POST and ends after it brings back readAt: null
+    //   and the count goes up again;
+    // - when two GETs overlap, the older answer can arrive last and replace the newer list
     async function loadNotifications() {
       try {
         const response = await fetch("/api/notifications");
