@@ -16,7 +16,14 @@ type NotificationsState = {
   unreadCount: number;
 };
 
-const NotificationsContext = createContext<NotificationsState | null>(null);
+// What useNotifications gives: the state plus the action that changes it
+type NotificationsContextValue = {
+  notifications: NotificationItem[];
+  unreadCount: number;
+  markRead: (id: string) => Promise<void>;
+};
+
+const NotificationsContext = createContext<NotificationsContextValue | null>(null);
 
 // One SSE stream per tab (ADR 0001), shared by the sidebar, the mobile menu and /notifications (#326)
 export function NotificationsProvider({ children }: { children: ReactNode }) {
@@ -28,11 +35,20 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     // would see the first render's value forever: they share this variable instead
     let knownIds: string[] = [];
 
+    // Known limit: if the GET fails (error answer or no network), the list stays as it was
+    // until the next "open", "resync" or event. Not emptied: a false "0" would be worse
     async function loadNotifications() {
-      const response = await fetch("/api/notifications");
-      const body: NotificationsState = await response.json();
-      knownIds = body.notifications.map((notification) => notification.id);
-      setState(body);
+      try {
+        const response = await fetch("/api/notifications");
+        if (!response.ok) {
+          return;
+        }
+        const body: NotificationsState = await response.json();
+        knownIds = body.notifications.map((notification) => notification.id);
+        setState(body);
+      } catch {
+        // No network: fetch rejects and there is no response; same Known limit as above
+      }
     }
 
     const source = new EventSource("/api/events");
@@ -62,7 +78,32 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <NotificationsContext.Provider value={state}>{children}</NotificationsContext.Provider>;
+  // Sends the POST; with 204 marks it read here too, without waiting for the next GET.
+  // If it fails, it throws and changes nothing, so the row can show the error
+  async function markRead(id: string) {
+    const response = await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+    if (!response.ok) {
+      throw new Error(`POST /api/notifications/${id}/read answered ${response.status}`);
+    }
+    // An SSE GET may have replaced the state while the POST was on its way:
+    // start from the latest state, not from the one this render saw (§49)
+    setState((previous) => {
+      const target = previous.notifications.find((notification) => notification.id === id);
+      const wasUnread = target !== undefined && target.readAt === null;
+      return {
+        notifications: previous.notifications.map((notification) =>
+          notification.id === id && notification.readAt === null
+            ? { ...notification, readAt: new Date().toISOString() }
+            : notification,
+        ),
+        // Only if it was unread: the count never goes below the real number
+        unreadCount: wasUnread ? previous.unreadCount - 1 : previous.unreadCount,
+      };
+    });
+  }
+
+  const value = { notifications: state.notifications, unreadCount: state.unreadCount, markRead };
+  return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }
 
 export function useNotifications() {

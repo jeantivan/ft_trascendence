@@ -10,7 +10,8 @@ import { FakeEventSource } from "./fake-event-source";
 export function stubNotificationsApi(unreadCount = 0, notifications: NotificationItem[] = []) {
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ notifications, unreadCount })));
+  // A new Response on each call: a body can be read only once
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ notifications, unreadCount }))));
 }
 
 export function renderWithNotifications(ui: ReactNode) {

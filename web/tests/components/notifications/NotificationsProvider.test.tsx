@@ -28,7 +28,8 @@ describe("NotificationsProvider", () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
-    fetchMock = vi.fn().mockResolvedValue(Response.json({ notifications: [], unreadCount: 0 }));
+    // A new Response on each call: a body can be read only once, and some tests ask twice
+    fetchMock = vi.fn(() => Promise.resolve(Response.json({ notifications: [], unreadCount: 0 })));
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -52,7 +53,7 @@ describe("NotificationsProvider", () => {
   });
 
   it("shares the unread count of the list it fetched (I4)", async () => {
-    fetchMock.mockResolvedValue(Response.json({ notifications: [], unreadCount: 3 }));
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ notifications: [], unreadCount: 3 })));
     render(
       <NotificationsProvider>
         <UnreadCount />
@@ -94,6 +95,52 @@ describe("NotificationsProvider", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the last list when a GET fails", async () => {
+    fetchMock
+      .mockImplementationOnce(() => Promise.resolve(Response.json({ notifications: [], unreadCount: 3 })))
+      // From the second call on: the server is restarting and answers an HTML error page
+      .mockImplementation(() => Promise.resolve(new Response("<html>Internal Server Error</html>", { status: 500 })));
+    render(
+      <NotificationsProvider>
+        <UnreadCount />
+      </NotificationsProvider>,
+    );
+    act(() => {
+      FakeEventSource.instances[0].emitOpen();
+    });
+    expect(await screen.findByText("3")).toBeInTheDocument();
+
+    await act(async () => {
+      FakeEventSource.instances[0].emit("resync", {});
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
+  it("keeps the last list when the network is down", async () => {
+    fetchMock
+      .mockImplementationOnce(() => Promise.resolve(Response.json({ notifications: [], unreadCount: 3 })))
+      // From the second call on: no network, so fetch rejects and there is no response at all
+      .mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    render(
+      <NotificationsProvider>
+        <UnreadCount />
+      </NotificationsProvider>,
+    );
+    act(() => {
+      FakeEventSource.instances[0].emitOpen();
+    });
+    expect(await screen.findByText("3")).toBeInTheDocument();
+
+    await act(async () => {
+      FakeEventSource.instances[0].emit("resync", {});
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
   it("asks for the notifications again when an event brings a new id (ADR 0001)", () => {
     render(<NotificationsProvider>contenido</NotificationsProvider>);
     act(() => {
@@ -109,7 +156,7 @@ describe("NotificationsProvider", () => {
   });
 
   it("does not ask again when the event id is already in the list (I4)", async () => {
-    fetchMock.mockResolvedValue(Response.json({ notifications: [UNREAD], unreadCount: 1 }));
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ notifications: [UNREAD], unreadCount: 1 })));
     render(
       <NotificationsProvider>
         <UnreadCount />
