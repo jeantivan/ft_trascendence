@@ -632,11 +632,8 @@ export class TrainingService {
     );
   }
 
-  // Known limit (#238):
-  // - concurrent club expulsion, role change, or group removal in the same millisecond
-  //   are independent events and out of scope.
-  // - duplicate submits on the same (sessionId, athleteId) are guarded by the DB unique
-  //   index and return TrainingConflictError (SESSION_LOG_ALREADY_EXISTS, #238 row 11).
+  // Known limit (#238): concurrent club expulsion, role change, or group removal in the
+  // same millisecond as a SessionLog creation are independent events and out of scope.
   async createSessionLog(
     actorId: string,
     orgId: string,
