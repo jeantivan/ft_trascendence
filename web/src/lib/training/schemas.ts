@@ -90,6 +90,24 @@ export const calendarDateSchema = z
     message: "El año debe ser igual o posterior a 1970",
   });
 
+export const performedAtTimestampSchema = z
+  .string()
+  .trim()
+  .pipe(
+    z.iso.datetime({
+      offset: true,
+      message: "Fecha y hora inválidas (usa ISO 8601 con zona horaria o YYYY-MM-DD)",
+    }),
+  )
+  .refine((value) => new Date(value).getUTCFullYear() >= 1970, {
+    message: "El año debe ser igual o posterior a 1970",
+  });
+
+export const performedAtSchema = z.union([
+  calendarDateSchema,
+  performedAtTimestampSchema,
+]);
+
 export const assignTrainingTemplateSchema = z
   .object({
     templateId: idSchema,
@@ -235,22 +253,172 @@ function isRpeValue(value: number): value is RpeValue {
 // Type guard narrows inferred type from number to RpeValue
 export const rpeSchema = z.number().int().min(1).max(10).refine(isRpeValue);
 
+export const RPE_ON_INCOMPLETE_SESSION_MESSAGE =
+  "No se puede registrar RPE en una sesión no completada";
+export const INCOMPLETION_REASON_ON_COMPLETED_SESSION_MESSAGE =
+  "Una sesión completada no puede incluir un motivo de no finalización";
+
+export function normalizeSessionLogExtra(
+  extra: SessionLogExtra | null,
+): SessionLogExtra | null {
+  if (!extra) {
+    return null;
+  }
+  return Object.keys(extra).length > 0 ? extra : null;
+}
+
+export function hasCardiacMetricsInExtra(
+  extra: SessionLogExtra | null | undefined,
+): boolean {
+  if (!extra) {
+    return false;
+  }
+  return (
+    extra.avg_heart_rate_bpm !== undefined ||
+    extra.max_heart_rate_bpm !== undefined
+  );
+}
+
+export function hasSessionLogHealthData(input: {
+  rpe?: number | null;
+  extra?: SessionLogExtra | null;
+}): boolean {
+  return (
+    (input.rpe !== undefined && input.rpe !== null) ||
+    hasCardiacMetricsInExtra(input.extra)
+  );
+}
+
+export function getSessionLogInvariantError(state: {
+  completed: boolean;
+  rpe: number | null;
+  extra: SessionLogExtra | null;
+}): { message: string; path: string[] } | null {
+  if (state.completed && state.extra?.incompletion_reason !== undefined) {
+    return {
+      message: INCOMPLETION_REASON_ON_COMPLETED_SESSION_MESSAGE,
+      path: ["extra", "incompletion_reason"],
+    };
+  }
+  if (!state.completed && state.rpe !== null) {
+    return {
+      message: RPE_ON_INCOMPLETE_SESSION_MESSAGE,
+      path: ["rpe"],
+    };
+  }
+  return null;
+}
+
+function addSessionLogInvariantIssue(
+  log: {
+    completed: boolean;
+    rpe: number | null;
+    extra: SessionLogExtra | null;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const violation = getSessionLogInvariantError(log);
+  if (violation) {
+    ctx.addIssue({
+      code: "custom",
+      message: violation.message,
+      path: violation.path,
+    });
+  }
+}
+
+const sessionLogCoreFields = {
+  completed: z.boolean(),
+  rpe: rpeSchema.nullable().default(null),
+  distanceM: optionalPositiveInt(POSTGRES_INT_MAX),
+  durationS: optionalPositiveInt(MAX_DURATION_SECONDS),
+  extra: sessionLogExtraSchema.nullable().default(null),
+};
+
 export const sessionLogSchema = z
+  .object(sessionLogCoreFields)
+  .strict()
+  .superRefine(addSessionLogInvariantIssue);
+
+export type SessionLogInput = z.infer<typeof sessionLogSchema>;
+
+export const createSessionLogSchema = z
   .object({
-    completed: z.boolean(),
-    rpe: rpeSchema.nullable().default(null),
-    distanceM: optionalPositiveInt(POSTGRES_INT_MAX),
-    durationS: optionalPositiveInt(MAX_DURATION_SECONDS),
-    extra: sessionLogExtraSchema.nullable().default(null),
+    ...sessionLogCoreFields,
+    performedAt: performedAtSchema.optional(),
+    grantHealthConsent: z.boolean().optional().default(false),
+  })
+  .strict()
+  .superRefine(addSessionLogInvariantIssue);
+
+export type CreateSessionLogPayload = z.infer<typeof createSessionLogSchema>;
+
+export const updateSessionLogSchema = z
+  .object({
+    completed: z.boolean().optional(),
+    rpe: rpeSchema.nullable().optional(),
+    distanceM: updatablePositiveInt(POSTGRES_INT_MAX),
+    durationS: updatablePositiveInt(MAX_DURATION_SECONDS),
+    performedAt: performedAtSchema.optional(),
+    extra: sessionLogExtraSchema.nullable().optional(),
+    grantHealthConsent: z.boolean().optional(),
   })
   .strict()
   .refine(
-    (log) => !(log.completed && log.extra?.incompletion_reason !== undefined),
+    (data) =>
+      data.completed !== undefined ||
+      data.rpe !== undefined ||
+      data.distanceM !== undefined ||
+      data.durationS !== undefined ||
+      data.performedAt !== undefined ||
+      data.extra !== undefined,
+    { message: "Debe proporcionar al menos un campo para actualizar" },
+  )
+  .refine(
+    (data) =>
+      !(data.completed === true && data.extra?.incompletion_reason !== undefined),
     {
-      message:
-        "Una sesión completada no puede incluir un motivo de no finalización",
+      message: INCOMPLETION_REASON_ON_COMPLETED_SESSION_MESSAGE,
       path: ["extra", "incompletion_reason"],
+    },
+  )
+  .refine(
+    (data) =>
+      !(data.completed === false && data.rpe !== undefined && data.rpe !== null),
+    {
+      message: RPE_ON_INCOMPLETE_SESSION_MESSAGE,
+      path: ["rpe"],
     },
   );
 
-export type SessionLogInput = z.infer<typeof sessionLogSchema>;
+export type UpdateSessionLogPayload = z.infer<typeof updateSessionLogSchema>;
+
+export const createFreeSessionWithLogSchema = z
+  .object({
+    sessionType: sessionTypeSchema,
+    scheduledAt: calendarDateSchema,
+    targetDistanceM: optionalPositiveInt(POSTGRES_INT_MAX),
+    targetDurationS: optionalPositiveInt(MAX_DURATION_SECONDS),
+    targetPaceSPerKm: optionalPositiveInt(MAX_PACE_SECONDS),
+    ...sessionLogCoreFields,
+    performedAt: performedAtSchema.optional(),
+    grantHealthConsent: z.boolean().optional().default(false),
+  })
+  .strict()
+  .refine(
+    (session) =>
+      areSessionMetricsConsistent(
+        session.targetDistanceM,
+        session.targetPaceSPerKm,
+        session.targetDurationS,
+      ),
+    {
+      message: INCONSISTENT_SESSION_METRICS_MESSAGE,
+      path: ["targetDurationS"],
+    },
+  )
+  .superRefine(addSessionLogInvariantIssue);
+
+export type CreateFreeSessionWithLogPayload = z.infer<
+  typeof createFreeSessionWithLogSchema
+>;
