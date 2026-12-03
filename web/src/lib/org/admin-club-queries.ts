@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import type { GroupDetail } from "./group-repository";
 
 export interface AdminClubManager {
   id: string;
@@ -16,6 +17,7 @@ export interface AdminClubSummary {
   deleteAt: Date | null;
   memberCount: number;
   managers: AdminClubManager[];
+  groups: GroupDetail[];
 }
 
 export interface ManagerCandidate {
@@ -51,6 +53,17 @@ export async function listAdminClubsAndCandidates(
           },
           orderBy: [{ user: { nick: "asc" } }, { user: { email: "asc" } }],
         },
+        groups: {
+          select: {
+            id: true,
+            orgId: true,
+            name: true,
+            level: true,
+            objective: true,
+            _count: { select: { members: true } },
+          },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+        },
       },
       orderBy: { name: "asc" },
     }),
@@ -62,7 +75,7 @@ export async function listAdminClubsAndCandidates(
   ]);
 
   return {
-    clubs: clubs.map(({ _count, memberships, ...club }) => ({
+    clubs: clubs.map(({ _count, memberships, groups, ...club }) => ({
       ...club,
       memberCount: _count.memberships,
       managers: memberships.map(({ user }) => ({
@@ -70,6 +83,10 @@ export async function listAdminClubsAndCandidates(
         nick: user.nick,
         email: user.email,
         blocked: user.blockedAt !== null,
+      })),
+      groups: groups.map(({ _count: groupCount, ...group }) => ({
+        ...group,
+        memberCount: groupCount.members,
       })),
     })),
     candidates,

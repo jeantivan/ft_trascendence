@@ -13,6 +13,8 @@ const MANAGER_BLOCKED_ID = "88888888-8888-4888-8888-888888888883";
 const ATHLETE_ID = "88888888-8888-4888-8888-888888888884";
 const USER_BLOCKED_ID = "88888888-8888-4888-8888-888888888885";
 const ORG_ID = "88888888-8888-4888-8888-888888888890";
+const GROUP_A_ID = "88888888-8888-4888-8888-888888888891";
+const GROUP_B_ID = "88888888-8888-4888-8888-888888888892";
 
 describe("listAdminClubsAndCandidates", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
@@ -66,6 +68,18 @@ describe("listAdminClubsAndCandidates", () => {
             { userId: ATHLETE_ID, role: "athlete" },
           ],
         },
+        groups: {
+          create: [
+            { id: GROUP_B_ID, name: "Veteranos" },
+            {
+              id: GROUP_A_ID,
+              name: "Avanzado",
+              level: "Alto",
+              objective: "Maratón",
+              members: { create: [{ userId: ATHLETE_ID }] },
+            },
+          ],
+        },
       },
     });
 
@@ -82,6 +96,24 @@ describe("listAdminClubsAndCandidates", () => {
       managers: [
         { id: MANAGER_ACTIVE_ID, nick: "AnaMgr", email: "mgr-a@example.test", blocked: false },
         { id: MANAGER_BLOCKED_ID, nick: "BloqMgr", email: "mgr-b@example.test", blocked: true },
+      ],
+      groups: [
+        {
+          id: GROUP_A_ID,
+          orgId: ORG_ID,
+          name: "Avanzado",
+          level: "Alto",
+          objective: "Maratón",
+          memberCount: 1,
+        },
+        {
+          id: GROUP_B_ID,
+          orgId: ORG_ID,
+          name: "Veteranos",
+          level: null,
+          objective: null,
+          memberCount: 0,
+        },
       ],
     });
 
