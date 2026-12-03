@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NAV_ITEMS } from "@/config/navigation";
 import { MobileNav } from "@/components/MobileNav";
 import { logoutAction } from "@/lib/auth/actions";
+import { renderWithNotifications, stubNotificationsApi } from "../support/render-with-notifications";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
@@ -13,15 +14,23 @@ vi.mock("@/lib/auth/actions", () => ({
 }));
 
 describe("MobileNav", () => {
+  beforeEach(() => {
+    stubNotificationsApi();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("empieza cerrado", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     const button = screen.getByRole("button", { name: "Menú" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("abre y cierra con el botón", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const button = screen.getByRole("button", { name: "Cerrar" });
     expect(button).toHaveAttribute("aria-expanded", "true");
@@ -32,7 +41,7 @@ describe("MobileNav", () => {
   });
 
   it("aria-controls apunta al panel abierto", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const id = screen
       .getByRole("button", { name: "Cerrar" })
@@ -41,14 +50,14 @@ describe("MobileNav", () => {
   });
 
   it("cierra con Escape", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("cierra al pulsar un enlace", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const link = screen.getByRole("link", { name: "Club" });
     // jsdom no implementa navegar: cancelamos solo el comportamiento por defecto
@@ -58,7 +67,7 @@ describe("MobileNav", () => {
   });
 
   it("muestra el botón de cerrar sesión solo con el menú abierto", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     expect(
       screen.queryByRole("button", { name: /cerrar sesión/i }),
     ).not.toBeInTheDocument();
@@ -70,14 +79,14 @@ describe("MobileNav", () => {
   });
 
   it("pulsar cerrar sesión envía el formulario aunque el menú se cierre", async () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     fireEvent.click(screen.getByRole("button", { name: /cerrar sesión/i }));
     await waitFor(() => expect(logoutAction).toHaveBeenCalled());
   });
 
   it("pulsar cerrar sesión no desmonta el formulario antes de enviarlo", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const logout = screen.getByRole("button", { name: /cerrar sesión/i });
     fireEvent.click(logout);
@@ -86,13 +95,13 @@ describe("MobileNav", () => {
   });
 
   it("sin ser administrador no enseña el enlace al panel", () => {
-    render(<MobileNav />);
+    renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     expect(screen.queryByRole("link", { name: "Administración" })).not.toBeInTheDocument();
   });
 
   it("al administrador le enseña el enlace al panel (#102)", () => {
-    render(<MobileNav isAdmin />);
+    renderWithNotifications(<MobileNav isAdmin />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/admin/accounts");
   });

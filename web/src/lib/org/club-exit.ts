@@ -6,7 +6,9 @@ import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
 import { notifyAdminsOfClubsWithoutManager, type Notify } from "./club-without-manager";
 import { cancelPendingContactsWithoutSharedGroup } from "../social/cancel-pending-contacts";
 
-export const MEMBERSHIP_REMOVED = "membership_removed";
+// The type lives in the notification catalog (#326); re-exported so importers keep working
+import { MEMBERSHIP_REMOVED } from "@/lib/notifications/catalog";
+export { MEMBERSHIP_REMOVED };
 
 // The user is not a member of the club (never was, or already left or was expelled)
 export class NotMemberError extends Error {
