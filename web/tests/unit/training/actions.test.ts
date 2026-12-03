@@ -17,10 +17,17 @@ import {
   createFreeSessionAction,
   updateFreeSessionAction,
   deleteFreeSessionAction,
+  createSessionLogAction,
+  updateSessionLogAction,
+  deleteSessionLogAction,
+  createFreeSessionWithLogAction,
 } from "@/lib/training/actions";
 import {
+  HEALTH_CONSENT_REQUIRED,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
 } from "@/lib/training/errors";
 import {
   CUSTOMIZED_SESSION_CREATED,
@@ -959,6 +966,236 @@ describe("Training Server Actions", () => {
       ).rejects.toThrow("NEXT_NOT_FOUND");
 
       expect(forbidden).toHaveBeenCalledTimes(2);
+      expect(notFound).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("SessionLog and one-step Free Session with Log actions (#142)", () => {
+    const GROUP_1 = "grp-1111-1111-1111-111111111111";
+    const OTHER_ATHLETE = "usr-ath2-4444-4444-444444444444";
+
+    beforeEach(() => {
+      repo.addGroup(ORG_A, GROUP_1);
+      repo.addAthleteToGroup(ATHLETE_USER.id, GROUP_1);
+      repo.addMember(ORG_A, OTHER_ATHLETE, "athlete");
+    });
+
+    it("supports create, update, and delete SessionLog actions with health consent error codes and conflict codes", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-05T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      // Missing health consent -> { success: false, code: HEALTH_CONSENT_REQUIRED }
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const consentDenied = await createSessionLogAction(ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+      });
+      expect(requireOrgRole).toHaveBeenCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.write"]
+      );
+      expect(consentDenied).toMatchObject({
+        success: false,
+        code: HEALTH_CONSENT_REQUIRED,
+      });
+
+      // Create with inline consent grant succeeds
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const created = await createSessionLogAction(ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+        distanceM: 10000,
+        durationS: 3000,
+        grantHealthConsent: true,
+      });
+      expect(created.success).toBe(true);
+      if (!created.success) return;
+      expect(created.data.rpe).toBe(7);
+
+      // Duplicate create -> { success: false, code: SESSION_LOG_ALREADY_EXISTS }
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const duplicate = await createSessionLogAction(ORG_A, groupSession.id, {
+        completed: true,
+      });
+      expect(duplicate).toMatchObject({
+        success: false,
+        code: SESSION_LOG_ALREADY_EXISTS,
+      });
+
+      // Update action validates role and updates metrics
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const updated = await updateSessionLogAction(ORG_A, groupSession.id, {
+        distanceM: 11000,
+      });
+      expect(requireOrgRole).toHaveBeenLastCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.write"]
+      );
+      expect(updated.success).toBe(true);
+      if (updated.success) {
+        expect(updated.data.distanceM).toBe(11000);
+        expect(updated.data.rpe).toBe(7);
+      }
+
+      // Validation error on update (incomplete without clearing RPE) -> { success: false, error }
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const invalidUpdate = await updateSessionLogAction(ORG_A, groupSession.id, {
+        completed: false,
+      });
+      expect(invalidUpdate.success).toBe(false);
+
+      // Delete action validates role and deletes log
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const deleted = await deleteSessionLogAction(ORG_A, groupSession.id);
+      expect(requireOrgRole).toHaveBeenLastCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.write"]
+      );
+      expect(deleted).toEqual({ success: true, data: undefined });
+    });
+
+    it("supports createFreeSessionWithLogAction and translates health consent and validation errors", async () => {
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const denied = await createFreeSessionWithLogAction(ORG_A, {
+        sessionType: "fartlek",
+        scheduledAt: "2026-12-06",
+        completed: true,
+        rpe: 8,
+      });
+      expect(requireOrgRole).toHaveBeenCalledWith(ORG_A, ["athlete"]);
+      expect(denied).toMatchObject({
+        success: false,
+        code: HEALTH_CONSENT_REQUIRED,
+      });
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const invalidRpe = await createFreeSessionWithLogAction(ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-12-06",
+        completed: false,
+        rpe: 5,
+      });
+      expect(invalidRpe.success).toBe(false);
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const created = await createFreeSessionWithLogAction(ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-12-06",
+        targetDistanceM: 8000,
+        completed: true,
+        rpe: 6,
+        distanceM: 8100,
+        durationS: 2430,
+        grantHealthConsent: true,
+      });
+      expect(created.success).toBe(true);
+      if (created.success) {
+        expect(created.data.session.origin).toBe("free");
+        expect(created.data.log.rpe).toBe(6);
+      }
+    });
+
+    it("propagates 403/404 from requireOrgRole, translates notFound/substituted errors, and blocks Manager/other-Athlete writes", async () => {
+      const otherAthleteFree = repo.seedSession({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-07T08:00:00.000Z"),
+        athleteId: OTHER_ATHLETE,
+      });
+      const substitutedGroup = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-12-08T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      repo.seedSession({
+        orgId: ORG_A,
+        origin: "customized",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-08T08:00:00.000Z"),
+        athleteId: ATHLETE_USER.id,
+        customizesSessionId: substitutedGroup.id,
+      });
+
+      // Manager rejected by requireOrgRole -> 403
+      vi.mocked(requireOrgRole).mockImplementationOnce(() => {
+        forbidden();
+      });
+      await expect(
+        createSessionLogAction(ORG_A, substitutedGroup.id, { completed: true })
+      ).rejects.toThrow("NEXT_FORBIDDEN");
+
+      // Non-member rejected by requireOrgRole -> 404
+      vi.mocked(requireOrgRole).mockImplementationOnce(() => {
+        notFound();
+      });
+      await expect(
+        createFreeSessionWithLogAction(ORG_A, {
+          sessionType: "rodaje",
+          scheduledAt: "2026-12-07",
+          completed: true,
+        })
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+
+      // Athlete trying to log another Athlete's session -> 404
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      await expect(
+        createSessionLogAction(ORG_A, otherAthleteFree.id, { completed: true })
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+
+      // Athlete trying to log a substituted group session -> 409 SESSION_SUBSTITUTED
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const substituted = await createSessionLogAction(
+        ORG_A,
+        substitutedGroup.id,
+        { completed: true }
+      );
+      expect(substituted).toMatchObject({
+        success: false,
+        code: SESSION_SUBSTITUTED,
+      });
+
+      expect(forbidden).toHaveBeenCalledTimes(1);
       expect(notFound).toHaveBeenCalledTimes(2);
     });
   });

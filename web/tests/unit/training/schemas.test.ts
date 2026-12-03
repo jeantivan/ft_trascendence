@@ -6,7 +6,11 @@ import {
   POSTGRES_INT_MAX,
   createCustomizedSessionSchema,
   createFreeSessionSchema,
+  createFreeSessionWithLogSchema,
+  createSessionLogSchema,
+  hasSessionLogHealthData,
   incompletionReasonSchema,
+  normalizeSessionLogExtra,
   rpeSchema,
   sessionLogExtraSchema,
   sessionLogSchema,
@@ -15,6 +19,7 @@ import {
   trainingTemplateSchema,
   updateFreeSessionSchema,
   updateManagerSessionSchema,
+  updateSessionLogSchema,
 } from "@/lib/training/schemas";
 
 describe("trainingTemplateNameSchema", () => {
@@ -273,13 +278,22 @@ describe("sessionLogSchema", () => {
     });
   });
 
-  it("rejects completed logs with incompletion_reason, rpe outside 1..10, decimals, non-positive distance/duration, and unknown keys", () => {
+  it("rejects completed logs with incompletion_reason, incomplete logs with rpe, rpe outside 1..10, decimals, non-positive distance/duration, and unknown keys", () => {
     expect(
       sessionLogSchema.safeParse({
         completed: true,
         extra: { incompletion_reason: "time_constraints" },
       }).success,
     ).toBe(false);
+    // Review note from #273 on #142: incomplete sessions cannot store an RPE.
+    const rpeOnIncomplete = sessionLogSchema.safeParse({
+      completed: false,
+      rpe: 5,
+    });
+    expect(rpeOnIncomplete.success).toBe(false);
+    if (!rpeOnIncomplete.success) {
+      expect(rpeOnIncomplete.error.issues[0]?.path).toEqual(["rpe"]);
+    }
     expect(rpeSchema.safeParse(0).success).toBe(false);
     expect(rpeSchema.safeParse(11).success).toBe(false);
     expect(rpeSchema.safeParse(6.5).success).toBe(false);
@@ -289,6 +303,175 @@ describe("sessionLogSchema", () => {
     expect(sessionLogSchema.safeParse({ completed: true, distanceM: 0 }).success).toBe(false);
     expect(sessionLogSchema.safeParse({ completed: true, durationS: MAX_DURATION_SECONDS + 1 }).success).toBe(false);
     expect(sessionLogSchema.safeParse({ completed: true, unknownField: 1 }).success).toBe(false);
+  });
+});
+
+describe("createSessionLogSchema, updateSessionLogSchema, and createFreeSessionWithLogSchema", () => {
+  it("normalizes empty extra objects and detects health metrics accurately", () => {
+    expect(normalizeSessionLogExtra(null)).toBeNull();
+    expect(normalizeSessionLogExtra({})).toBeNull();
+    expect(normalizeSessionLogExtra({ incompletion_reason: "other" })).toEqual({
+      incompletion_reason: "other",
+    });
+
+    expect(hasSessionLogHealthData({ rpe: null, extra: null })).toBe(false);
+    expect(
+      hasSessionLogHealthData({
+        rpe: null,
+        extra: { incompletion_reason: "time_constraints" },
+      }),
+    ).toBe(false);
+    expect(hasSessionLogHealthData({ rpe: 6, extra: null })).toBe(true);
+    expect(
+      hasSessionLogHealthData({ rpe: null, extra: { avg_heart_rate_bpm: 145 } }),
+    ).toBe(true);
+    expect(
+      hasSessionLogHealthData({ rpe: null, extra: { max_heart_rate_bpm: 180 } }),
+    ).toBe(true);
+  });
+
+  it("validates createSessionLogSchema with calendar date or ISO timestamp performedAt and inline consent flag", () => {
+    expect(
+      createSessionLogSchema.parse({
+        completed: true,
+        rpe: 8,
+        distanceM: 12000,
+        durationS: 3600,
+        performedAt: " 2026-06-15 ",
+        extra: { avg_heart_rate_bpm: 152, max_heart_rate_bpm: 178 },
+        grantHealthConsent: true,
+      }),
+    ).toEqual({
+      completed: true,
+      rpe: 8,
+      distanceM: 12000,
+      durationS: 3600,
+      performedAt: "2026-06-15",
+      extra: { avg_heart_rate_bpm: 152, max_heart_rate_bpm: 178 },
+      grantHealthConsent: true,
+    });
+
+    expect(
+      createSessionLogSchema.parse({
+        completed: false,
+        performedAt: "2026-06-15T08:30:00Z",
+        extra: { incompletion_reason: "schedule_conflict" },
+      }),
+    ).toEqual({
+      completed: false,
+      rpe: null,
+      distanceM: null,
+      durationS: null,
+      performedAt: "2026-06-15T08:30:00Z",
+      extra: { incompletion_reason: "schedule_conflict" },
+      grantHealthConsent: false,
+    });
+
+    expect(
+      createSessionLogSchema.safeParse({ completed: false, rpe: 4 }).success,
+    ).toBe(false);
+    expect(
+      createSessionLogSchema.safeParse({
+        completed: true,
+        performedAt: "1969-12-31T23:59:59Z",
+      }).success,
+    ).toBe(false);
+    expect(
+      createSessionLogSchema.safeParse({
+        completed: true,
+        performedAt: "2026-06-15T08:30:00",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("preserves omitted fields as undefined in updateSessionLogSchema and rejects empty or contradictory updates", () => {
+    const partial = updateSessionLogSchema.parse({
+      distanceM: 9500,
+      rpe: null,
+    });
+    expect(partial).toEqual({
+      distanceM: 9500,
+      rpe: null,
+    });
+    expect("completed" in partial).toBe(false);
+    expect("durationS" in partial).toBe(false);
+    expect("extra" in partial).toBe(false);
+
+    expect(updateSessionLogSchema.safeParse({}).success).toBe(false);
+    expect(
+      updateSessionLogSchema.safeParse({ grantHealthConsent: true }).success,
+    ).toBe(false);
+    expect(
+      updateSessionLogSchema.safeParse({ completed: false, rpe: 6 }).success,
+    ).toBe(false);
+    expect(
+      updateSessionLogSchema.safeParse({
+        completed: true,
+        extra: { incompletion_reason: "other" },
+      }).success,
+    ).toBe(false);
+    expect(
+      updateSessionLogSchema.safeParse({
+        distanceM: 5000,
+        unknownKey: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates createFreeSessionWithLogSchema for one-step free session logging", () => {
+    const parsed = createFreeSessionWithLogSchema.parse({
+      sessionType: "fartlek",
+      scheduledAt: "2026-06-20",
+      targetDistanceM: 10000,
+      targetDurationS: 3000,
+      targetPaceSPerKm: 300,
+      completed: true,
+      rpe: 7,
+      distanceM: 10200,
+      durationS: 3050,
+    });
+    expect(parsed).toEqual({
+      sessionType: "fartlek",
+      scheduledAt: "2026-06-20",
+      targetDistanceM: 10000,
+      targetDurationS: 3000,
+      targetPaceSPerKm: 300,
+      completed: true,
+      rpe: 7,
+      distanceM: 10200,
+      durationS: 3050,
+      extra: null,
+      grantHealthConsent: false,
+    });
+
+    expect(
+      createFreeSessionWithLogSchema.safeParse({
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-20",
+        targetDistanceM: 10000,
+        targetPaceSPerKm: 300,
+        targetDurationS: 6000,
+        completed: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createFreeSessionWithLogSchema.safeParse({
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-20",
+        completed: false,
+        rpe: 5,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createFreeSessionWithLogSchema.safeParse({
+        sessionType: "rodaje",
+        scheduledAt: "2026-06-20",
+        completed: true,
+        extra: { incompletion_reason: "equipment_issue" },
+      }).success,
+    ).toBe(false);
   });
 });
 
