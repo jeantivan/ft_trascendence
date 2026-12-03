@@ -4,15 +4,23 @@ import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
+import { GroupService } from "./group-service";
+import type { GroupDetail } from "./group-repository";
 import { listAdminClubsAndCandidates, type AdminClubWorkspace } from "./admin-club-queries";
 import type { OrganizationDetail, OrganizationSummary, UserClub, UserMembershipRequest } from "./organization-repository";
 import { OrganizationNotFoundError, OrganizationService } from "./organization-service";
-import { listClubMembersAndPending, type ManagerClubData } from "./manager-club-queries";
+import {
+  listClubGroupPeople,
+  listClubMembersAndPending,
+  type ClubGroupPeople,
+  type ManagerClubData,
+} from "./manager-club-queries";
 
 // Club reads for Server Components (pages). Not a "use server" file: those exports would become
 // public endpoints, and reads need none. "server-only" makes the build fail if a Client Component
 // imports this module.
 const organizationService = new OrganizationService();
+const groupService = new GroupService();
 
 // Any signed-in user, member of a club or not
 export async function getCatalog(): Promise<OrganizationSummary[]> {
@@ -74,9 +82,25 @@ export async function getManagerClubData(orgId: string): Promise<ManagerClubData
   return listClubMembersAndPending(orgId);
 }
 
+// Who is in each Group and which Athletes can be added. Manager only (group.write, as the
+// mutations that use it) (#220)
+export async function getClubGroupPeople(orgId: string): Promise<ClubGroupPeople> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["group.write"]);
+  return listClubGroupPeople(orgId);
+}
+
 // Admin only (#222): every club with its Managers and eligible non-blocked user candidates
 export async function getAdminClubWorkspace(): Promise<AdminClubWorkspace> {
   // Outside try/catch: redirects or answers 404 by throwing
   await requireAdmin();
   return listAdminClubsAndCandidates();
+}
+
+// The Groups of a club the signed-in member can see (#220): an Athlete gets only their own, decided
+// in GroupService by the role it reads in the database.
+export async function getClubGroups(orgId: string): Promise<GroupDetail[]> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["group.read"]);
+  return groupService.listGroups(orgId);
 }

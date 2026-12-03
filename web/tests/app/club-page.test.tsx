@@ -4,6 +4,8 @@ import ClubPage from "@/app/(app)/club/page";
 import {
   getAdminClubWorkspace,
   getCatalog,
+  getClubGroupPeople,
+  getClubGroups,
   getManagerClubData,
   getMyClubs,
   getMyMembershipRequests,
@@ -22,10 +24,20 @@ vi.mock("@/lib/permissions/require-auth", () => ({
 vi.mock("@/lib/org/queries", () => ({
   getAdminClubWorkspace: vi.fn(),
   getCatalog: vi.fn(),
+  getClubGroupPeople: vi.fn(),
+  getClubGroups: vi.fn(),
   getManagerClubData: vi.fn(),
   getMyClubs: vi.fn(),
   getMyMembershipRequests: vi.fn(),
   getOrganizationPage: vi.fn(),
+}));
+
+vi.mock("@/lib/org/group-actions", () => ({
+  createGroupAction: vi.fn(),
+  updateGroupAction: vi.fn(),
+  deleteGroupAction: vi.fn(),
+  addGroupMemberAction: vi.fn(),
+  removeGroupMemberAction: vi.fn(),
 }));
 
 vi.mock("@/lib/org/actions", () => ({
@@ -91,6 +103,8 @@ describe("/club page", () => {
       { id: CLUB_B_ID, name: "Club Sur", description: "Series en pista", deleteAt: null, memberCount: 5 },
     ]);
     vi.mocked(getMyMembershipRequests).mockResolvedValue({ invitations: [], sentRequests: [] });
+    vi.mocked(getClubGroups).mockResolvedValue([]);
+    vi.mocked(getClubGroupPeople).mockResolvedValue({ membersByGroup: {}, athletes: [] });
   });
 
   it("shows Admin club controls without checking personal memberships or join directory", async () => {
@@ -139,6 +153,9 @@ describe("/club page", () => {
     expect(screen.getByRole("heading", { name: "Solicitudes pendientes" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Invitar al club" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Miembros del club" })).toBeInTheDocument();
+    expect(getClubGroups).toHaveBeenCalledWith(CLUB_A_ID);
+    expect(getClubGroupPeople).toHaveBeenCalledWith(CLUB_A_ID);
+    expect(screen.getByRole("heading", { name: "Grupos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver todos los clubes" })).toHaveAttribute(
       "href",
       `/club?view=directory&org=${CLUB_A_ID}`,
@@ -153,6 +170,7 @@ describe("/club page", () => {
     render(await ClubPage({ searchParams: Promise.resolve({ view: "directory", org: CLUB_A_ID }) }));
 
     expect(getManagerClubData).not.toHaveBeenCalled();
+    expect(getClubGroupPeople).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Directorio de clubes" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver a mi club" })).toHaveAttribute(
       "href",
@@ -178,6 +196,37 @@ describe("/club page", () => {
     expect(screen.queryByRole("heading", { name: "Solicitudes pendientes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Invitar al club" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Miembros del club" })).not.toBeInTheDocument();
+  });
+
+  it("lists the Athlete's own Groups with level and objective", async () => {
+    vi.mocked(getMyClubs).mockResolvedValue([
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete", isLastManager: false },
+    ]);
+    vi.mocked(getClubGroups).mockResolvedValue([
+      { id: "g-1", orgId: CLUB_A_ID, name: "Rápidos", level: "Avanzado", objective: "Bajar de 40 min en 10K", memberCount: 6 },
+      { id: "g-2", orgId: CLUB_A_ID, name: "Veteranos", level: null, objective: null, memberCount: 3 },
+    ]);
+
+    render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_A_ID }) }));
+
+    expect(getClubGroups).toHaveBeenCalledWith(CLUB_A_ID);
+    expect(screen.getByRole("heading", { level: 2, name: "Mis grupos" })).toBeInTheDocument();
+    const fast = screen.getByRole("heading", { level: 3, name: "Rápidos" }).closest("li")!;
+    expect(within(fast).getByText(/Avanzado/)).toBeInTheDocument();
+    expect(within(fast).getByText(/Bajar de 40 min en 10K/)).toBeInTheDocument();
+    const veterans = screen.getByRole("heading", { level: 3, name: "Veteranos" }).closest("li")!;
+    expect(within(veterans).queryByText(/Nivel/)).not.toBeInTheDocument();
+    expect(within(veterans).queryByText(/Objetivo/)).not.toBeInTheDocument();
+  });
+
+  it("tells an Athlete without Groups that the Manager will add them to one", async () => {
+    vi.mocked(getMyClubs).mockResolvedValue([
+      { orgId: CLUB_A_ID, name: CLUB_A.name, role: "athlete", isLastManager: false },
+    ]);
+
+    render(await ClubPage({ searchParams: Promise.resolve({ org: CLUB_A_ID }) }));
+
+    expect(screen.getByText("Todavía no estás en ningún grupo")).toBeInTheDocument();
   });
 
   it("shows the directory, Miembro badge and Volver a mi club to an Athlete on ?view=directory", async () => {
