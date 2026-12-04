@@ -1,6 +1,7 @@
 // Demo data (issue #19): 1 Admin, 1 Club with 1 Manager,
 // 2 Athletes and 2 Groups, plus 6 weeks of session history per Group (issue
-// #23, seed/session-logs.ts) and 3 notifications (#326, seed/notifications.ts).
+// #23, seed/session-logs.ts), 3 notifications (#326, seed/notifications.ts) and an
+// Event chat with 3 message reports (#156, seed/message-reports.ts).
 // make dev loads it on every start; in make mode, only when someone runs make
 // seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
@@ -30,6 +31,7 @@ import {
   GROUP_BEGINNERS_ID,
   MANAGER_ID,
 } from "./seed/ids";
+import { seedMessageReports } from "./seed/message-reports";
 import { seedNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
@@ -168,11 +170,14 @@ async function main() {
 
   // After the history: each notification points to a session of its group
   const notificationCount = await seedNotifications(prisma);
+  // After the users and the club: an Event of the club with reported messages (#156)
+  const reportCount = await seedMessageReports(prisma);
 
   // Counts only: RPE is health data and never goes to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
-      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications ready`,
+      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications, ` +
+      `${reportCount} message reports ready`,
   );
 }
 
