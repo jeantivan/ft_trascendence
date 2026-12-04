@@ -63,6 +63,18 @@ describe("Sidebar", () => {
     const aside = screen.getByRole("complementary");
     expect(aside).toHaveClass("md:sticky", "md:top-0", "md:h-screen", "md:overflow-y-auto");
   });
+
+  it("muestra el usuario actual (nombre, rol y avatar) sin ser botón ni enlace", () => {
+    renderWithNotifications(
+      <Sidebar
+        user={{ nick: "Corredora42", image: "/api/files/a1", role: "Athlete" }}
+      />,
+    );
+    expect(screen.getByText("Corredora42")).toBeInTheDocument();
+    expect(screen.getByText("Athlete")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /corredora42/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /corredora42/i })).not.toBeInTheDocument();
+  });
 });
 
 describe("Sidebar with the unread notifications count (#326)", () => {

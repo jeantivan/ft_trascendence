@@ -105,4 +105,18 @@ describe("MobileNav", () => {
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/admin/accounts");
   });
+
+  it("muestra el usuario actual al abrir el menú sin cerrarlo al pulsarlo", () => {
+    renderWithNotifications(
+      <MobileNav
+        user={{ nick: "Coach42", image: null, role: "Manager" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Menú" }));
+    const nick = screen.getByText("Coach42");
+    expect(nick).toBeInTheDocument();
+    expect(screen.getByText("Manager")).toBeInTheDocument();
+    fireEvent.click(nick);
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+  });
 });
