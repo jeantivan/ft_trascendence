@@ -2,7 +2,7 @@
 
 > **Proyecto académico de 42.** Los datos identificativos del responsable y de contacto son ficticios y se utilizan exclusivamente para este ejercicio; no identifican a una empresa real responsable de este servicio.
 
-**Última actualización:** 1 de diciembre de 2026
+**Última actualización:** 4 de diciembre de 2026
 
 ## 1. Quiénes somos
 
@@ -73,8 +73,8 @@ El RPE y el Feedback pueden revelar información sobre tu condición física. Lo
 | Estadísticas de Club Profile | Athletes de tu club, solo si las activas |
 | RPE y resultados de tus sesiones | Tú y los Managers de tu club |
 | Feedback | Tú y el Manager autor |
-| Mensajes privados | Tú y tu Contact. El Admin solo accede a los mensajes afectados por una denuncia (sección 6) |
-| Chat de un Event | Asistentes admitidos y Managers, que lo administran |
+| Mensajes privados | Tú y tu Contact. El Admin solo accede a la conversación afectada por una denuncia (sección 6) |
+| Chat de un Event | Asistentes admitidos y Managers, que lo administran. El Admin solo accede a la conversación si hay una denuncia (sección 6) |
 | Número de asistentes a un Event | Todo tu club |
 | Nombres de los asistentes | Solo los Managers |
 
@@ -84,7 +84,7 @@ Los usuarios sin club solo ven la lista de clubes (nombre y número de miembros)
 
 Cualquier usuario con sesión iniciada puede denunciar un contenido que ya puede ver (mensajes del chat de un Event en el que participa, mensajes privados con sus Contacts o perfiles a los que tiene acceso). Quien no tiene cuenta, o quiere enviar una notificación legal, puede escribir a abuse@stridesync.fit.
 
-Cuando hay una denuncia, el Admin puede ver los **mensajes afectados por la denuncia**, tanto los de quien denuncia como los de la persona denunciada, y solo esos. Esta consulta queda registrada en el registro de auditoría (sección 7).
+Cuando hay una denuncia sobre un mensaje (de DM o del chat de un Event), el Admin puede ver la **conversación afectada por la denuncia** (el hilo completo donde se produjo, para valorar el contexto), tanto los mensajes de quien denuncia como los del resto de participantes de esa conversación, y ninguna otra. Esta consulta queda registrada en el registro de auditoría (sección 7).
 
 **Una persona revisa cada denuncia.** No usamos filtros ni algoritmos automáticos para detectar, retirar o bloquear contenido o cuentas, así que ninguna decisión de moderación se toma de forma exclusivamente automatizada (art. 22). El Admin decide si desestima la denuncia, retira el contenido o sanciona la cuenta.
 
