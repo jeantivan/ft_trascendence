@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, afterEach } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { PrismaMessageReportRepository, type ReportedChat } from "@/lib/social/message-report-repository";
 import {
@@ -94,3 +94,92 @@ runMessageReportRepositoryContract("Prisma", () => ({
   readReports,
   readMessageDeletedAt,
 }));
+
+// What the contract cannot see: onDelete rules, deleted accounts and two
+// requests at the same time only exist in the database
+describe("PrismaMessageReportRepository", () => {
+  const NOW = new Date("2030-01-01T10:00:00.000Z");
+
+  // A DM with one message of the author, reported by the reporter
+  async function reportedMessage() {
+    const author = await createUser("autora");
+    const reporter = await createUser("denunciante");
+    const conversationId = await createDm(author, reporter);
+    const messageId = await postMessage(conversationId, author, "Insulto", NOW);
+    await repository.createReport(messageId, reporter, "harassment", NOW);
+    return { author, reporter, messageId };
+  }
+
+  it("deleting the message deletes its reports (Cascade)", async () => {
+    const { messageId } = await reportedMessage();
+
+    await prisma.message.delete({ where: { id: messageId } });
+
+    expect(await prisma.messageReport.count({ where: { messageId } })).toBe(0);
+  });
+
+  it("a report stays pending when the reporter deletes the account, without who made it", async () => {
+    const { reporter, messageId } = await reportedMessage();
+
+    await prisma.user.delete({ where: { id: reporter } });
+
+    const rows = await repository.listPendingReports();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ messageId, reportCount: 1 });
+    const view = await repository.getReportedConversation(messageId);
+    expect(view?.reports).toEqual([
+      { reporterId: null, reporterNick: null, reason: "harassment", createdAt: NOW },
+    ]);
+  });
+
+  it("a decision stays when the Admin who made it deletes the account", async () => {
+    const { messageId } = await reportedMessage();
+    const admin = await createUser("admin");
+    await repository.decideReports(messageId, admin, "dismissed", NOW);
+
+    await prisma.user.delete({ where: { id: admin } });
+
+    expect(await readReports(messageId)).toEqual([
+      { reporterId: expect.any(String), status: "dismissed", resolvedAt: NOW, resolvedById: null },
+    ]);
+  });
+
+  it("the row of a message whose author deleted the account has author null", async () => {
+    const { author, messageId } = await reportedMessage();
+
+    await prisma.user.delete({ where: { id: author } });
+
+    const rows = await repository.listPendingReports();
+    expect(rows).toEqual([expect.objectContaining({ messageId, author: null })]);
+  });
+
+  it("two reports of the same user at the same time give one report and one duplicate (#238)", async () => {
+    const author = await createUser("autora");
+    const reporter = await createUser("denunciante");
+    const conversationId = await createDm(author, reporter);
+    const messageId = await postMessage(conversationId, author, "Insulto", NOW);
+
+    const results = await Promise.all([
+      repository.createReport(messageId, reporter, "spam", NOW),
+      repository.createReport(messageId, reporter, "spam", NOW),
+    ]);
+
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results).toContainEqual({ ok: false, reason: "duplicate" });
+    expect(await prisma.messageReport.count({ where: { messageId } })).toBe(1);
+  });
+
+  it("two Admins deciding at the same time: one decides, the other gets already-decided (#238)", async () => {
+    const { messageId } = await reportedMessage();
+    const first = await createUser("admin-1");
+    const second = await createUser("admin-2");
+
+    const results = await Promise.all([
+      repository.decideReports(messageId, first, "dismissed", NOW),
+      repository.decideReports(messageId, second, "resolved", NOW),
+    ]);
+
+    expect(results).toContainEqual({ ok: true, closedCount: 1 });
+    expect(results).toContainEqual({ ok: false, reason: "already-decided" });
+  });
+});
