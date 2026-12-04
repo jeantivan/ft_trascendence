@@ -1,10 +1,10 @@
 // GET /api/events: the one SSE stream per browser tab (ADR 0001).
-// Sends a heartbeat and the events the hub dispatches that are meant for this user.
+// Sends a heartbeat and the events the hub dispatches that are meant for this user
+// (who gets each one is looked up once per event by the listener, recipients.ts).
 
 import { subscribe } from "@/lib/realtime/hub";
 import { ensureListener } from "@/lib/realtime/listener";
 import { requireApiAuth } from "@/lib/permissions/require-api-auth";
-import { isRecipient } from "@/lib/realtime/recipients";
 
 // pg (LISTEN/NOTIFY) needs Node APIs, so this route cannot run on Edge.
 export const runtime = "nodejs";
@@ -73,8 +73,8 @@ export async function GET(request: Request) {
         send(": ping\n\n");
       }, PING_INTERVAL_MS);
 
-      unsubscribe = subscribe((event) => {
-        if (!isRecipient(event, auth.id)) {
+      unsubscribe = subscribe((event, canReceive) => {
+        if (!canReceive(auth.id)) {
           return;
         }
         let message = `event: ${event.channel}\ndata: ${JSON.stringify(event.payload)}\n\n`;
