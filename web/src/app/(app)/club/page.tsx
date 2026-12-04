@@ -58,23 +58,29 @@ function ClubSwitcher({ myClubs, currentOrgId }: { myClubs: UserClub[]; currentO
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <ClubSelector clubs={myClubs} currentOrgId={currentOrgId} />
-      <Button variant="ghost" href={`/club?view=directory&org=${encodeURIComponent(currentOrgId)}`}>
+      <Button variant="ghost" href={`/club?view=directory&orgId=${encodeURIComponent(currentOrgId)}`}>
         Ver todos los clubes
       </Button>
     </div>
   );
 }
 
+function firstParam(value?: string | string[]): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 // Admin (#222) sees every club, its Managers and club/Manager controls before checking personal
-// memberships. A member (#219) sees one of their clubs, picked with ?org=<id>, or the directory
+// memberships. A member (#219) sees one of their clubs, picked with ?orgId=<id>, or the directory
 // when ?view=directory is requested (checked before the role, so the Manager gets it too); the
 // user without a club (#218) sees invitations, requests and the directory. The choice is made
-// here, on the server. An ?org that is not one of the user's clubs (made up, or the one they just
-// left) falls back to the first one.
+// here, on the server. An ?orgId that is not one of the user's clubs (made up, empty, or the one
+// they just left) falls back to the first one.
 export default async function ClubPage({
   searchParams,
 }: {
-  searchParams: Promise<{ org?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ orgId?: string | string[]; view?: string | string[] }>;
 }) {
   const user = await requireAuth();
   if (user.roleGlobal === "admin") {
@@ -97,12 +103,13 @@ export default async function ClubPage({
 
   const myClubs = await getMyClubs();
   if (myClubs.length > 0) {
-    const { org, view } = await searchParams;
-    const membership = myClubs.find((club) => club.orgId === org) ?? myClubs[0];
+    const { orgId, view } = await searchParams;
+    const requestedOrgId = firstParam(orgId);
+    const membership = myClubs.find((club) => club.orgId === requestedOrgId) ?? myClubs[0];
 
     if (view === "directory") {
       return renderDirectoryView({
-        backHref: `/club?org=${encodeURIComponent(membership.orgId)}`,
+        backHref: `/club?orgId=${encodeURIComponent(membership.orgId)}`,
         memberClubIds: new Set(myClubs.map((club) => club.orgId)),
       });
     }
