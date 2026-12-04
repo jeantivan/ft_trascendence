@@ -64,6 +64,16 @@ describe("InMemoryTrainingRepository", () => {
     deleteGroup: async (groupId) => {
       repo.deleteGroup(groupId);
     },
+    setHealthConsent: async (userId, at, version) => {
+      repo.setHealthConsent(userId, at, version);
+    },
+    hasHealthConsent: async (userId) => repo.getHealthConsent(userId) !== null,
+    countHealthConsentAudits: async (userId) =>
+      repo.healthConsentAudits.filter(
+        (entry) => entry.actorId === userId.toLowerCase()
+      ).length,
+    getSessionLog: async (sessionId, athleteId) =>
+      repo.getSessionLog(sessionId, athleteId),
   }));
 
   it("updates template without altering previously copied sessions", async () => {

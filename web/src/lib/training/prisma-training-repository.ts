@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { CURRENT_HEALTH_CONSENT_VERSION } from "@/lib/auth/user-repository";
+import { recordAudit } from "@/lib/gdpr/audit";
 import { isDbId } from "@/lib/permissions/is-db-id";
 import { normalizeId } from "@/lib/org/schemas";
 import {
@@ -6,30 +8,46 @@ import {
   computeScheduledAtUtc,
   INCONSISTENT_SESSION_METRICS_MESSAGE,
 } from "@/lib/training/units";
-import type {
+import {
   Prisma,
-  PrismaClient,
-  MembershipRole,
-  SessionOrigin,
-  SessionType,
+  type PrismaClient,
+  type MembershipRole,
+  type SessionOrigin,
+  type SessionType,
 } from "@/generated/prisma/client";
 import { isDuplicateTemplateAssignment } from "./duplicate-assignment";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
+  HealthConsentRequiredError,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
 } from "./errors";
+import type { RpeValue } from "./rpe";
 import { excludeSubstitutedGroupSessions } from "./schedule";
+import {
+  getSessionLogInvariantError,
+  hasSessionLogHealthData,
+  normalizeSessionLogExtra,
+  type SessionLogExtra,
+} from "./schemas";
 import type {
   AssignTrainingTemplateInput,
   CreateCustomizedSessionInput,
   CreateFreeSessionInput,
+  CreateFreeSessionWithLogInput,
+  CreateSessionLogInput,
   CreateTrainingTemplateInput,
   CustomizedSessionCreateCallback,
+  FreeSessionWithLogData,
+  SessionLogData,
+  SessionLogDeleteCallback,
+  SessionLogMutationCallback,
   TrainingAssignCallback,
   TrainingMutationCallback,
   TrainingRepository,
@@ -39,6 +57,7 @@ import type {
   TrainingTemplateData,
   UpdateFreeSessionInput,
   UpdateManagerSessionInput,
+  UpdateSessionLogInput,
   UpdateTrainingTemplateInput,
 } from "./types";
 
@@ -89,6 +108,209 @@ export function toSessionData(row: TrainingSessionData): TrainingSessionData {
     sourceTemplateId: row.sourceTemplateId,
     customizesSessionId: row.customizesSessionId,
   };
+}
+
+function parseStoredExtra(raw: unknown): SessionLogExtra | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as SessionLogExtra;
+  return Object.keys(obj).length > 0 ? { ...obj } : null;
+}
+
+export function toSessionLogData(row: {
+  id: string;
+  sessionId: string;
+  athleteId: string;
+  completed: boolean;
+  rpe: number | null;
+  distanceM: number | null;
+  durationS: number | null;
+  performedAt: Date;
+  extra: unknown;
+}): SessionLogData {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    athleteId: row.athleteId,
+    completed: row.completed,
+    rpe: row.rpe as RpeValue | null,
+    distanceM: row.distanceM,
+    durationS: row.durationS,
+    performedAt: row.performedAt,
+    extra: parseStoredExtra(row.extra),
+  };
+}
+
+function isPrismaUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code: unknown }).code === "P2002"
+  );
+}
+
+function assertSessionLogInvariants(state: {
+  completed: boolean;
+  rpe: number | null;
+  extra: SessionLogExtra | null;
+}): void {
+  const violation = getSessionLogInvariantError(state);
+  if (violation) {
+    throw new TrainingValidationError(violation.message);
+  }
+}
+
+function assertExistingLogSessionAccess(
+  session: Pick<LockedSessionRow, "origin" | "athleteId">,
+  normalizedAthleteId: string
+): void {
+  if (session.origin === "template") {
+    if (session.athleteId !== null) {
+      throw new TrainingNotFoundError();
+    }
+    return;
+  }
+  if (
+    session.athleteId === null ||
+    normalizeId(session.athleteId) !== normalizedAthleteId
+  ) {
+    throw new TrainingNotFoundError();
+  }
+}
+
+interface LockedUserHealthConsent {
+  id: string;
+  healthConsentAt: Date | null;
+  healthConsentVersion: number | null;
+}
+
+// Locks the User row FOR NO KEY UPDATE before locking sessions/session_logs:
+// - Keeps lock order users -> sessions -> session_logs, matching purgeHealthData and deleteAccount.
+// - Conflicts with FOR UPDATE in purgeHealthData / withdrawHealthConsent / giveHealthConsent so
+//   health writes and consent withdrawals/purges serialize cleanly without orphaned health data.
+// - Compatible with FOR KEY SHARE taken by notification inserts (users FK), avoiding deadlocks
+//   with Manager session updates/deletes that hold sessions FOR UPDATE and notify the Athlete.
+async function lockUserHealthConsent(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<LockedUserHealthConsent> {
+  if (!isDbId(userId)) {
+    throw new TrainingNotFoundError();
+  }
+  const normalizedUserId = normalizeId(userId);
+  const rows = await tx.$queryRaw<LockedUserHealthConsent[]>`
+    SELECT
+      id,
+      health_consent_at AS "healthConsentAt",
+      health_consent_version AS "healthConsentVersion"
+    FROM users
+    WHERE id = ${normalizedUserId}::uuid
+    FOR NO KEY UPDATE
+  `;
+  if (rows.length === 0) {
+    throw new TrainingNotFoundError();
+  }
+  return rows[0];
+}
+
+async function enforceOrGrantHealthConsent(
+  tx: Prisma.TransactionClient,
+  lockedUser: LockedUserHealthConsent | null,
+  options: {
+    requiresHealthData: boolean;
+    grantHealthConsent: boolean;
+  }
+): Promise<void> {
+  if (!options.requiresHealthData && !options.grantHealthConsent) {
+    return;
+  }
+  if (!lockedUser) {
+    throw new TrainingNotFoundError();
+  }
+
+  if (options.grantHealthConsent) {
+    const alreadyCurrent =
+      lockedUser.healthConsentAt !== null &&
+      lockedUser.healthConsentVersion === CURRENT_HEALTH_CONSENT_VERSION;
+    if (!alreadyCurrent) {
+      await tx.user.update({
+        where: { id: lockedUser.id },
+        data: {
+          healthConsentAt: new Date(),
+          healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+        },
+      });
+      await recordAudit(tx, {
+        actorId: lockedUser.id,
+        subjectId: lockedUser.id,
+        actorRole: null,
+        action: "consent_given",
+        resource: "health_consent",
+        resourceId: null,
+      });
+    }
+    return;
+  }
+
+  if (options.requiresHealthData && lockedUser.healthConsentAt === null) {
+    throw new HealthConsentRequiredError();
+  }
+}
+
+// Locks the TrainingSession row FOR KEY SHARE so:
+// - Multiple Athletes in the same group can log the same template session concurrently.
+// - Manager mutations (updateManagerSession, deleteManagerSession, createCustomizedSession)
+//   and Athlete deleteFreeSession (all FOR UPDATE on sessions) serialize cleanly against logs.
+async function lockSessionForLog(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  sessionId: string
+): Promise<LockedSessionRow> {
+  if (!isDbId(orgId) || !isDbId(sessionId)) {
+    throw new TrainingNotFoundError();
+  }
+  const normalizedOrgId = normalizeId(orgId);
+  const normalizedSessionId = normalizeId(sessionId);
+  const rows = await tx.$queryRaw<LockedSessionRow[]>`
+    SELECT
+      id,
+      org_id AS "orgId",
+      origin,
+      group_id AS "groupId",
+      athlete_id AS "athleteId",
+      target_distance_m AS "targetDistanceM",
+      target_duration_s AS "targetDurationS",
+      target_pace_s_per_km AS "targetPaceSPerKm"
+    FROM sessions
+    WHERE id = ${normalizedSessionId}::uuid
+    FOR KEY SHARE
+  `;
+  if (rows.length === 0 || normalizeId(rows[0].orgId) !== normalizedOrgId) {
+    throw new TrainingNotFoundError();
+  }
+  return rows[0];
+}
+
+async function resolvePerformedAt(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  performedAt: string | undefined,
+  fallback: () => Date
+): Promise<Date> {
+  if (performedAt === undefined) {
+    return fallback();
+  }
+  const trimmed = performedAt.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return resolveClubScheduledAt(tx, orgId, trimmed);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime()) || parsed.getUTCFullYear() < 1970) {
+    throw new TrainingValidationError("Fecha de realización inválida");
+  }
+  return parsed;
 }
 
 // Locks the template row inside the transaction so concurrent updates/deletes/assignments
@@ -1195,6 +1417,408 @@ export class PrismaTrainingRepository implements TrainingRepository {
       await tx.trainingSession.delete({
         where: { id: session.id },
       });
+    });
+  }
+
+  async createSessionLog(
+    input: CreateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData> {
+    if (
+      !isDbId(input.orgId) ||
+      !isDbId(input.sessionId) ||
+      !isDbId(input.athleteId)
+    ) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedSessionId = normalizeId(input.sessionId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+    const extra = normalizeSessionLogExtra(input.extra);
+
+    assertSessionLogInvariants({
+      completed: input.completed,
+      rpe: input.rpe,
+      extra,
+    });
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.rpe,
+      extra,
+    });
+    const grantHealthConsent = input.grantHealthConsent === true;
+
+    return this.db.$transaction(async (tx) => {
+      const lockedUser =
+        requiresHealthData || grantHealthConsent
+          ? await lockUserHealthConsent(tx, normalizedAthleteId)
+          : null;
+
+      const session = await lockSessionForLog(
+        tx,
+        normalizedOrgId,
+        normalizedSessionId
+      );
+
+      if (session.origin === "free" || session.origin === "customized") {
+        if (
+          session.athleteId === null ||
+          normalizeId(session.athleteId) !== normalizedAthleteId
+        ) {
+          throw new TrainingNotFoundError();
+        }
+      } else {
+        if (session.athleteId !== null || session.groupId === null) {
+          throw new TrainingNotFoundError();
+        }
+        const member = await tx.groupMember.findFirst({
+          where: {
+            groupId: session.groupId,
+            userId: normalizedAthleteId,
+            group: { orgId: normalizedOrgId },
+          },
+          select: { userId: true },
+        });
+        if (!member) {
+          throw new TrainingNotFoundError();
+        }
+        const substitution = await tx.trainingSession.findFirst({
+          where: {
+            orgId: normalizedOrgId,
+            origin: "customized",
+            athleteId: normalizedAthleteId,
+            customizesSessionId: session.id,
+          },
+          select: { id: true },
+        });
+        if (substitution) {
+          throw new TrainingConflictError(
+            "Esta sesión ha sido sustituida por una sesión personalizada",
+            SESSION_SUBSTITUTED
+          );
+        }
+      }
+
+      // Data minimization: check only id, never load rpe or extra.
+      const existingLog = await tx.sessionLog.findUnique({
+        where: {
+          sessionId_athleteId: {
+            sessionId: session.id,
+            athleteId: normalizedAthleteId,
+          },
+        },
+        select: { id: true },
+      });
+      if (existingLog) {
+        throw new TrainingConflictError(
+          "Ya existe un registro para esta sesión",
+          SESSION_LOG_ALREADY_EXISTS
+        );
+      }
+
+      await enforceOrGrantHealthConsent(tx, lockedUser, {
+        requiresHealthData,
+        grantHealthConsent,
+      });
+
+      const performedAt = await resolvePerformedAt(
+        tx,
+        normalizedOrgId,
+        input.performedAt,
+        () => new Date()
+      );
+
+      let created;
+      try {
+        created = await tx.sessionLog.create({
+          data: {
+            sessionId: session.id,
+            athleteId: normalizedAthleteId,
+            completed: input.completed,
+            rpe: input.rpe,
+            distanceM: input.distanceM,
+            durationS: input.durationS,
+            performedAt,
+            extra:
+              extra === null
+                ? Prisma.DbNull
+                : (extra as Prisma.InputJsonValue),
+          },
+        });
+      } catch (error) {
+        if (isPrismaUniqueViolation(error)) {
+          throw new TrainingConflictError(
+            "Ya existe un registro para esta sesión",
+            SESSION_LOG_ALREADY_EXISTS
+          );
+        }
+        throw error;
+      }
+
+      const logData = toSessionLogData(created);
+      await afterWrite?.(logData, tx);
+      return logData;
+    });
+  }
+
+  async updateSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData> {
+    if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const normalizedExtra =
+      input.extra !== undefined
+        ? normalizeSessionLogExtra(input.extra)
+        : undefined;
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.rpe,
+      extra: normalizedExtra,
+    });
+    const grantHealthConsent = input.grantHealthConsent === true;
+
+    return this.db.$transaction(async (tx) => {
+      const lockedUser =
+        requiresHealthData || grantHealthConsent
+          ? await lockUserHealthConsent(tx, normalizedAthleteId)
+          : null;
+
+      const session = await lockSessionForLog(
+        tx,
+        normalizedOrgId,
+        normalizedSessionId
+      );
+
+      assertExistingLogSessionAccess(session, normalizedAthleteId);
+
+      const logRows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          completed: boolean;
+          rpe: number | null;
+          extra: unknown;
+        }>
+      >`
+        SELECT id, completed, rpe, extra
+        FROM session_logs
+        WHERE session_id = ${session.id}::uuid
+          AND athlete_id = ${normalizedAthleteId}::uuid
+        FOR NO KEY UPDATE
+      `;
+      if (logRows.length === 0) {
+        throw new TrainingNotFoundError();
+      }
+      const lockedLog = logRows[0];
+
+      const nextCompleted =
+        input.completed !== undefined ? input.completed : lockedLog.completed;
+      const nextRpe = input.rpe !== undefined ? input.rpe : lockedLog.rpe;
+      const nextExtra =
+        normalizedExtra !== undefined
+          ? normalizedExtra
+          : parseStoredExtra(lockedLog.extra);
+
+      assertSessionLogInvariants({
+        completed: nextCompleted,
+        rpe: nextRpe,
+        extra: nextExtra,
+      });
+
+      await enforceOrGrantHealthConsent(tx, lockedUser, {
+        requiresHealthData,
+        grantHealthConsent,
+      });
+
+      const data: Prisma.SessionLogUpdateInput = {};
+      if (input.completed !== undefined) {
+        data.completed = input.completed;
+      }
+      if (input.rpe !== undefined) {
+        data.rpe = input.rpe;
+      }
+      if (input.distanceM !== undefined) {
+        data.distanceM = input.distanceM;
+      }
+      if (input.durationS !== undefined) {
+        data.durationS = input.durationS;
+      }
+      if (input.performedAt !== undefined) {
+        data.performedAt = await resolvePerformedAt(
+          tx,
+          normalizedOrgId,
+          input.performedAt,
+          () => new Date()
+        );
+      }
+      if (normalizedExtra !== undefined) {
+        data.extra =
+          normalizedExtra === null
+            ? Prisma.DbNull
+            : (normalizedExtra as Prisma.InputJsonValue);
+      }
+
+      // Updates only the session_logs row identified by (sessionId, athleteId);
+      // any Manager Feedback written on an associated Event remains untouched (#2).
+      const updated = await tx.sessionLog.update({
+        where: { id: lockedLog.id },
+        data,
+      });
+
+      const logData = toSessionLogData(updated);
+      await afterWrite?.(logData, tx);
+      return logData;
+    });
+  }
+
+  async deleteSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
+  ): Promise<void> {
+    if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    await this.db.$transaction(async (tx) => {
+      const session = await lockSessionForLog(
+        tx,
+        normalizedOrgId,
+        normalizedSessionId
+      );
+
+      assertExistingLogSessionAccess(session, normalizedAthleteId);
+
+      // Data minimization: select only id under FOR UPDATE so concurrent deletes serialize without P2025.
+      const logRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM session_logs
+        WHERE session_id = ${session.id}::uuid
+          AND athlete_id = ${normalizedAthleteId}::uuid
+        FOR UPDATE
+      `;
+      if (logRows.length === 0) {
+        throw new TrainingNotFoundError();
+      }
+      const lockedLogId = logRows[0].id;
+
+      await tx.sessionLog.delete({
+        where: { id: lockedLogId },
+      });
+
+      await afterDelete?.(
+        { sessionLogId: lockedLogId, sessionId: session.id },
+        tx
+      );
+    });
+  }
+
+  async createFreeSessionWithLog(
+    input: CreateFreeSessionWithLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<FreeSessionWithLogData> {
+    if (!isDbId(input.orgId) || !isDbId(input.athleteId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(input.orgId);
+    const normalizedAthleteId = normalizeId(input.athleteId);
+    const extra = normalizeSessionLogExtra(input.log.extra);
+
+    if (
+      !areSessionMetricsConsistent(
+        input.session.targetDistanceM,
+        input.session.targetPaceSPerKm,
+        input.session.targetDurationS
+      )
+    ) {
+      throw new TrainingValidationError(INCONSISTENT_SESSION_METRICS_MESSAGE);
+    }
+
+    assertSessionLogInvariants({
+      completed: input.log.completed,
+      rpe: input.log.rpe,
+      extra,
+    });
+
+    const requiresHealthData = hasSessionLogHealthData({
+      rpe: input.log.rpe,
+      extra,
+    });
+    const grantHealthConsent = input.log.grantHealthConsent === true;
+
+    return this.db.$transaction(async (tx) => {
+      const lockedUser =
+        requiresHealthData || grantHealthConsent
+          ? await lockUserHealthConsent(tx, normalizedAthleteId)
+          : null;
+
+      // Verify organization exists before mutating consent or creating rows.
+      const scheduledAt = await resolveClubScheduledAt(
+        tx,
+        normalizedOrgId,
+        input.session.scheduledAt
+      );
+
+      await enforceOrGrantHealthConsent(tx, lockedUser, {
+        requiresHealthData,
+        grantHealthConsent,
+      });
+
+      const createdSessionRow = await tx.trainingSession.create({
+        data: {
+          orgId: normalizedOrgId,
+          origin: "free",
+          sessionType: input.session.sessionType,
+          targetDistanceM: input.session.targetDistanceM,
+          targetDurationS: input.session.targetDurationS,
+          targetPaceSPerKm: input.session.targetPaceSPerKm,
+          scheduledAt,
+          groupId: null,
+          athleteId: normalizedAthleteId,
+          sourceTemplateId: null,
+          customizesSessionId: null,
+        },
+      });
+      const session = toSessionData(createdSessionRow);
+
+      const performedAt = await resolvePerformedAt(
+        tx,
+        normalizedOrgId,
+        input.log.performedAt,
+        () => session.scheduledAt
+      );
+
+      const createdLogRow = await tx.sessionLog.create({
+        data: {
+          sessionId: session.id,
+          athleteId: normalizedAthleteId,
+          completed: input.log.completed,
+          rpe: input.log.rpe,
+          distanceM: input.log.distanceM,
+          durationS: input.log.durationS,
+          performedAt,
+          extra:
+            extra === null
+              ? Prisma.DbNull
+              : (extra as Prisma.InputJsonValue),
+        },
+      });
+      const log = toSessionLogData(createdLogRow);
+
+      await afterWrite?.(log, tx);
+      return { session, log };
     });
   }
 }

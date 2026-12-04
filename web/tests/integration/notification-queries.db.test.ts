@@ -32,9 +32,9 @@ describe("Integration: notification queries", () => {
     const newer = await createNotification(ana.id);
     await createNotification(luis.id);
 
-    const list = await listOwnNotifications(ana.id);
+    const { notifications } = await listOwnNotifications(ana.id);
 
-    expect(list.map((notification) => notification.id)).toEqual([newer.id, older.id]);
+    expect(notifications.map((notification) => notification.id)).toEqual([newer.id, older.id]);
   });
 
   it("marks the user's own notification as read", async () => {

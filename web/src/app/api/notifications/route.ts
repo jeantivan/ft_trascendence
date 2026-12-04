@@ -8,7 +8,7 @@ export async function GET() {
   if (auth instanceof Response) {
     return auth;
   }
-  const notifications = await listOwnNotifications(auth.id);
+  const { notifications, unreadCount } = await listOwnNotifications(auth.id);
   return Response.json({
     notifications: notifications.map((notification) => ({
       id: notification.id.toString(),
@@ -17,5 +17,6 @@ export async function GET() {
       readAt: notification.readAt,
       createdAt: notification.createdAt,
     })),
+    unreadCount: unreadCount,
   });
 }

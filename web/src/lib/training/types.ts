@@ -4,6 +4,8 @@ import type {
   SessionType,
   MembershipRole,
 } from "@/generated/prisma/client";
+import type { RpeValue } from "./rpe";
+import type { SessionLogExtra } from "./schemas";
 
 export interface TemplateSessionData {
   sessionType: SessionType;
@@ -89,15 +91,96 @@ export interface CreateFreeSessionInput {
 
 export type UpdateFreeSessionInput = UpdateTrainingSessionFieldsInput;
 
-export const TRAINING_TEMPLATE_CREATED = "training_template_created";
-export const TRAINING_TEMPLATE_UPDATED = "training_template_updated";
-export const TRAINING_TEMPLATE_DELETED = "training_template_deleted";
-export const TRAINING_TEMPLATE_ASSIGNED = "training_template_assigned";
-export const TRAINING_SESSION_UPDATED = "training_session_updated";
-export const TRAINING_SESSION_DELETED = "training_session_deleted";
-export const CUSTOMIZED_SESSION_CREATED = "customized_session_created";
-export const CUSTOMIZED_SESSION_UPDATED = "customized_session_updated";
-export const CUSTOMIZED_SESSION_DELETED = "customized_session_deleted";
+export interface SessionLogData {
+  id: string;
+  sessionId: string;
+  athleteId: string;
+  completed: boolean;
+  rpe: RpeValue | null;
+  distanceM: number | null;
+  durationS: number | null;
+  performedAt: Date;
+  extra: SessionLogExtra | null;
+}
+
+export interface SessionLogFieldsInput {
+  completed: boolean;
+  rpe: RpeValue | null;
+  distanceM: number | null;
+  durationS: number | null;
+  performedAt?: string;
+  extra: SessionLogExtra | null;
+  grantHealthConsent?: boolean;
+}
+
+export interface CreateSessionLogInput extends SessionLogFieldsInput {
+  orgId: string;
+  sessionId: string;
+  athleteId: string;
+}
+
+export interface UpdateSessionLogInput {
+  completed?: boolean;
+  rpe?: RpeValue | null;
+  distanceM?: number | null;
+  durationS?: number | null;
+  performedAt?: string;
+  extra?: SessionLogExtra | null;
+  grantHealthConsent?: boolean;
+}
+
+export interface CreateFreeSessionWithLogInput {
+  orgId: string;
+  athleteId: string;
+  session: {
+    sessionType: SessionType;
+    scheduledAt: string;
+    targetDistanceM: number | null;
+    targetDurationS: number | null;
+    targetPaceSPerKm: number | null;
+  };
+  log: SessionLogFieldsInput;
+}
+
+export interface FreeSessionWithLogData {
+  session: TrainingSessionData;
+  log: SessionLogData;
+}
+
+export type SessionLogMutationCallback = (
+  log: SessionLogData,
+  tx: Prisma.TransactionClient
+) => Promise<void>;
+
+export type SessionLogDeleteCallback = (
+  deleted: { sessionLogId: string; sessionId: string },
+  tx: Prisma.TransactionClient
+) => Promise<void>;
+
+// The types live in the notification catalog (#326): imported for the types below and
+// re-exported so importers keep working
+import {
+  CUSTOMIZED_SESSION_CREATED,
+  CUSTOMIZED_SESSION_DELETED,
+  CUSTOMIZED_SESSION_UPDATED,
+  TRAINING_SESSION_DELETED,
+  TRAINING_SESSION_UPDATED,
+  TRAINING_TEMPLATE_ASSIGNED,
+  TRAINING_TEMPLATE_CREATED,
+  TRAINING_TEMPLATE_DELETED,
+  TRAINING_TEMPLATE_UPDATED,
+} from "@/lib/notifications/catalog";
+export {
+  CUSTOMIZED_SESSION_CREATED,
+  CUSTOMIZED_SESSION_DELETED,
+  CUSTOMIZED_SESSION_UPDATED,
+  TRAINING_SESSION_DELETED,
+  TRAINING_SESSION_UPDATED,
+  TRAINING_TEMPLATE_ASSIGNED,
+  TRAINING_TEMPLATE_CREATED,
+  TRAINING_TEMPLATE_DELETED,
+  TRAINING_TEMPLATE_UPDATED,
+};
 
 export type TrainingTemplateManagerNotificationType =
   | typeof TRAINING_TEMPLATE_CREATED
@@ -267,4 +350,25 @@ export interface TrainingRepository {
     athleteId: string,
     sessionId: string
   ): Promise<void>;
+  createSessionLog(
+    input: CreateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData>;
+  updateSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    input: UpdateSessionLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<SessionLogData>;
+  deleteSessionLog(
+    orgId: string,
+    athleteId: string,
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
+  ): Promise<void>;
+  createFreeSessionWithLog(
+    input: CreateFreeSessionWithLogInput,
+    afterWrite?: SessionLogMutationCallback
+  ): Promise<FreeSessionWithLogData>;
 }

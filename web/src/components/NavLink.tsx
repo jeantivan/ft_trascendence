@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { UnreadCountBadge } from "@/components/notifications/UnreadCountBadge";
 import type { NavItem } from "@/config/navigation";
 
-export function NavLink({ href, label }: NavItem) {
+export function NavLink({ href, label, showUnreadCount }: NavItem) {
   const pathname = usePathname();
   const isActive = pathname === href || pathname.startsWith(`${href}/`);
 
@@ -21,6 +22,7 @@ export function NavLink({ href, label }: NavItem) {
       className={`${base} ${state}`}
     >
       {label}
+      {showUnreadCount && <UnreadCountBadge />}
     </Link>
   );
 }

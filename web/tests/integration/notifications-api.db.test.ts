@@ -71,6 +71,38 @@ describe("Integration: notifications API", () => {
     expect(body.notifications[0].id).toBe(notification.id.toString());
   });
 
+  // The list stops at 50, but the counter in the menu needs the real number
+  it("GET counts every unread notification, also beyond the 50 it lists", async () => {
+    const ana = await signIn("ana");
+    const rows = Array.from({ length: 51 }, () => ({
+      userId: ana.id,
+      type: "contact_request",
+      payload: { contactId: "a0000000-0000-4000-8000-000000000501" },
+    }));
+    await prisma.notification.createMany({ data: rows });
+
+    const response = await GET();
+    const body = await response.json();
+
+    expect(body.notifications).toHaveLength(50);
+    expect(body.unreadCount).toBe(51);
+  });
+
+  // Neither another user's notifications nor the ones already read go into the counter
+  it("GET counts only the user's own unread notifications", async () => {
+    const luis = await signIn("luis");
+    await createNotification(luis.id);
+    const ana = await signIn("ana");
+    await createNotification(ana.id);
+    const read = await createNotification(ana.id);
+    await prisma.notification.update({ where: { id: read.id }, data: { readAt: new Date() } });
+
+    const response = await GET();
+    const body = await response.json();
+
+    expect(body.unreadCount).toBe(1);
+  });
+
   it("POST marks the user's own notification as read", async () => {
     const ana = await signIn("ana");
     const notification = await createNotification(ana.id);
@@ -80,6 +112,21 @@ describe("Integration: notifications API", () => {
     expect(response.status).toBe(204);
     const saved = await prisma.notification.findUnique({ where: { id: notification.id } });
     expect(saved?.readAt).not.toBe(null);
+  });
+
+  // A fixed past date, not two calls in a row: those can fall in the same
+  // millisecond and hide an overwrite
+  it("POST keeps the first readAt when the notification is already read", async () => {
+    const ana = await signIn("ana");
+    const notification = await createNotification(ana.id);
+    const firstRead = new Date("2026-01-01T10:00:00Z");
+    await prisma.notification.update({ where: { id: notification.id }, data: { readAt: firstRead } });
+
+    const response = await markRead(notification.id.toString());
+
+    expect(response.status).toBe(204);
+    const saved = await prisma.notification.findUnique({ where: { id: notification.id } });
+    expect(saved?.readAt).toEqual(firstRead);
   });
 
   it("POST answers 404 and changes nothing for another user's notification", async () => {

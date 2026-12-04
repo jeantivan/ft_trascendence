@@ -44,7 +44,7 @@ export function MobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
           className="flex flex-col gap-1 px-4 pb-4"
         >
           {navItemsFor(isAdmin).map((item) => (
-            <NavLink key={item.href} href={item.href} label={item.label} />
+            <NavLink key={item.href} href={item.href} label={item.label} showUnreadCount={item.showUnreadCount} />
           ))}
           <LogoutButton />
         </nav>

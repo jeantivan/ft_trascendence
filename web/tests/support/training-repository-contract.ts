@@ -6,14 +6,19 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
+  HEALTH_CONSENT_REQUIRED,
+  HealthConsentRequiredError,
   SESSION_ALREADY_LOGGED,
   SESSION_LINKED_TO_EVENT,
+  SESSION_LOG_ALREADY_EXISTS,
+  SESSION_SUBSTITUTED,
   TrainingConflictError,
   TrainingForbiddenError,
   TrainingNotFoundError,
   TrainingValidationError,
 } from "@/lib/training/errors";
 import type {
+  SessionLogData,
   TrainingRepository,
   TrainingSessionData,
   TrainingSessionMutationTarget,
@@ -74,6 +79,17 @@ export interface TrainingRepositoryFixture {
   ): Promise<void>;
   removeAthleteFromGroup(groupId: string, athleteId: string): Promise<void>;
   deleteGroup(groupId: string): Promise<void>;
+  setHealthConsent(
+    userId: string,
+    at: Date | null,
+    version?: number | null
+  ): Promise<void>;
+  hasHealthConsent(userId: string): Promise<boolean>;
+  countHealthConsentAudits(userId: string): Promise<number>;
+  getSessionLog(
+    sessionId: string,
+    athleteId: string
+  ): Promise<SessionLogData | null>;
 }
 
 /** Shared contract suite run against both InMemoryTrainingRepository and PrismaTrainingRepository. */
@@ -1792,6 +1808,616 @@ export function runTrainingRepositoryContract(
           repo.deleteFreeSession(orgId, athleteId, hiddenId)
         ).rejects.toThrow(TrainingNotFoundError);
       }
+    });
+
+    it("creates SessionLogs on template, customized, and free sessions respecting health consent and inline consent grant", async () => {
+      const {
+        repo,
+        orgId,
+        athleteId,
+        groupId,
+        seedSession,
+        setHealthConsent,
+        hasHealthConsent,
+        countHealthConsentAudits,
+        getSessionLog,
+      } = getFixture();
+
+      const groupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-01T08:00:00.000Z"),
+        groupId,
+      });
+      const customizedSession = await seedSession({
+        orgId,
+        origin: "customized",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-07-02T08:00:00.000Z"),
+        athleteId,
+      });
+      const freeSession = await seedSession({
+        orgId,
+        origin: "free",
+        sessionType: "fartlek",
+        scheduledAt: new Date("2026-07-03T08:00:00.000Z"),
+        athleteId,
+      });
+
+      // Without health consent: rpe or cardiac metrics are rejected with HEALTH_CONSENT_REQUIRED
+      await setHealthConsent(athleteId, null);
+      for (const healthPayload of [
+        {
+          completed: true,
+          rpe: 7 as const,
+          distanceM: 10000,
+          durationS: 3000,
+          extra: null,
+        },
+        {
+          completed: true,
+          rpe: null,
+          distanceM: 10000,
+          durationS: 3000,
+          extra: { avg_heart_rate_bpm: 150 },
+        },
+        {
+          completed: false,
+          rpe: null,
+          distanceM: 3000,
+          durationS: 900,
+          extra: { incompletion_reason: "equipment_issue" as const, max_heart_rate_bpm: 175 },
+        },
+      ]) {
+        const err = await repo
+          .createSessionLog({
+            orgId,
+            sessionId: groupSession.id,
+            athleteId,
+            ...healthPayload,
+          })
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HealthConsentRequiredError);
+        expect((err as HealthConsentRequiredError).code).toBe(
+          HEALTH_CONSENT_REQUIRED
+        );
+      }
+      expect(await getSessionLog(groupSession.id, athleteId)).toBeNull();
+
+      // Without health consent: non-health completed and incomplete logs succeed
+      const nonHealthLog = await repo.createSessionLog({
+        orgId,
+        sessionId: groupSession.id,
+        athleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 10000,
+        durationS: 3000,
+        performedAt: "2026-07-01",
+        extra: null,
+      });
+      expect(nonHealthLog.rpe).toBeNull();
+      expect(nonHealthLog.distanceM).toBe(10000);
+      expect(nonHealthLog.durationS).toBe(3000);
+      expect(nonHealthLog.performedAt).toEqual(
+        computeScheduledAtUtc("2026-07-01", 0, "Europe/Madrid")
+      );
+
+      const incompleteLog = await repo.createSessionLog({
+        orgId,
+        sessionId: customizedSession.id,
+        athleteId,
+        completed: false,
+        rpe: null,
+        distanceM: null,
+        durationS: null,
+        performedAt: "2026-07-02T09:15:00Z",
+        extra: { incompletion_reason: "time_constraints" },
+      });
+      expect(incompleteLog.completed).toBe(false);
+      expect(incompleteLog.rpe).toBeNull();
+      expect(incompleteLog.extra).toEqual({
+        incompletion_reason: "time_constraints",
+      });
+      expect(incompleteLog.performedAt).toEqual(
+        new Date("2026-07-02T09:15:00.000Z")
+      );
+
+      // Inline grantHealthConsent grants consent atomically (with audit_log) and saves RPE + cardiac metrics
+      expect(await hasHealthConsent(athleteId)).toBe(false);
+      expect(await countHealthConsentAudits(athleteId)).toBe(0);
+
+      const healthLog = await repo.createSessionLog({
+        orgId,
+        sessionId: freeSession.id,
+        athleteId,
+        completed: true,
+        rpe: 8,
+        distanceM: 12000,
+        durationS: 3600,
+        extra: { avg_heart_rate_bpm: 155, max_heart_rate_bpm: 182 },
+        grantHealthConsent: true,
+      });
+      expect(healthLog.rpe).toBe(8);
+      expect(healthLog.extra).toEqual({
+        avg_heart_rate_bpm: 155,
+        max_heart_rate_bpm: 182,
+      });
+      expect(await hasHealthConsent(athleteId)).toBe(true);
+      expect(await countHealthConsentAudits(athleteId)).toBe(1);
+
+      // Subsequent grantHealthConsent when already consented at current version is idempotent (no duplicate audit row)
+      const secondFree = await seedSession({
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-04T08:00:00.000Z"),
+        athleteId,
+      });
+      await repo.createSessionLog({
+        orgId,
+        sessionId: secondFree.id,
+        athleteId,
+        completed: true,
+        rpe: 5,
+        distanceM: 6000,
+        durationS: 1800,
+        extra: null,
+        grantHealthConsent: true,
+      });
+      expect(await countHealthConsentAudits(athleteId)).toBe(1);
+    });
+
+    it("rejects duplicate SessionLogs, substituted template sessions, and unauthorized/other-club targets", async () => {
+      const {
+        repo,
+        orgId,
+        otherOrgId,
+        athleteId,
+        secondAthleteId,
+        groupId,
+        emptyGroupId,
+        otherOrgGroupId,
+        seedSession,
+        hasHealthConsent,
+      } = getFixture();
+
+      const groupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-05T08:00:00.000Z"),
+        groupId,
+      });
+      await repo.createSessionLog({
+        orgId,
+        sessionId: groupSession.id,
+        athleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 5000,
+        durationS: 1500,
+        extra: null,
+      });
+
+      // Duplicate SessionLog -> 409 SESSION_LOG_ALREADY_EXISTS (#238 row 11)
+      const dupErr = await repo
+        .createSessionLog({
+          orgId,
+          sessionId: groupSession.id,
+          athleteId,
+          completed: true,
+          rpe: null,
+          distanceM: 5000,
+          durationS: 1500,
+          extra: null,
+          grantHealthConsent: true,
+        })
+        .catch((e: unknown) => e);
+      expect(dupErr).toBeInstanceOf(TrainingConflictError);
+      expect((dupErr as TrainingConflictError).code).toBe(
+        SESSION_LOG_ALREADY_EXISTS
+      );
+      expect(await hasHealthConsent(athleteId)).toBe(false);
+
+      // Substituted group session -> 409 SESSION_SUBSTITUTED
+      const substitutedGroup = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-07-06T08:00:00.000Z"),
+        groupId,
+      });
+      await seedSession({
+        orgId,
+        origin: "customized",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-06T08:00:00.000Z"),
+        athleteId,
+        customizesSessionId: substitutedGroup.id,
+      });
+      const subErr = await repo
+        .createSessionLog({
+          orgId,
+          sessionId: substitutedGroup.id,
+          athleteId,
+          completed: true,
+          rpe: null,
+          distanceM: null,
+          durationS: null,
+          extra: null,
+        })
+        .catch((e: unknown) => e);
+      expect(subErr).toBeInstanceOf(TrainingConflictError);
+      expect((subErr as TrainingConflictError).code).toBe(SESSION_SUBSTITUTED);
+
+      // Hidden / non-recipient targets -> 404 NotFound (and must not grant consent)
+      const otherAthleteFree = await seedSession({
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-07T08:00:00.000Z"),
+        athleteId: secondAthleteId,
+      });
+      const unjoinedGroupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-08T08:00:00.000Z"),
+        groupId: emptyGroupId,
+      });
+      const otherClubSession = await seedSession({
+        orgId: otherOrgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-09T08:00:00.000Z"),
+        groupId: otherOrgGroupId,
+      });
+      const orphanGroupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-07-10T08:00:00.000Z"),
+        groupId: null,
+      });
+
+      for (const hiddenId of [
+        otherAthleteFree.id,
+        unjoinedGroupSession.id,
+        otherClubSession.id,
+        orphanGroupSession.id,
+        UNKNOWN_ID,
+        "not-a-uuid",
+      ]) {
+        await expect(
+          repo.createSessionLog({
+            orgId,
+            sessionId: hiddenId,
+            athleteId,
+            completed: true,
+            rpe: 5,
+            distanceM: null,
+            durationS: null,
+            extra: null,
+            grantHealthConsent: true,
+          })
+        ).rejects.toThrow(TrainingNotFoundError);
+      }
+      expect(await hasHealthConsent(athleteId)).toBe(false);
+    });
+
+    it("updates and deletes SessionLogs preserving omitted fields, enforcing merged invariants and health consent, and rolling back on callback failure", async () => {
+      const {
+        repo,
+        orgId,
+        otherOrgId,
+        athleteId,
+        secondAthleteId,
+        groupId,
+        seedSession,
+        setHealthConsent,
+        hasHealthConsent,
+        getSessionLog,
+        removeAthleteFromGroup,
+      } = getFixture();
+
+      await setHealthConsent(athleteId, new Date());
+
+      const groupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "tirada_larga",
+        scheduledAt: new Date("2026-07-12T08:00:00.000Z"),
+        groupId,
+      });
+
+      const created = await repo.createSessionLog({
+        orgId,
+        sessionId: groupSession.id,
+        athleteId,
+        completed: true,
+        rpe: 7,
+        distanceM: 18000,
+        durationS: 5400,
+        extra: { avg_heart_rate_bpm: 148, max_heart_rate_bpm: 172 },
+      });
+
+      // Partial update preserves omitted fields and clears explicit null
+      const edited = await repo.updateSessionLog(orgId, athleteId, groupSession.id, {
+        distanceM: 20000,
+        durationS: null,
+      });
+      expect(edited.id).toBe(created.id);
+      expect(edited.completed).toBe(true);
+      expect(edited.rpe).toBe(7);
+      expect(edited.distanceM).toBe(20000);
+      expect(edited.durationS).toBeNull();
+      expect(edited.extra).toEqual({
+        avg_heart_rate_bpm: 148,
+        max_heart_rate_bpm: 172,
+      });
+
+      // Merged invariant: switching to completed=false without clearing rpe is rejected
+      await expect(
+        repo.updateSessionLog(orgId, athleteId, groupSession.id, {
+          completed: false,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Explicitly clearing rpe when switching to completed=false succeeds
+      const switchedIncomplete = await repo.updateSessionLog(
+        orgId,
+        athleteId,
+        groupSession.id,
+        {
+          completed: false,
+          rpe: null,
+          extra: { incompletion_reason: "route_unavailable" },
+        }
+      );
+      expect(switchedIncomplete.completed).toBe(false);
+      expect(switchedIncomplete.rpe).toBeNull();
+      expect(switchedIncomplete.extra).toEqual({
+        incompletion_reason: "route_unavailable",
+      });
+
+      // Merged invariant: switching back to completed=true while incompletion_reason remains is rejected
+      await expect(
+        repo.updateSessionLog(orgId, athleteId, groupSession.id, {
+          completed: true,
+        })
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Withdraw health consent: non-health edit succeeds, health edit fails with HEALTH_CONSENT_REQUIRED
+      await setHealthConsent(athleteId, null);
+      const nonHealthEdit = await repo.updateSessionLog(
+        orgId,
+        athleteId,
+        groupSession.id,
+        {
+          completed: true,
+          extra: {},
+        }
+      );
+      expect(nonHealthEdit.completed).toBe(true);
+      expect(nonHealthEdit.extra).toBeNull();
+
+      await expect(
+        repo.updateSessionLog(orgId, athleteId, groupSession.id, {
+          rpe: 6,
+        })
+      ).rejects.toThrow(HealthConsentRequiredError);
+
+      await expect(
+        repo.updateSessionLog(orgId, athleteId, groupSession.id, {
+          extra: { avg_heart_rate_bpm: 140 },
+        })
+      ).rejects.toThrow(HealthConsentRequiredError);
+
+      // Inline consent grant on update succeeds
+      const reconsented = await repo.updateSessionLog(
+        orgId,
+        athleteId,
+        groupSession.id,
+        {
+          rpe: 6,
+          grantHealthConsent: true,
+        }
+      );
+      expect(reconsented.rpe).toBe(6);
+      expect(await hasHealthConsent(athleteId)).toBe(true);
+
+      // Athlete can still edit/delete their own existing log on a template session after leaving the group (still same club)
+      await removeAthleteFromGroup(groupId, athleteId);
+      const editedAfterGroupRemoval = await repo.updateSessionLog(
+        orgId,
+        athleteId,
+        groupSession.id,
+        { distanceM: 21097 }
+      );
+      expect(editedAfterGroupRemoval.distanceM).toBe(21097);
+
+      // Other athlete or other orgId -> 404
+      await expect(
+        repo.updateSessionLog(orgId, secondAthleteId, groupSession.id, {
+          distanceM: 1000,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.updateSessionLog(otherOrgId, athleteId, groupSession.id, {
+          distanceM: 1000,
+        })
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.deleteSessionLog(orgId, secondAthleteId, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.deleteSessionLog(otherOrgId, athleteId, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Callback failure rolls back update and delete
+      await expect(
+        repo.updateSessionLog(
+          orgId,
+          athleteId,
+          groupSession.id,
+          { distanceM: 9999 },
+          async () => {
+            throw new Error("afterWrite failed");
+          }
+        )
+      ).rejects.toThrow("afterWrite failed");
+      expect((await getSessionLog(groupSession.id, athleteId))?.distanceM).toBe(
+        21097
+      );
+
+      await expect(
+        repo.deleteSessionLog(orgId, athleteId, groupSession.id, async () => {
+          throw new Error("afterDelete failed");
+        })
+      ).rejects.toThrow("afterDelete failed");
+      expect(await getSessionLog(groupSession.id, athleteId)).not.toBeNull();
+
+      // Delete succeeds and second delete throws 404
+      await repo.deleteSessionLog(orgId, athleteId, groupSession.id);
+      expect(await getSessionLog(groupSession.id, athleteId)).toBeNull();
+      await expect(
+        repo.deleteSessionLog(orgId, athleteId, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+    });
+
+    it("creates Free Session + SessionLog atomically in one step and rolls back completely on consent error or callback failure", async () => {
+      const {
+        repo,
+        orgId,
+        athleteId,
+        setHealthConsent,
+        hasHealthConsent,
+        countHealthConsentAudits,
+        getSessionLog,
+      } = getFixture();
+
+      await setHealthConsent(athleteId, null);
+
+      // Rejected by HEALTH_CONSENT_REQUIRED -> no orphaned Free Session created
+      const beforeSchedule = await repo.getAthleteSchedule(orgId, athleteId);
+      await expect(
+        repo.createFreeSessionWithLog({
+          orgId,
+          athleteId,
+          session: {
+            sessionType: "rodaje",
+            scheduledAt: "2026-07-15",
+            targetDistanceM: 10000,
+            targetDurationS: 3000,
+            targetPaceSPerKm: 300,
+          },
+          log: {
+            completed: true,
+            rpe: 7,
+            distanceM: 10000,
+            durationS: 3000,
+            extra: null,
+          },
+        })
+      ).rejects.toThrow(HealthConsentRequiredError);
+      expect(await repo.getAthleteSchedule(orgId, athleteId)).toHaveLength(
+        beforeSchedule.length
+      );
+
+      // Non-health one-step free session succeeds without consent and defaults performedAt to session.scheduledAt
+      const nonHealth = await repo.createFreeSessionWithLog({
+        orgId,
+        athleteId,
+        session: {
+          sessionType: "cuestas",
+          scheduledAt: "2026-07-16",
+          targetDistanceM: 6000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+        },
+        log: {
+          completed: true,
+          rpe: null,
+          distanceM: 6200,
+          durationS: 2100,
+          extra: null,
+        },
+      });
+      expect(nonHealth.session.origin).toBe("free");
+      expect(nonHealth.session.athleteId).toBe(athleteId);
+      expect(nonHealth.log.sessionId).toBe(nonHealth.session.id);
+      expect(nonHealth.log.performedAt).toEqual(nonHealth.session.scheduledAt);
+      expect(await getSessionLog(nonHealth.session.id, athleteId)).toEqual(
+        nonHealth.log
+      );
+
+      // Callback failure rolls back Free Session, SessionLog, and inline consent grant
+      const scheduleBeforeRollback = await repo.getAthleteSchedule(
+        orgId,
+        athleteId
+      );
+      await expect(
+        repo.createFreeSessionWithLog(
+          {
+            orgId,
+            athleteId,
+            session: {
+              sessionType: "intervalos",
+              scheduledAt: "2026-07-17",
+              targetDistanceM: 8000,
+              targetDurationS: null,
+              targetPaceSPerKm: null,
+            },
+            log: {
+              completed: true,
+              rpe: 9,
+              distanceM: 8000,
+              durationS: 2400,
+              extra: { avg_heart_rate_bpm: 168 },
+              grantHealthConsent: true,
+            },
+          },
+          async () => {
+            throw new Error("one-step rollback");
+          }
+        )
+      ).rejects.toThrow("one-step rollback");
+
+      expect(await repo.getAthleteSchedule(orgId, athleteId)).toHaveLength(
+        scheduleBeforeRollback.length
+      );
+      expect(await hasHealthConsent(athleteId)).toBe(false);
+      expect(await countHealthConsentAudits(athleteId)).toBe(0);
+
+      // Inline consent grant commits Free Session + SessionLog + consent atomically
+      const withConsent = await repo.createFreeSessionWithLog({
+        orgId,
+        athleteId,
+        session: {
+          sessionType: "fartlek",
+          scheduledAt: "2026-07-18",
+          targetDistanceM: 9000,
+          targetDurationS: 2700,
+          targetPaceSPerKm: 300,
+        },
+        log: {
+          completed: true,
+          rpe: 8,
+          distanceM: 9100,
+          durationS: 2730,
+          performedAt: "2026-07-18T18:30:00Z",
+          extra: { avg_heart_rate_bpm: 160, max_heart_rate_bpm: 185 },
+          grantHealthConsent: true,
+        },
+      });
+      expect(withConsent.log.rpe).toBe(8);
+      expect(withConsent.log.performedAt).toEqual(
+        new Date("2026-07-18T18:30:00.000Z")
+      );
+      expect(await hasHealthConsent(athleteId)).toBe(true);
+      expect(await countHealthConsentAudits(athleteId)).toBe(1);
     });
   });
 }
