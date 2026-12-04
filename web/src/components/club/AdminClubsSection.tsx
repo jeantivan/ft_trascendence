@@ -19,6 +19,7 @@ import type {
   ManagerCandidate,
 } from "@/lib/org/admin-club-queries";
 import { formatCandidateLabel } from "./CreateClubForm";
+import { AdminClubGroupsSection } from "./AdminClubGroupsSection";
 import { formatDate } from "./request-status";
 
 function managerFeedback(
@@ -189,6 +190,8 @@ function AdminClubCard({
           </Button>
         </form>
       </section>
+
+      <AdminClubGroupsSection orgId={club.id} clubName={club.name} groups={club.groups} />
 
       <Modal
         open={confirmTarget !== null}
