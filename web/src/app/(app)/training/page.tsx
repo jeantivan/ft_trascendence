@@ -43,6 +43,8 @@ export default async function TrainingPage({ searchParams }: TrainingPageProps) 
       athletes={data.athletes}
       sessions={data.sessions}
       defaultStartDate={data.defaultStartDate}
+      clubTimezone={data.clubTimezone}
+      hasHealthConsent={data.hasHealthConsent}
     />
   );
 }

@@ -7,7 +7,7 @@ import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { prisma } from "@/lib/prisma";
-import { clubDateOf } from "@/lib/time/club-time";
+import { formatClubCalendarDate } from "@/lib/time/club-time";
 import { trainingRepository } from "./prisma-training-repository";
 import { TrainingService } from "./training-service";
 import type { TrainingSessionData, TrainingTemplateData } from "./types";
@@ -65,17 +65,11 @@ export type TrainingPageData =
       athletes: AthleteOption[];
       sessions: ScheduleSessionItem[];
       defaultStartDate: string;
+      clubTimezone: string;
+      hasHealthConsent: boolean;
     };
 
 const trainingService = new TrainingService(trainingRepository);
-
-function formatClubCalendarDate(instant: Date, timezone: string): string {
-  const day = clubDateOf(instant, timezone);
-  const year = String(day.year).padStart(4, "0");
-  const month = String(day.month).padStart(2, "0");
-  const date = String(day.day).padStart(2, "0");
-  return `${year}-${month}-${date}`;
-}
 
 function normalizeOrgIdParam(orgIdParam?: string | string[]): string | undefined {
   const raw = Array.isArray(orgIdParam) ? orgIdParam[0] : orgIdParam;
@@ -319,7 +313,7 @@ export async function getTrainingPageData(
   const timezone = activeMembership.organization.timezone;
   const defaultStartDate = formatClubCalendarDate(new Date(), timezone);
 
-  const [templates, groups, athletes, rawSessions] = await Promise.all([
+  const [templates, groups, athletes, rawSessions, userHealthConsent] = await Promise.all([
     trainingService.listTemplates(user.id, activeClub.id),
     role === "manager"
       ? prisma.group.findMany({
@@ -332,6 +326,12 @@ export async function getTrainingPageData(
     role === "manager"
       ? trainingService.listClubSessions(user.id, activeClub.id)
       : trainingService.getAthleteSchedule(user.id, activeClub.id),
+    role === "athlete"
+      ? prisma.user.findUnique({
+          where: { id: user.id },
+          select: { healthConsentAt: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   const sessions = await enrichScheduleSessions({
@@ -354,5 +354,7 @@ export async function getTrainingPageData(
     athletes,
     sessions,
     defaultStartDate,
+    clubTimezone: timezone,
+    hasHealthConsent: userHealthConsent?.healthConsentAt != null,
   };
 }
