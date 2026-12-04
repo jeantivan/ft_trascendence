@@ -22,14 +22,15 @@ describe("ClubSelector", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("shows the active club select and navigates with ?org on change", () => {
+  it("shows the active club select with sm:w-72 wrapper and navigates with ?orgId on change", () => {
     render(<ClubSelector clubs={[CLUB_A, CLUB_B]} currentOrgId={CLUB_A.orgId} />);
 
     const select = screen.getByLabelText("Club activo") as HTMLSelectElement;
+    expect(select.closest(".sm\\:w-72")).toHaveClass("sm:w-72");
     expect(select.value).toBe(CLUB_A.orgId);
 
     fireEvent.change(select, { target: { value: CLUB_B.orgId } });
 
-    expect(push).toHaveBeenCalledWith(`/club?org=${CLUB_B.orgId}`);
+    expect(push).toHaveBeenCalledWith(`/club?orgId=${CLUB_B.orgId}`);
   });
 });
