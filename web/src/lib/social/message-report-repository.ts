@@ -10,8 +10,8 @@ export type ReportedChat =
 export type PendingReportRow = {
   messageId: bigint;
   chat: ReportedChat;
-  // null: the author deleted the account
-  author: { nick: string; email: string } | null;
+  // null: the author deleted the account. nick is null until the user sets one
+  author: { nick: string | null; email: string } | null;
   // Pending reports of this message
   reportCount: number;
   firstReportedAt: Date;
