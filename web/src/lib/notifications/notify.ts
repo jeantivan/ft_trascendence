@@ -5,13 +5,8 @@
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { publish } from "@/lib/realtime/publish";
-
-// Sent even when the user has notifications disabled: legal notices about the club or the account
-const MANDATORY_TYPES = [
-  "club_without_manager",
-  "organization_deletion_scheduled",
-  "organization_deletion_cancelled",
-];
+// Sent even when the user has notifications disabled; the catalog says which types (#326)
+import { MANDATORY_TYPES } from "./catalog";
 
 export const notifyInputSchema = z.strictObject({
   userId: z.guid(),

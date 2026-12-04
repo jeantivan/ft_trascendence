@@ -1,12 +1,23 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminClubsSection } from "@/components/club/AdminClubsSection";
 import { assignManagerAction, removeManagerAction } from "@/lib/org/actions";
 import type { AdminClubSummary, ManagerCandidate } from "@/lib/org/admin-club-queries";
+import { deleteGroupAction } from "@/lib/org/group-actions";
+
+const refresh = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
 
 vi.mock("@/lib/org/actions", () => ({
   assignManagerAction: vi.fn(),
   removeManagerAction: vi.fn(),
+}));
+
+vi.mock("@/lib/org/group-actions", () => ({
+  deleteGroupAction: vi.fn(),
 }));
 
 const CLUB: AdminClubSummary = {
@@ -19,6 +30,9 @@ const CLUB: AdminClubSummary = {
   managers: [
     { id: "mgr-1", nick: "Ana", email: "ana@demo.local", blocked: false },
     { id: "mgr-2", nick: "Bloq", email: "bloq@demo.local", blocked: true },
+  ],
+  groups: [
+    { id: "grp-1", orgId: "org-1", name: "Avanzado", level: "Alto", objective: "Maratón", memberCount: 1 },
   ],
 };
 
@@ -94,5 +108,69 @@ describe("AdminClubsSection", () => {
     expect(vi.mocked(removeManagerAction).mock.calls[0][0]).toBe("org-1");
     expect(vi.mocked(removeManagerAction).mock.calls[0][2].get("userId")).toBe("mgr-1");
     expect(screen.getByRole("alert")).toHaveTextContent("El club no puede quedarse sin Manager");
+  });
+
+  it("lists the club Groups (or empty info) without Manager write controls", () => {
+    const { rerender } = render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    expect(screen.getByText("Avanzado")).toBeInTheDocument();
+    expect(screen.getByText("Alto · Maratón · 1 Athlete")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear grupo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Editar/ })).not.toBeInTheDocument();
+
+    rerender(<AdminClubsSection clubs={[{ ...CLUB, groups: [] }]} candidates={CANDIDATES} />);
+    expect(screen.getByText("Este club no tiene grupos actualmente.")).toBeInTheDocument();
+  });
+
+  it("asks confirmation in a Modal before deleting a Group and calls deleteGroupAction", async () => {
+    vi.mocked(deleteGroupAction).mockResolvedValue({ success: true });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar grupo Avanzado" }));
+    expect(deleteGroupAction).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(/¿Eliminar el grupo Avanzado\?/);
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Eliminar" }));
+    });
+
+    expect(deleteGroupAction).toHaveBeenCalledWith("org-1", "grp-1");
+    expect(screen.getByRole("status")).toHaveTextContent("Grupo eliminado.");
+  });
+
+  it("shows stale notice and refreshes when deleteGroupAction throws (already deleted)", async () => {
+    vi.mocked(deleteGroupAction).mockRejectedValue(new Error("NEXT_HTTP_ERROR_FALLBACK;404"));
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar grupo Avanzado" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Eliminar" }));
+    });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/puede que el grupo ya no exista/);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows error alert and refreshes when deleteGroupAction returns an error", async () => {
+    vi.mocked(deleteGroupAction).mockResolvedValue({
+      success: false,
+      error: "El club ya no existe",
+    });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar grupo Avanzado" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Eliminar" }));
+    });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("El club ya no existe");
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

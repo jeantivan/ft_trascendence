@@ -115,6 +115,48 @@ describe("Integration: realtime events", () => {
 
     await reader.cancel();
   });
+  // ADR 0001: the id is "<last message id>-<last notification id>". No messages yet (#155)
+  it("sends a notification with the cursor id 0-<notificationId>", async () => {
+    const response = await GET(new Request("http://localhost/api/events"));
+    const body = response.body;
+    if (!body) {
+      throw new Error("the SSE response has no body");
+    }
+    const reader = body.getReader();
+    await readUntil(reader, ": connected");
+
+    await prisma.$transaction(async (tx) => {
+      await publish(tx, "notification", { notificationId: "42", userId: testUser.id });
+    });
+    const received = await readUntil(reader, '"notificationId":"42"');
+
+    expect(received).toContain(
+      `id: 0-42\nevent: notification\ndata: {"notificationId":"42","userId":"${testUser.id}"}\n\n`,
+    );
+
+    await reader.cancel();
+  });
+  // Without an id line the browser keeps the last cursor it saw (ADR 0001)
+  it("sends resync without an id line", async () => {
+    const response = await GET(new Request("http://localhost/api/events"));
+    const body = response.body;
+    if (!body) {
+      throw new Error("the SSE response has no body");
+    }
+    const reader = body.getReader();
+    await readUntil(reader, ": connected");
+
+    await prisma.$transaction(async (tx) => {
+      await publish(tx, "resync", {});
+    });
+    const received = await readUntil(reader, "event: resync");
+
+    // Each SSE event ends with a blank line: split them and take the resync one
+    const resyncEvent = received.split("\n\n").find((event) => event.includes("event: resync"));
+    expect(resyncEvent).toBe("event: resync\ndata: {}");
+
+    await reader.cancel();
+  });
   it("delivers what notify() publishes to the stream of its user", async () => {
     // notify() reads the user from the database, so the mock alone is not enough
     const user = await prisma.user.create({

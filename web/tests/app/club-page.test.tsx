@@ -124,6 +124,9 @@ describe("/club page", () => {
           deleteAt: null,
           memberCount: 2,
           managers: [{ id: "u-1", nick: "Mgr", email: "m@demo.local", blocked: false }],
+          groups: [
+            { id: "g-1", orgId: "org-1", name: "Avanzado", level: "Alto", objective: "Maratón", memberCount: 1 },
+          ],
         },
       ],
       candidates: [{ id: "u-2", nick: "Atleta", email: "a@demo.local" }],
@@ -137,6 +140,10 @@ describe("/club page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Gestión de clubes" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Crear club" })).toBeInTheDocument();
     expect(screen.getByText("Club Demo")).toBeInTheDocument();
+    expect(screen.getByText("Avanzado")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Eliminar grupo Avanzado" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear grupo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Editar/ })).not.toBeInTheDocument();
     expect(screen.queryByText("Directorio de clubes")).not.toBeInTheDocument();
   });
 

@@ -1,6 +1,8 @@
 export type NavItem = {
   href: string;
   label: string;
+  // Only Notificaciones (#326): the link shows the unread count of NotificationsProvider
+  showUnreadCount?: boolean;
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -9,6 +11,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/training", label: "Entrenamiento" },
   { href: "/events", label: "Eventos" },
   { href: "/contacts", label: "Contactos" },
+  { href: "/notifications", label: "Notificaciones", showUnreadCount: true },
   { href: "/settings", label: "Ajustes" },
 ];
 

@@ -1,7 +1,8 @@
 // Demo data (issue #19): 1 Admin, 1 Club with 1 Manager,
 // 2 Athletes and 2 Groups, plus 6 weeks of session history per Group (issue
-// #23, seed/session-logs.ts). make dev loads it on every start; in make mode,
-// only when someone runs make seed (#213).
+// #23, seed/session-logs.ts) and 3 notifications (#326, seed/notifications.ts).
+// make dev loads it on every start; in make mode, only when someone runs make
+// seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
 // exist; if it exists, leave it as it is") or an updateMany that only fills
 // fields that are still empty. The session history too (#226): a group gets
@@ -10,6 +11,8 @@
 // Events linked to it. So its dates stay those of the first run, and a change
 // to seed/session-logs.ts, a moved firstSessionNumber or a different number
 // of Athletes only shows on a new database (make fclean + make dev).
+// The one other write moves the notifications id sequence forward past the
+// demo ids, never back (setval in seed/notifications.ts).
 // A database seeded before users had fixed ids fails here with a duplicate
 // email: recreate it with make fclean + make dev (or make + make seed).
 // WARNING: make fclean DELETES ALL the local data stored in the project's
@@ -27,6 +30,7 @@ import {
   GROUP_BEGINNERS_ID,
   MANAGER_ID,
 } from "./seed/ids";
+import { seedNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
 import { generateSessionHistory, historyStart, maxSessionCount, sessionId } from "./seed/session-logs";
@@ -162,10 +166,13 @@ async function main() {
     logCount += history.logs.length;
   }
 
+  // After the history: each notification points to a session of its group
+  const notificationCount = await seedNotifications(prisma);
+
   // Counts only: RPE is health data and never goes to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
-      `${sessionCount} sessions, ${logCount} session logs ready`,
+      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications ready`,
   );
 }
 

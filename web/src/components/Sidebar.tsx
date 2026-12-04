@@ -18,7 +18,7 @@ export function Sidebar({
         <Logo className="mx-3 h-8 w-auto self-start" />
         <nav aria-label="Principal" className="flex flex-col gap-1">
           {navItemsFor(isAdmin).map((item) => (
-            <NavLink key={item.href} href={item.href} label={item.label} />
+            <NavLink key={item.href} href={item.href} label={item.label} showUnreadCount={item.showUnreadCount} />
           ))}
         </nav>
       </div>
