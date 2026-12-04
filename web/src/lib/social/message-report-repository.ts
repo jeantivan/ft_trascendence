@@ -1,4 +1,6 @@
+import type { PrismaClient } from "@/generated/prisma/client";
 import type { MessageReportReason } from "@/generated/prisma/enums";
+import { prisma } from "@/lib/prisma";
 
 // Where a reported message was written: a DM, or the chat of an Event
 export type ReportedChat =
@@ -87,4 +89,61 @@ export interface MessageReportRepository {
     decision: ReportDecision,
     now: Date,
   ): Promise<DecideReportsResult>;
+}
+
+// Prisma errors carry a `code` (P2002: unique index); checked structurally, like
+// organization-repository.ts does
+function hasPrismaCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
+}
+
+// The production MessageReportRepository, on Postgres
+export class PrismaMessageReportRepository implements MessageReportRepository {
+  // The client comes in from outside, like the other repositories: a test can pass its own
+  constructor(private readonly db: PrismaClient = prisma) {}
+
+  async createReport(
+    messageId: bigint,
+    reporterId: string,
+    reason: MessageReportReason,
+    now: Date,
+  ): Promise<CreateReportResult> {
+    const message = await this.db.message.findUnique({ where: { id: messageId }, select: { id: true } });
+    if (message === null) {
+      return { ok: false, reason: "message-not-found" };
+    }
+    // No search for an earlier report before the insert: the unique index
+    // decides, so two clicks at the same time give one report and one duplicate (#238).
+    // Known limit (#238): a message deleted between the read and the insert
+    // throws P2003 (foreign key), a 500.
+    try {
+      const report = await this.db.messageReport.create({
+        data: { messageId, reporterId, reason, createdAt: now },
+        select: { id: true },
+      });
+      return { ok: true, reportId: report.id };
+    } catch (error) {
+      if (hasPrismaCode(error, "P2002")) {
+        return { ok: false, reason: "duplicate" };
+      }
+      throw error;
+    }
+  }
+
+  async listPendingReports(): Promise<PendingReportRow[]> {
+    throw new Error("Not implemented yet");
+  }
+
+  async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
+    throw new Error("Not implemented yet");
+  }
+
+  async decideReports(
+    messageId: bigint,
+    adminId: string,
+    decision: ReportDecision,
+    now: Date,
+  ): Promise<DecideReportsResult> {
+    throw new Error("Not implemented yet");
+  }
 }
