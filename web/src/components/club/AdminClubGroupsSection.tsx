@@ -43,6 +43,7 @@ export function AdminClubGroupsSection({
           setFeedback({ variant: "success", text: "Grupo eliminado." });
         } else {
           setFeedback({ variant: "error", text: result.error });
+          router.refresh();
         }
       } catch {
         setFeedback({ variant: "error", text: STALE_NOTICE });

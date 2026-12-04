@@ -155,4 +155,22 @@ describe("AdminClubsSection", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/puede que el grupo ya no exista/);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("shows error alert and refreshes when deleteGroupAction returns an error", async () => {
+    vi.mocked(deleteGroupAction).mockResolvedValue({
+      success: false,
+      error: "El club ya no existe",
+    });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar grupo Avanzado" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Eliminar" }));
+    });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("El club ya no existe");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });
