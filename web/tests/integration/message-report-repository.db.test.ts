@@ -2,7 +2,10 @@
 import { afterAll, afterEach } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { PrismaMessageReportRepository } from "@/lib/social/message-report-repository";
-import { runMessageReportRepositoryContract } from "../support/message-report-repository-contract";
+import {
+  runMessageReportRepositoryContract,
+  type StoredDecision,
+} from "../support/message-report-repository-contract";
 
 const PREFIX = "message-report-repository-";
 const repository = new PrismaMessageReportRepository(prisma);
@@ -28,6 +31,23 @@ async function postMessage(conversationId: string, authorId: string, body: strin
   return message.id;
 }
 
+async function withdrawMessage(messageId: bigint, at: Date): Promise<void> {
+  await prisma.message.update({ where: { id: messageId }, data: { deletedAt: at } });
+}
+
+async function readReports(messageId: bigint): Promise<StoredDecision[]> {
+  return prisma.messageReport.findMany({
+    where: { messageId },
+    orderBy: { reporterId: "asc" },
+    select: { reporterId: true, status: true, resolvedAt: true, resolvedById: true },
+  });
+}
+
+async function readMessageDeletedAt(messageId: bigint): Promise<Date | null> {
+  const message = await prisma.message.findUnique({ where: { id: messageId }, select: { deletedAt: true } });
+  return message?.deletedAt ?? null;
+}
+
 afterEach(async () => {
   // Deleting the conversations removes their messages and reports (Cascade)
   await prisma.conversation.deleteMany({ where: { id: { in: conversationIds } } });
@@ -38,4 +58,12 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-runMessageReportRepositoryContract("Prisma", () => ({ repo: repository, createUser, createDm, postMessage }));
+runMessageReportRepositoryContract("Prisma", () => ({
+  repo: repository,
+  createUser,
+  createDm,
+  postMessage,
+  withdrawMessage,
+  readReports,
+  readMessageDeletedAt,
+}));

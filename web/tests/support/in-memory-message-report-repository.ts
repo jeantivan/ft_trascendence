@@ -9,6 +9,7 @@ import type {
   ReportedConversation,
 } from "@/lib/social/message-report-repository";
 import { normalizeId } from "@/lib/org/schemas";
+import type { StoredDecision } from "./message-report-repository-contract";
 
 // A message as stored: like a row of the messages table
 interface StoredMessage {
@@ -73,6 +74,35 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     return id;
   }
 
+  // For the tests only: the author or a Manager withdraws the message
+  withdrawMessage(messageId: bigint, at: Date): void {
+    const message = this.messages.get(messageId);
+    if (message) {
+      message.deletedAt = at;
+    }
+  }
+
+  // For the tests only: the decision fields of each report of the message, by reporterId
+  readReports(messageId: bigint): StoredDecision[] {
+    const rows: StoredDecision[] = [];
+    for (const report of this.reports) {
+      if (report.messageId === messageId) {
+        rows.push({
+          reporterId: report.reporterId,
+          status: report.status,
+          resolvedAt: report.resolvedAt,
+          resolvedById: report.resolvedById,
+        });
+      }
+    }
+    return rows.sort((a, b) => String(a.reporterId).localeCompare(String(b.reporterId)));
+  }
+
+  // For the tests only
+  readMessageDeletedAt(messageId: bigint): Date | null {
+    return this.messages.get(messageId)?.deletedAt ?? null;
+  }
+
   async createReport(
     messageId: bigint,
     reporterId: string,
@@ -117,6 +147,28 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     decision: ReportDecision,
     now: Date,
   ): Promise<DecideReportsResult> {
-    throw new Error("Not implemented yet");
+    adminId = normalizeId(adminId);
+    const ofMessage = this.reports.filter((report) => report.messageId === messageId);
+    if (ofMessage.length === 0) {
+      return { ok: false, reason: "not-found" };
+    }
+    let closedCount = 0;
+    for (const report of ofMessage) {
+      if (report.status === "pending") {
+        report.status = decision;
+        report.resolvedAt = now;
+        report.resolvedById = adminId;
+        closedCount++;
+      }
+    }
+    if (closedCount === 0) {
+      return { ok: false, reason: "already-decided" };
+    }
+    // Only if not withdrawn yet: an earlier deletedAt stays
+    const message = this.messages.get(messageId);
+    if (decision === "resolved" && message && message.deletedAt === null) {
+      message.deletedAt = now;
+    }
+    return { ok: true, closedCount };
   }
 }

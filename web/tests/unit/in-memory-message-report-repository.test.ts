@@ -10,5 +10,8 @@ runMessageReportRepositoryContract("in memory", () => {
     createDm: async () => repo.addDm(),
     postMessage: async (conversationId, authorId, body, at) =>
       repo.addMessage(conversationId, authorId, body, at),
+    withdrawMessage: async (messageId, at) => repo.withdrawMessage(messageId, at),
+    readReports: async (messageId) => repo.readReports(messageId),
+    readMessageDeletedAt: async (messageId) => repo.readMessageDeletedAt(messageId),
   };
 });
