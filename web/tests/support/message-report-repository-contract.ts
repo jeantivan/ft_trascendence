@@ -14,6 +14,8 @@ export interface MessageReportFixture {
   repo: MessageReportRepository;
   // A user with this nick; the email is made up
   createUser(nick: string): Promise<string>;
+  // The email the fixture gave the user
+  emailOf(userId: string): Promise<string>;
   // A DM between two users; returns the conversation id
   createDm(userA: string, userB: string): Promise<string>;
   // A club, an Event in it and the Event's chat. chat is what the views must
@@ -236,6 +238,60 @@ export function runMessageReportRepositoryContract(
         await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
         expect(await fixture.repo.getReportedConversation(messageId)).toBeNull();
         expect(await fixture.repo.getReportedConversation(UNKNOWN_MESSAGE_ID)).toBeNull();
+      });
+    });
+
+    describe("listPendingReports", () => {
+      it("gives one row per message with pending reports, oldest first report first", async () => {
+        const fixture = createFixture();
+        const author = await fixture.createUser("autora");
+        const r1 = await fixture.createUser("r1");
+        const r2 = await fixture.createUser("r2");
+        const r3 = await fixture.createUser("r3");
+        const admin = await fixture.createUser("admin");
+        const dm = await fixture.createDm(author, r1);
+        const inDm = await fixture.postMessage(dm, author, "Insulto", NOW);
+        const event = await fixture.createEventChat();
+        const inEvent = await fixture.postMessage(event.conversationId, author, "Spam", NOW);
+        const decided = await fixture.postMessage(dm, author, "Ya visto", NOW);
+        // The DM message: three reports, two with the same reason, the first at LATER
+        await fixture.repo.createReport(inDm, r1, "harassment", LATER);
+        await fixture.repo.createReport(inDm, r2, "spam", LATEST);
+        await fixture.repo.createReport(inDm, r3, "harassment", LATEST);
+        // The Event message: one report at NOW, so it goes first
+        await fixture.repo.createReport(inEvent, r1, "spam", NOW);
+        // A message whose only report is already decided: not in the list
+        await fixture.repo.createReport(decided, r1, "other", NOW);
+        await fixture.repo.decideReports(decided, admin, "dismissed", DECIDED_AT);
+
+        const rows = await fixture.repo.listPendingReports();
+
+        const authorView = { nick: "autora", email: await fixture.emailOf(author) };
+        expect(rows).toEqual([
+          {
+            messageId: inEvent,
+            chat: event.chat,
+            author: authorView,
+            reportCount: 1,
+            firstReportedAt: NOW,
+            reasons: ["spam"],
+          },
+          {
+            messageId: inDm,
+            chat: { kind: "dm" },
+            author: authorView,
+            reportCount: 3,
+            firstReportedAt: LATER,
+            reasons: ["harassment", "spam"],
+          },
+        ]);
+      });
+
+      it("is empty when there is no pending report", async () => {
+        const fixture = createFixture();
+        await dmWithMessage(fixture);
+
+        expect(await fixture.repo.listPendingReports()).toEqual([]);
       });
     });
   });
