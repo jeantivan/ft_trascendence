@@ -6,6 +6,7 @@ import type {
   MessageReportRepository,
   PendingReportRow,
   ReportDecision,
+  ReportedChat,
   ReportedConversation,
 } from "@/lib/social/message-report-repository";
 import { normalizeId } from "@/lib/org/schemas";
@@ -38,8 +39,8 @@ interface StoredReport {
 export class InMemoryMessageReportRepository implements MessageReportRepository {
   // Users by id: only what the Admin's views show
   private users = new Map<string, { nick: string | null; email: string }>();
-  // Conversation ids: a DM has nothing else the views need
-  private conversations = new Set<string>();
+  // What the views show of each conversation, by id
+  private conversations = new Map<string, ReportedChat>();
   // Messages by id. Ids grow like the bigserial of messages
   private messages = new Map<bigint, StoredMessage>();
   private nextMessageId = BigInt(1);
@@ -55,8 +56,23 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
   // For the tests only: in production DMs come from Contacts (#155)
   addDm(): string {
     const id = randomUUID();
-    this.conversations.add(id);
+    this.conversations.set(id, { kind: "dm" });
     return id;
+  }
+
+  // For the tests only: in production Event chats come with the Event (#231).
+  // The Event and club exist only as the names the views show
+  addEventChat(): { conversationId: string; chat: ReportedChat } {
+    const conversationId = randomUUID();
+    const chat: ReportedChat = {
+      kind: "event",
+      eventId: randomUUID(),
+      eventTitle: "Rodaje del domingo",
+      orgId: randomUUID(),
+      orgName: "Club de prueba",
+    };
+    this.conversations.set(conversationId, chat);
+    return { conversationId, chat };
   }
 
   // For the tests only: in production messages come from the chat (#155, #329)
@@ -138,7 +154,42 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
   }
 
   async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
-    throw new Error("Not implemented yet");
+    const reported = this.messages.get(messageId);
+    if (!reported) {
+      return null;
+    }
+    const pending = this.reports
+      .filter((report) => report.messageId === messageId && report.status === "pending")
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    if (pending.length === 0) {
+      return null;
+    }
+    const reports = pending.map((report) => ({
+      reporterId: report.reporterId,
+      reporterNick: this.nickOf(report.reporterId),
+      reason: report.reason,
+      createdAt: report.createdAt,
+    }));
+    // Every message of the conversation, oldest first (ids grow like the bigserial)
+    const messages = [...this.messages.values()]
+      .filter((message) => message.conversationId === reported.conversationId)
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((message) => ({
+        id: message.id,
+        authorNick: this.nickOf(message.authorId),
+        body: message.body,
+        createdAt: message.createdAt,
+        deletedAt: message.deletedAt,
+      }));
+    const chat = this.conversations.get(reported.conversationId) ?? { kind: "dm" };
+    return { messageId, chat, reports, messages };
+  }
+
+  private nickOf(userId: string | null): string | null {
+    if (userId === null) {
+      return null;
+    }
+    return this.users.get(userId)?.nick ?? null;
   }
 
   async decideReports(
