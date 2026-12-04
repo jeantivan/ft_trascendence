@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { MessageReportStatus } from "@/generated/prisma/enums";
 import type { MessageReportRepository } from "@/lib/social/message-report-repository";
 
 // A message id that no message has
@@ -17,7 +18,25 @@ export interface MessageReportFixture {
   createDm(userA: string, userB: string): Promise<string>;
   // A message in a conversation; at is its createdAt
   postMessage(conversationId: string, authorId: string, body: string, at: Date): Promise<bigint>;
+  // The author or a Manager withdraws the message (sets deletedAt)
+  withdrawMessage(messageId: bigint, at: Date): Promise<void>;
+  // What the interface has no read for: the decision fields of each report
+  // (sorted by reporterId) and the message's deletedAt
+  readReports(messageId: bigint): Promise<StoredDecision[]>;
+  readMessageDeletedAt(messageId: bigint): Promise<Date | null>;
 }
+
+export type StoredDecision = {
+  reporterId: string | null;
+  status: MessageReportStatus;
+  resolvedAt: Date | null;
+  resolvedById: string | null;
+};
+
+// When the Admin decides, and an earlier moment when the author withdrew the
+// message: not NOW, so the tests show each date comes from its parameter
+const DECIDED_AT = new Date("2030-01-01T12:00:00.000Z");
+const WITHDRAWN_AT = new Date("2030-01-01T11:00:00.000Z");
 
 // Rules every MessageReportRepository must follow (#156)
 export function runMessageReportRepositoryContract(
@@ -72,6 +91,84 @@ export function runMessageReportRepositoryContract(
         const result = await fixture.repo.createReport(UNKNOWN_MESSAGE_ID, reporter, "spam", NOW);
 
         expect(result).toEqual({ ok: false, reason: "message-not-found" });
+      });
+    });
+
+    describe("decideReports", () => {
+      // A message with two pending reports, and an Admin to decide
+      async function reportedTwice(fixture: MessageReportFixture) {
+        const { author, reporter, messageId } = await dmWithMessage(fixture);
+        const second = await fixture.createUser("segunda");
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+        await fixture.repo.createReport(messageId, second, "harassment", NOW);
+        const admin = await fixture.createUser("admin");
+        return { author, reporter, second, messageId, admin };
+      }
+
+      it("dismissed closes every pending report and leaves the message as it is", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedTwice(fixture);
+
+        const result = await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
+
+        expect(result).toEqual({ ok: true, closedCount: 2 });
+        for (const report of await fixture.readReports(messageId)) {
+          expect(report).toMatchObject({ status: "dismissed", resolvedAt: DECIDED_AT, resolvedById: admin });
+        }
+        expect(await fixture.readMessageDeletedAt(messageId)).toBeNull();
+      });
+
+      it("resolved closes every pending report and withdraws the message", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedTwice(fixture);
+
+        const result = await fixture.repo.decideReports(messageId, admin, "resolved", DECIDED_AT);
+
+        expect(result).toEqual({ ok: true, closedCount: 2 });
+        for (const report of await fixture.readReports(messageId)) {
+          expect(report).toMatchObject({ status: "resolved", resolvedAt: DECIDED_AT, resolvedById: admin });
+        }
+        expect(await fixture.readMessageDeletedAt(messageId)).toEqual(DECIDED_AT);
+      });
+
+      it("resolved keeps the deletedAt of a message the author already withdrew", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedTwice(fixture);
+        await fixture.withdrawMessage(messageId, WITHDRAWN_AT);
+
+        await fixture.repo.decideReports(messageId, admin, "resolved", DECIDED_AT);
+
+        expect(await fixture.readMessageDeletedAt(messageId)).toEqual(WITHDRAWN_AT);
+      });
+
+      it("a second decision is already-decided and changes nothing", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedTwice(fixture);
+        await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
+        const other = await fixture.createUser("otro-admin");
+
+        const again = await fixture.repo.decideReports(messageId, other, "resolved", NOW);
+
+        expect(again).toEqual({ ok: false, reason: "already-decided" });
+        for (const report of await fixture.readReports(messageId)) {
+          expect(report).toMatchObject({ status: "dismissed", resolvedAt: DECIDED_AT, resolvedById: admin });
+        }
+        expect(await fixture.readMessageDeletedAt(messageId)).toBeNull();
+      });
+
+      it("a message without reports, or that does not exist, is not-found", async () => {
+        const fixture = createFixture();
+        const { messageId } = await dmWithMessage(fixture);
+        const admin = await fixture.createUser("admin");
+
+        expect(await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT)).toEqual({
+          ok: false,
+          reason: "not-found",
+        });
+        expect(await fixture.repo.decideReports(UNKNOWN_MESSAGE_ID, admin, "dismissed", DECIDED_AT)).toEqual({
+          ok: false,
+          reason: "not-found",
+        });
       });
     });
   });

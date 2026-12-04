@@ -144,6 +144,29 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
     decision: ReportDecision,
     now: Date,
   ): Promise<DecideReportsResult> {
-    throw new Error("Not implemented yet");
+    return this.db.$transaction(async (tx): Promise<DecideReportsResult> => {
+      const total = await tx.messageReport.count({ where: { messageId } });
+      if (total === 0) {
+        return { ok: false, reason: "not-found" };
+      }
+      // Conditional update (#238): only rows still pending. If two Admins decide
+      // at once, the second waits for the first one's row locks, reads the
+      // rows again, finds none pending and gets already-decided
+      const { count } = await tx.messageReport.updateMany({
+        where: { messageId, status: "pending" },
+        data: { status: decision, resolvedAt: now, resolvedById: adminId },
+      });
+      if (count === 0) {
+        return { ok: false, reason: "already-decided" };
+      }
+      if (decision === "resolved") {
+        // Only if not withdrawn yet: an earlier deletedAt stays
+        await tx.message.updateMany({
+          where: { id: messageId, deletedAt: null },
+          data: { deletedAt: now },
+        });
+      }
+      return { ok: true, closedCount: count };
+    });
   }
 }
