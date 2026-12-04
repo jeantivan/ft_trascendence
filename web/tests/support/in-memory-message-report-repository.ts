@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import type { MessageReportReason, MessageReportStatus } from "@/generated/prisma/enums";
+import type {
+  CreateReportResult,
+  DecideReportsResult,
+  MessageReportRepository,
+  PendingReportRow,
+  ReportDecision,
+  ReportedConversation,
+} from "@/lib/social/message-report-repository";
+import { normalizeId } from "@/lib/org/schemas";
+
+// A message as stored: like a row of the messages table
+interface StoredMessage {
+  id: bigint;
+  conversationId: string;
+  authorId: string | null;
+  body: string;
+  createdAt: Date;
+  deletedAt: Date | null;
+}
+
+// A report as stored: like a row of the message_reports table
+interface StoredReport {
+  id: string;
+  messageId: bigint;
+  reporterId: string | null;
+  reason: MessageReportReason;
+  status: MessageReportStatus;
+  createdAt: Date;
+  resolvedAt: Date | null;
+  resolvedById: string | null;
+}
+
+// MessageReportRepository for tests, without a database. Same rules as the
+// Prisma one: both run the same contract (message-report-repository-contract.ts)
+export class InMemoryMessageReportRepository implements MessageReportRepository {
+  // Users by id: only what the Admin's views show
+  private users = new Map<string, { nick: string | null; email: string }>();
+  // Conversation ids: a DM has nothing else the views need
+  private conversations = new Set<string>();
+  // Messages by id. Ids grow like the bigserial of messages
+  private messages = new Map<bigint, StoredMessage>();
+  private nextMessageId = BigInt(1);
+  private reports: StoredReport[] = [];
+
+  // For the tests only: in production the users come from sign-up
+  addUser(nick: string): string {
+    const id = randomUUID();
+    this.users.set(id, { nick, email: `${id}@example.com` });
+    return id;
+  }
+
+  // For the tests only: in production DMs come from Contacts (#155)
+  addDm(): string {
+    const id = randomUUID();
+    this.conversations.add(id);
+    return id;
+  }
+
+  // For the tests only: in production messages come from the chat (#155, #329)
+  addMessage(conversationId: string, authorId: string, body: string, at: Date): bigint {
+    const id = this.nextMessageId;
+    this.nextMessageId = this.nextMessageId + BigInt(1);
+    this.messages.set(id, {
+      id,
+      conversationId: normalizeId(conversationId),
+      authorId: normalizeId(authorId),
+      body,
+      createdAt: at,
+      deletedAt: null,
+    });
+    return id;
+  }
+
+  async createReport(
+    messageId: bigint,
+    reporterId: string,
+    reason: MessageReportReason,
+    now: Date,
+  ): Promise<CreateReportResult> {
+    reporterId = normalizeId(reporterId);
+    if (!this.messages.has(messageId)) {
+      return { ok: false, reason: "message-not-found" };
+    }
+    // Like the unique index (message_id, reporter_id)
+    for (const report of this.reports) {
+      if (report.messageId === messageId && report.reporterId === reporterId) {
+        return { ok: false, reason: "duplicate" };
+      }
+    }
+    const id = randomUUID();
+    this.reports.push({
+      id,
+      messageId,
+      reporterId,
+      reason,
+      status: "pending",
+      createdAt: now,
+      resolvedAt: null,
+      resolvedById: null,
+    });
+    return { ok: true, reportId: id };
+  }
+
+  async listPendingReports(): Promise<PendingReportRow[]> {
+    throw new Error("Not implemented yet");
+  }
+
+  async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
+    throw new Error("Not implemented yet");
+  }
+
+  async decideReports(
+    messageId: bigint,
+    adminId: string,
+    decision: ReportDecision,
+    now: Date,
+  ): Promise<DecideReportsResult> {
+    throw new Error("Not implemented yet");
+  }
+}

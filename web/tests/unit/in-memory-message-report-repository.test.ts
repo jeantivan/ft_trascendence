@@ -1,0 +1,14 @@
+import { InMemoryMessageReportRepository } from "../support/in-memory-message-report-repository";
+import { runMessageReportRepositoryContract } from "../support/message-report-repository-contract";
+
+runMessageReportRepositoryContract("in memory", () => {
+  const repo = new InMemoryMessageReportRepository();
+  return {
+    repo,
+    createUser: async (nick) => repo.addUser(nick),
+    // The in-memory DM does not need to know who is in it
+    createDm: async () => repo.addDm(),
+    postMessage: async (conversationId, authorId, body, at) =>
+      repo.addMessage(conversationId, authorId, body, at),
+  };
+});
