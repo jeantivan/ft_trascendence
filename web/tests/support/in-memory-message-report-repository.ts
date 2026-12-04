@@ -53,6 +53,11 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     return id;
   }
 
+  // For the tests only
+  emailOf(userId: string): string {
+    return this.users.get(normalizeId(userId))?.email ?? "";
+  }
+
   // For the tests only: in production DMs come from Contacts (#155)
   addDm(): string {
     const id = randomUUID();
@@ -150,7 +155,36 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
   }
 
   async listPendingReports(): Promise<PendingReportRow[]> {
-    throw new Error("Not implemented yet");
+    const pending = this.reports
+      .filter((report) => report.status === "pending")
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    // One row per message. A Map keeps the order rows were added: the reports go
+    // oldest first, so the rows go by their first report
+    const rows = new Map<bigint, PendingReportRow>();
+    for (const report of pending) {
+      const row = rows.get(report.messageId);
+      if (row !== undefined) {
+        row.reportCount++;
+        if (!row.reasons.includes(report.reason)) {
+          row.reasons.push(report.reason);
+        }
+        continue;
+      }
+      const message = this.messages.get(report.messageId);
+      if (!message) {
+        continue;
+      }
+      const author = message.authorId === null ? undefined : this.users.get(message.authorId);
+      rows.set(report.messageId, {
+        messageId: report.messageId,
+        chat: this.conversations.get(message.conversationId) ?? { kind: "dm" },
+        author: author === undefined ? null : { nick: author.nick, email: author.email },
+        reportCount: 1,
+        firstReportedAt: report.createdAt,
+        reasons: [report.reason],
+      });
+    }
+    return [...rows.values()];
   }
 
   async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {

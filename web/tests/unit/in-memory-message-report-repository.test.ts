@@ -6,6 +6,7 @@ runMessageReportRepositoryContract("in memory", () => {
   return {
     repo,
     createUser: async (nick) => repo.addUser(nick),
+    emailOf: async (userId) => repo.emailOf(userId),
     // The in-memory DM does not need to know who is in it
     createDm: async () => repo.addDm(),
     createEventChat: async () => repo.addEventChat(),

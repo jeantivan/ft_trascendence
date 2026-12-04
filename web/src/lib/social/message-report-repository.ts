@@ -17,7 +17,7 @@ export type PendingReportRow = {
   // Pending reports of this message
   reportCount: number;
   firstReportedAt: Date;
-  // Each reason once, in no fixed order
+  // Each reason once, in the order it was first given
   reasons: MessageReportReason[];
 };
 
@@ -155,8 +155,45 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
     }
   }
 
+  // Known limit: no pagination; the pending list of the demo is short
   async listPendingReports(): Promise<PendingReportRow[]> {
-    throw new Error("Not implemented yet");
+    const pending = await this.db.messageReport.findMany({
+      where: { status: "pending" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        reason: true,
+        createdAt: true,
+        message: {
+          select: {
+            id: true,
+            author: { select: { nick: true, email: true } },
+            conversation: { select: { event: { select: CHAT_EVENT_SELECT } } },
+          },
+        },
+      },
+    });
+    // One row per message. A Map keeps the order rows were added: the reports
+    // come oldest first, so the rows go by their first report
+    const rows = new Map<bigint, PendingReportRow>();
+    for (const report of pending) {
+      const row = rows.get(report.message.id);
+      if (row !== undefined) {
+        row.reportCount++;
+        if (!row.reasons.includes(report.reason)) {
+          row.reasons.push(report.reason);
+        }
+        continue;
+      }
+      rows.set(report.message.id, {
+        messageId: report.message.id,
+        chat: toReportedChat(report.message.conversation.event),
+        author: report.message.author,
+        reportCount: 1,
+        firstReportedAt: report.createdAt,
+        reasons: [report.reason],
+      });
+    }
+    return [...rows.values()];
   }
 
   async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {

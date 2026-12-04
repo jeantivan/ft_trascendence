@@ -18,6 +18,11 @@ async function createUser(nick: string): Promise<string> {
   return user.id;
 }
 
+async function emailOf(userId: string): Promise<string> {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+  return user.email;
+}
+
 async function createDm(userA: string, userB: string): Promise<string> {
   const conversation = await prisma.conversation.create({
     data: { kind: "dm", participants: { create: [{ userId: userA }, { userId: userB }] } },
@@ -81,6 +86,7 @@ afterAll(async () => {
 runMessageReportRepositoryContract("Prisma", () => ({
   repo: repository,
   createUser,
+  emailOf,
   createDm,
   createEventChat,
   postMessage,
