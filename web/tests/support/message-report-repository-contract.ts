@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageReportStatus } from "@/generated/prisma/enums";
-import type { MessageReportRepository } from "@/lib/social/message-report-repository";
+import type { MessageReportRepository, ReportedChat } from "@/lib/social/message-report-repository";
 
 // A message id that no message has
 const UNKNOWN_MESSAGE_ID = BigInt(999_999_999);
@@ -16,6 +16,9 @@ export interface MessageReportFixture {
   createUser(nick: string): Promise<string>;
   // A DM between two users; returns the conversation id
   createDm(userA: string, userB: string): Promise<string>;
+  // A club, an Event in it and the Event's chat. chat is what the views must
+  // show of it
+  createEventChat(): Promise<{ conversationId: string; chat: ReportedChat }>;
   // A message in a conversation; at is its createdAt
   postMessage(conversationId: string, authorId: string, body: string, at: Date): Promise<bigint>;
   // The author or a Manager withdraws the message (sets deletedAt)
@@ -37,6 +40,9 @@ export type StoredDecision = {
 // message: not NOW, so the tests show each date comes from its parameter
 const DECIDED_AT = new Date("2030-01-01T12:00:00.000Z");
 const WITHDRAWN_AT = new Date("2030-01-01T11:00:00.000Z");
+// Moments after NOW, for a conversation with several messages or reports in order
+const LATER = new Date("2030-01-01T10:05:00.000Z");
+const LATEST = new Date("2030-01-01T10:10:00.000Z");
 
 // Rules every MessageReportRepository must follow (#156)
 export function runMessageReportRepositoryContract(
@@ -169,6 +175,67 @@ export function runMessageReportRepositoryContract(
           ok: false,
           reason: "not-found",
         });
+      });
+    });
+
+    describe("getReportedConversation", () => {
+      it("shows the pending reports and every message of the DM, withdrawn ones too", async () => {
+        const fixture = createFixture();
+        const author = await fixture.createUser("autora");
+        const reporter = await fixture.createUser("denunciante");
+        const second = await fixture.createUser("segunda");
+        const conversationId = await fixture.createDm(author, reporter);
+        const first = await fixture.postMessage(conversationId, reporter, "Hola", NOW);
+        const reported = await fixture.postMessage(conversationId, author, "Insulto", LATER);
+        const withdrawn = await fixture.postMessage(conversationId, author, "Otro", LATEST);
+        await fixture.withdrawMessage(withdrawn, LATEST);
+        // A message of another conversation must not show up
+        const otherDm = await fixture.createDm(author, second);
+        await fixture.postMessage(otherDm, author, "Aparte", NOW);
+        await fixture.repo.createReport(reported, reporter, "harassment", LATER);
+        await fixture.repo.createReport(reported, second, "spam", LATEST);
+
+        const view = await fixture.repo.getReportedConversation(reported);
+
+        expect(view).toEqual({
+          messageId: reported,
+          chat: { kind: "dm" },
+          reports: [
+            { reporterId: reporter, reporterNick: "denunciante", reason: "harassment", createdAt: LATER },
+            { reporterId: second, reporterNick: "segunda", reason: "spam", createdAt: LATEST },
+          ],
+          messages: [
+            { id: first, authorNick: "denunciante", body: "Hola", createdAt: NOW, deletedAt: null },
+            { id: reported, authorNick: "autora", body: "Insulto", createdAt: LATER, deletedAt: null },
+            { id: withdrawn, authorNick: "autora", body: "Otro", createdAt: LATEST, deletedAt: LATEST },
+          ],
+        });
+      });
+
+      it("says which Event and club the chat belongs to", async () => {
+        const fixture = createFixture();
+        const author = await fixture.createUser("autora");
+        const reporter = await fixture.createUser("denunciante");
+        const { conversationId, chat } = await fixture.createEventChat();
+        const messageId = await fixture.postMessage(conversationId, author, "Insulto", NOW);
+        await fixture.repo.createReport(messageId, reporter, "inappropriate", NOW);
+
+        const view = await fixture.repo.getReportedConversation(messageId);
+
+        expect(chat.kind).toBe("event");
+        expect(view?.chat).toEqual(chat);
+      });
+
+      it("is null when every report is decided, when there is none and for an unknown message", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        const admin = await fixture.createUser("admin");
+
+        expect(await fixture.repo.getReportedConversation(messageId)).toBeNull();
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+        await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
+        expect(await fixture.repo.getReportedConversation(messageId)).toBeNull();
+        expect(await fixture.repo.getReportedConversation(UNKNOWN_MESSAGE_ID)).toBeNull();
       });
     });
   });

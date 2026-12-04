@@ -25,7 +25,7 @@ export type PendingReportRow = {
 // author, a Manager or the Admin withdrew it: the Admin still reads the body
 export type ConversationMessage = {
   id: bigint;
-  // null: the author deleted the account
+  // null: the author deleted the account or has no nick yet
   authorNick: string | null;
   body: string;
   createdAt: Date;
@@ -40,6 +40,7 @@ export type ReportedConversation = {
   reports: {
     // null: the reporter deleted the account
     reporterId: string | null;
+    // null: deleted account, or no nick yet
     reporterNick: string | null;
     reason: MessageReportReason;
     createdAt: Date;
@@ -97,6 +98,30 @@ function hasPrismaCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
 }
 
+// What the views need of the Event of a chat
+const CHAT_EVENT_SELECT = {
+  id: true,
+  title: true,
+  orgId: true,
+  organization: { select: { name: true } },
+} as const;
+
+type ChatEvent = { id: string; title: string; orgId: string; organization: { name: string } };
+
+// A DM has no Event: the conversation's event is null
+function toReportedChat(event: ChatEvent | null): ReportedChat {
+  if (event === null) {
+    return { kind: "dm" };
+  }
+  return {
+    kind: "event",
+    eventId: event.id,
+    eventTitle: event.title,
+    orgId: event.orgId,
+    orgName: event.organization.name,
+  };
+}
+
 // The production MessageReportRepository, on Postgres
 export class PrismaMessageReportRepository implements MessageReportRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
@@ -135,7 +160,43 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
   }
 
   async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
-    throw new Error("Not implemented yet");
+    const reported = await this.db.message.findUnique({
+      where: { id: messageId },
+      select: {
+        conversation: { select: { id: true, event: { select: CHAT_EVENT_SELECT } } },
+        reports: {
+          where: { status: "pending" },
+          orderBy: { createdAt: "asc" },
+          select: { reporterId: true, reason: true, createdAt: true, reporter: { select: { nick: true } } },
+        },
+      },
+    });
+    if (reported === null || reported.reports.length === 0) {
+      return null;
+    }
+    // Every message of the conversation, oldest first (the bigserial id grows)
+    const messages = await this.db.message.findMany({
+      where: { conversationId: reported.conversation.id },
+      orderBy: { id: "asc" },
+      select: { id: true, body: true, createdAt: true, deletedAt: true, author: { select: { nick: true } } },
+    });
+    return {
+      messageId,
+      chat: toReportedChat(reported.conversation.event),
+      reports: reported.reports.map((report) => ({
+        reporterId: report.reporterId,
+        reporterNick: report.reporter?.nick ?? null,
+        reason: report.reason,
+        createdAt: report.createdAt,
+      })),
+      messages: messages.map((message) => ({
+        id: message.id,
+        authorNick: message.author?.nick ?? null,
+        body: message.body,
+        createdAt: message.createdAt,
+        deletedAt: message.deletedAt,
+      })),
+    };
   }
 
   async decideReports(
