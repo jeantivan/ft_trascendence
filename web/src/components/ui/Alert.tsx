@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 
-type AlertVariant = "error" | "success" | "info";
+type AlertVariant = "error" | "success" | "info" | "warning";
 
 interface AlertProps {
   variant: AlertVariant;
@@ -19,6 +19,7 @@ const variants: Record<AlertVariant, { border: string; icon: IconName }> = {
   error: { border: "border-rpe-max", icon: "warning" },
   success: { border: "border-rpe-low", icon: "check" },
   info: { border: "border-session-rodaje", icon: "info" },
+  warning: { border: "border-volume-alert", icon: "warning" },
 };
 
 export function Alert({ variant, children }: AlertProps) {
