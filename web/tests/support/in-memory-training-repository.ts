@@ -46,6 +46,7 @@ import type {
   SessionLogData,
   SessionLogDeleteCallback,
   SessionLogMutationCallback,
+  SessionLogReadCallback,
   TemplateSessionData,
   TrainingAssignCallback,
   TrainingMutationCallback,
@@ -113,6 +114,20 @@ function compareSessions(
     a.scheduledAt.getTime() - b.scheduledAt.getTime() ||
     a.id.localeCompare(b.id)
   );
+}
+
+function compareSessionLogs(a: SessionLogData, b: SessionLogData): number {
+  return (
+    b.performedAt.getTime() - a.performedAt.getTime() ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function cloneSessionLog(log: SessionLogData): SessionLogData {
+  return {
+    ...log,
+    extra: log.extra ? { ...log.extra } : null,
+  };
 }
 
 export const IN_MEMORY_TX_TOKEN = Symbol(
@@ -295,22 +310,34 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     );
   }
 
-  async findOtherManagerIds(
-    orgId: string,
-    excludeUserId: string
-  ): Promise<string[]> {
+  private queryManagerIds(orgId: string, excludeUserId?: string): string[] {
     const normalizedOrgId = normalizeId(orgId);
-    const normalizedExcludeId = normalizeId(excludeUserId);
+    const normalizedExcludeId =
+      excludeUserId !== undefined ? normalizeId(excludeUserId) : undefined;
     const managers: string[] = [];
     for (const [key, role] of this.memberships.entries()) {
       if (role === "manager") {
         const [mOrgId, mUserId] = key.split(":");
-        if (mOrgId === normalizedOrgId && mUserId !== normalizedExcludeId) {
+        if (
+          mOrgId === normalizedOrgId &&
+          (normalizedExcludeId === undefined || mUserId !== normalizedExcludeId)
+        ) {
           managers.push(mUserId);
         }
       }
     }
-    return managers;
+    return managers.sort();
+  }
+
+  async findOtherManagerIds(
+    orgId: string,
+    excludeUserId: string
+  ): Promise<string[]> {
+    return this.queryManagerIds(orgId, excludeUserId);
+  }
+
+  async findManagerIds(orgId: string): Promise<string[]> {
+    return this.queryManagerIds(orgId);
   }
 
   async findById(id: string): Promise<TrainingTemplateData | null> {
@@ -1104,20 +1131,42 @@ export class InMemoryTrainingRepository implements TrainingRepository {
   async deleteFreeSession(
     orgId: string,
     athleteId: string,
-    sessionId: string
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
   ): Promise<void> {
+    const normalizedAthleteId = normalizeId(athleteId);
     const { index, session } = this.resolveAthleteWritableFreeSession(
       orgId,
-      athleteId,
+      normalizedAthleteId,
       sessionId
     );
 
-    this.copiedSessions.splice(index, 1);
+    const [removedSession] = this.copiedSessions.splice(index, 1);
     // Mirror Prisma SessionLog.session ON DELETE CASCADE
     const logPrefix = `${session.id}:`;
-    for (const key of Array.from(this.sessionLogs.keys())) {
+    const removedLogs: Array<[string, SessionLogData]> = [];
+    for (const [key, value] of Array.from(this.sessionLogs.entries())) {
       if (key.startsWith(logPrefix)) {
+        removedLogs.push([key, value]);
         this.sessionLogs.delete(key);
+      }
+    }
+
+    const ownLog = removedLogs.find(
+      ([, log]) => log.athleteId === normalizedAthleteId
+    )?.[1];
+    if (ownLog) {
+      try {
+        await afterDelete?.(
+          { sessionLogId: ownLog.id, sessionId: session.id },
+          IN_MEMORY_TX_TOKEN
+        );
+      } catch (error) {
+        this.copiedSessions.splice(index, 0, removedSession);
+        for (const [key, value] of removedLogs) {
+          this.sessionLogs.set(key, value);
+        }
+        throw error;
       }
     }
   }
@@ -1522,7 +1571,210 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
     return {
       session: { ...session },
-      log: { ...log, extra: log.extra ? { ...log.extra } : null },
+      log: cloneSessionLog(log),
     };
+  }
+
+  async getSessionLogForManager(
+    orgId: string,
+    sessionId: string,
+    athleteId?: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData | null> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const normalizedAthleteId =
+      athleteId !== undefined ? normalizeId(athleteId) : undefined;
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    let targetAthleteId: string;
+    if (session.origin === "free" || session.origin === "customized") {
+      if (session.athleteId === null) {
+        throw new TrainingNotFoundError();
+      }
+      if (
+        normalizedAthleteId !== undefined &&
+        normalizedAthleteId !== session.athleteId
+      ) {
+        throw new TrainingNotFoundError();
+      }
+      targetAthleteId = session.athleteId;
+    } else {
+      if (session.athleteId !== null) {
+        throw new TrainingNotFoundError();
+      }
+      if (normalizedAthleteId === undefined) {
+        throw new TrainingValidationError(
+          "Debes indicar el Athlete para consultar el registro de una sesión de grupo"
+        );
+      }
+      targetAthleteId = normalizedAthleteId;
+    }
+
+    if (!this.isActiveClubAthlete(normalizedOrgId, targetAthleteId)) {
+      throw new TrainingNotFoundError();
+    }
+
+    const stored = this.sessionLogs.get(`${session.id}:${targetAthleteId}`);
+    const log = stored ? cloneSessionLog(stored) : null;
+    await afterRead?.(log ? [cloneSessionLog(log)] : [], IN_MEMORY_TX_TOKEN);
+    return log;
+  }
+
+  async getSessionLogForAthlete(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
+  ): Promise<SessionLogData | null> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    if (session.origin === "free" || session.origin === "customized") {
+      if (session.athleteId !== normalizedAthleteId) {
+        throw new TrainingNotFoundError();
+      }
+      const stored = this.sessionLogs.get(`${session.id}:${normalizedAthleteId}`);
+      return stored ? cloneSessionLog(stored) : null;
+    }
+
+    if (session.athleteId !== null) {
+      throw new TrainingNotFoundError();
+    }
+
+    const existing = this.sessionLogs.get(`${session.id}:${normalizedAthleteId}`);
+    if (existing) {
+      return cloneSessionLog(existing);
+    }
+
+    const memberGroups =
+      this.athleteGroups.get(normalizedAthleteId) ?? new Set<string>();
+    if (
+      session.groupId === null ||
+      !memberGroups.has(session.groupId) ||
+      this.groups.get(session.groupId) !== normalizedOrgId
+    ) {
+      throw new TrainingNotFoundError();
+    }
+    return null;
+  }
+
+  async getOwnSessionLog(
+    athleteId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<SessionLogData | null> {
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const hasSessionInOrg = this.copiedSessions.some(
+      (stored) =>
+        stored.id === normalizedSessionId && stored.orgId === normalizedOrgId
+    );
+    if (!hasSessionInOrg) {
+      return null;
+    }
+    const stored = this.sessionLogs.get(
+      `${normalizedSessionId}:${normalizedAthleteId}`
+    );
+    return stored ? cloneSessionLog(stored) : null;
+  }
+
+  async listSessionLogsForSessionForManager(
+    orgId: string,
+    sessionId: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData[]> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const session = this.findClubSession(normalizedOrgId, normalizedSessionId);
+
+    if (session.origin === "free" || session.origin === "customized") {
+      if (
+        session.athleteId === null ||
+        !this.isActiveClubAthlete(normalizedOrgId, session.athleteId)
+      ) {
+        throw new TrainingNotFoundError();
+      }
+    } else if (session.athleteId !== null) {
+      throw new TrainingNotFoundError();
+    }
+
+    const logs: SessionLogData[] = [];
+    for (const log of this.sessionLogs.values()) {
+      if (
+        log.sessionId === session.id &&
+        this.isActiveClubAthlete(normalizedOrgId, log.athleteId)
+      ) {
+        logs.push(cloneSessionLog(log));
+      }
+    }
+    logs.sort(compareSessionLogs);
+    await afterRead?.(logs.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
+    return logs;
+  }
+
+  async listAthleteSessionLogsForManager(
+    orgId: string,
+    athleteId: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData[]> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+
+    if (!this.isActiveClubAthlete(normalizedOrgId, normalizedAthleteId)) {
+      throw new TrainingNotFoundError();
+    }
+
+    const orgSessionIds = new Set(
+      this.copiedSessions
+        .filter((s) => s.orgId === normalizedOrgId)
+        .map((s) => s.id)
+    );
+    const logs: SessionLogData[] = [];
+    for (const log of this.sessionLogs.values()) {
+      if (
+        log.athleteId === normalizedAthleteId &&
+        orgSessionIds.has(log.sessionId)
+      ) {
+        logs.push(cloneSessionLog(log));
+      }
+    }
+    logs.sort(compareSessionLogs);
+    await afterRead?.(logs.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
+    return logs;
+  }
+
+  async listOwnSessionLogs(
+    athleteId: string,
+    orgId?: string
+  ): Promise<SessionLogData[]> {
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedOrgId = orgId !== undefined ? normalizeId(orgId) : undefined;
+    const orgSessionIds =
+      normalizedOrgId !== undefined
+        ? new Set(
+            this.copiedSessions
+              .filter((s) => s.orgId === normalizedOrgId)
+              .map((s) => s.id)
+          )
+        : null;
+
+    const logs: SessionLogData[] = [];
+    for (const log of this.sessionLogs.values()) {
+      if (
+        log.athleteId === normalizedAthleteId &&
+        (orgSessionIds === null || orgSessionIds.has(log.sessionId))
+      ) {
+        logs.push(cloneSessionLog(log));
+      }
+    }
+    logs.sort(compareSessionLogs);
+    return logs;
   }
 }

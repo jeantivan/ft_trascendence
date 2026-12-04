@@ -4,8 +4,12 @@ import type {
   SessionType,
   MembershipRole,
 } from "@/generated/prisma/client";
+import type { VolumeTrend } from "@/lib/analytics/volume-trend";
+import type { AuditEntry } from "@/lib/gdpr/audit";
 import type { RpeValue } from "./rpe";
 import type { SessionLogExtra } from "./schemas";
+
+export type { VolumeTrend };
 
 export interface TemplateSessionData {
   sessionType: SessionType;
@@ -147,6 +151,29 @@ export interface FreeSessionWithLogData {
   log: SessionLogData;
 }
 
+export interface SessionLogWriteResult {
+  log: SessionLogData;
+  volumeTrend: VolumeTrend | null;
+  volumeAlertTriggered: boolean;
+}
+
+export interface FreeSessionWithLogWriteResult extends FreeSessionWithLogData {
+  volumeTrend: VolumeTrend | null;
+  volumeAlertTriggered: boolean;
+}
+
+export type VolumeTrendCalculator = (
+  athleteId: string,
+  date: Date,
+  orgId: string,
+  db?: Prisma.TransactionClient
+) => Promise<VolumeTrend>;
+
+export type SessionLogAuditRecorder = (
+  tx: Prisma.TransactionClient,
+  entry: AuditEntry
+) => Promise<void>;
+
 export type SessionLogMutationCallback = (
   log: SessionLogData,
   tx: Prisma.TransactionClient
@@ -157,29 +184,42 @@ export type SessionLogDeleteCallback = (
   tx: Prisma.TransactionClient
 ) => Promise<void>;
 
+export type SessionLogReadCallback = (
+  logs: SessionLogData[],
+  tx: Prisma.TransactionClient
+) => Promise<void>;
+
 // The types live in the notification catalog (#326): imported for the types below and
 // re-exported so importers keep working
 import {
   CUSTOMIZED_SESSION_CREATED,
   CUSTOMIZED_SESSION_DELETED,
   CUSTOMIZED_SESSION_UPDATED,
+  SESSION_LOG_CREATED,
+  SESSION_LOG_DELETED,
+  SESSION_LOG_UPDATED,
   TRAINING_SESSION_DELETED,
   TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
   TRAINING_TEMPLATE_UPDATED,
+  VOLUME_ALERT,
 } from "@/lib/notifications/catalog";
 export {
   CUSTOMIZED_SESSION_CREATED,
   CUSTOMIZED_SESSION_DELETED,
   CUSTOMIZED_SESSION_UPDATED,
+  SESSION_LOG_CREATED,
+  SESSION_LOG_DELETED,
+  SESSION_LOG_UPDATED,
   TRAINING_SESSION_DELETED,
   TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
   TRAINING_TEMPLATE_UPDATED,
+  VOLUME_ALERT,
 };
 
 export type TrainingTemplateManagerNotificationType =
@@ -196,11 +236,18 @@ export type CustomizedSessionNotificationType =
   | typeof CUSTOMIZED_SESSION_UPDATED
   | typeof CUSTOMIZED_SESSION_DELETED;
 
+export type SessionLogNotificationType =
+  | typeof SESSION_LOG_CREATED
+  | typeof SESSION_LOG_UPDATED
+  | typeof SESSION_LOG_DELETED
+  | typeof VOLUME_ALERT;
+
 export type TrainingNotificationType =
   | TrainingTemplateManagerNotificationType
   | typeof TRAINING_TEMPLATE_ASSIGNED
   | TrainingSessionGroupNotificationType
-  | CustomizedSessionNotificationType;
+  | CustomizedSessionNotificationType
+  | SessionLogNotificationType;
 
 export type TrainingNotifyInput =
   | {
@@ -235,6 +282,16 @@ export type TrainingNotifyInput =
       payload: {
         orgId: string;
         sessionId: string;
+        athleteId: string;
+      };
+    }
+  | {
+      userId: string;
+      type: SessionLogNotificationType;
+      payload: {
+        orgId: string;
+        sessionId: string;
+        sessionLogId: string;
         athleteId: string;
       };
     };
@@ -293,6 +350,10 @@ export interface TrainingRepository {
     excludeUserId: string,
     tx?: Prisma.TransactionClient
   ): Promise<string[]>;
+  findManagerIds(
+    orgId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<string[]>;
   findById(id: string): Promise<TrainingTemplateData | null>;
   listForManager(orgId: string): Promise<TrainingTemplateData[]>;
   listForAthlete(orgId: string, athleteId: string): Promise<TrainingTemplateData[]>;
@@ -348,7 +409,8 @@ export interface TrainingRepository {
   deleteFreeSession(
     orgId: string,
     athleteId: string,
-    sessionId: string
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
   ): Promise<void>;
   createSessionLog(
     input: CreateSessionLogInput,
@@ -371,4 +433,34 @@ export interface TrainingRepository {
     input: CreateFreeSessionWithLogInput,
     afterWrite?: SessionLogMutationCallback
   ): Promise<FreeSessionWithLogData>;
+  getSessionLogForManager(
+    orgId: string,
+    sessionId: string,
+    athleteId?: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData | null>;
+  getSessionLogForAthlete(
+    orgId: string,
+    athleteId: string,
+    sessionId: string
+  ): Promise<SessionLogData | null>;
+  getOwnSessionLog(
+    athleteId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<SessionLogData | null>;
+  listSessionLogsForSessionForManager(
+    orgId: string,
+    sessionId: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData[]>;
+  listAthleteSessionLogsForManager(
+    orgId: string,
+    athleteId: string,
+    afterRead?: SessionLogReadCallback
+  ): Promise<SessionLogData[]>;
+  listOwnSessionLogs(
+    athleteId: string,
+    orgId?: string
+  ): Promise<SessionLogData[]>;
 }

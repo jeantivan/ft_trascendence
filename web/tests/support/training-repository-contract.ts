@@ -2420,4 +2420,357 @@ export function runTrainingRepositoryContract(
       expect(await countHealthConsentAudits(athleteId)).toBe(1);
     });
   });
+
+  describe(`TrainingRepository contract (${name}): SessionLog reads and findManagerIds (#143)`, () => {
+    it("returns all club manager IDs sorted and excludes athletes and other clubs", async () => {
+      const { repo, orgId, otherOrgId, manager1Id, manager2Id } = getFixture();
+
+      const managers = await repo.findManagerIds(orgId);
+      expect(managers).toEqual([manager1Id, manager2Id].sort());
+      expect(await repo.findManagerIds(otherOrgId)).toEqual([]);
+    });
+
+    it("supports Manager, Athlete, and ex-member SessionLog reads with active-athlete filtering and transactional afterRead callbacks", async () => {
+      const {
+        repo,
+        orgId,
+        otherOrgId,
+        manager1Id,
+        athleteId,
+        secondAthleteId,
+        groupId,
+        secondGroupId,
+        seedSession,
+        setHealthConsent,
+        removeMember,
+        removeAthleteFromGroup,
+      } = getFixture();
+
+      await setHealthConsent(athleteId, new Date("2026-07-01T00:00:00.000Z"));
+      await setHealthConsent(
+        secondAthleteId,
+        new Date("2026-07-01T00:00:00.000Z")
+      );
+
+      // Shared group session (secondGroupId contains both athleteId and secondAthleteId)
+      const sharedGroupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-08-01T08:00:00.000Z"),
+        groupId: secondGroupId,
+      });
+      // Group session only for athleteId (groupId contains only athleteId)
+      const soloGroupSession = await seedSession({
+        orgId,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-08-02T08:00:00.000Z"),
+        groupId,
+      });
+      const freeSession = await seedSession({
+        orgId,
+        origin: "free",
+        sessionType: "fartlek",
+        scheduledAt: new Date("2026-08-03T08:00:00.000Z"),
+        athleteId,
+      });
+      const customizedSession = await seedSession({
+        orgId,
+        origin: "customized",
+        sessionType: "cuestas",
+        scheduledAt: new Date("2026-08-04T08:00:00.000Z"),
+        athleteId,
+      });
+
+      const ath1SharedLog = await repo.createSessionLog({
+        orgId,
+        sessionId: sharedGroupSession.id,
+        athleteId,
+        completed: true,
+        rpe: 8,
+        distanceM: 10000,
+        durationS: 3000,
+        performedAt: "2026-08-01T10:00:00.000Z",
+        extra: null,
+      });
+      const ath2SharedLog = await repo.createSessionLog({
+        orgId,
+        sessionId: sharedGroupSession.id,
+        athleteId: secondAthleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 9000,
+        durationS: 2800,
+        performedAt: "2026-08-01T11:00:00.000Z",
+        extra: null,
+      });
+      const ath1FreeLog = await repo.createSessionLog({
+        orgId,
+        sessionId: freeSession.id,
+        athleteId,
+        completed: true,
+        rpe: 7,
+        distanceM: 8000,
+        durationS: 2400,
+        performedAt: "2026-08-03T09:00:00.000Z",
+        extra: null,
+      });
+      const ath1CustomizedLog = await repo.createSessionLog({
+        orgId,
+        sessionId: customizedSession.id,
+        athleteId,
+        completed: true,
+        rpe: 6,
+        distanceM: 7000,
+        durationS: 2200,
+        performedAt: "2026-08-04T09:00:00.000Z",
+        extra: null,
+      });
+
+      // Manager reads single free and customized session logs without needing athleteId; afterRead receives [log]
+      const seenInCallback: string[][] = [];
+      const mgrFree = await repo.getSessionLogForManager(
+        orgId,
+        freeSession.id,
+        undefined,
+        async (logs) => {
+          seenInCallback.push(logs.map((l) => l.id));
+        }
+      );
+      expect(mgrFree).toEqual(ath1FreeLog);
+      expect(seenInCallback).toEqual([[ath1FreeLog.id]]);
+
+      const mgrCustomized = await repo.getSessionLogForManager(
+        orgId,
+        customizedSession.id
+      );
+      expect(mgrCustomized).toEqual(ath1CustomizedLog);
+      expect(
+        (
+          await repo.listSessionLogsForSessionForManager(
+            orgId,
+            customizedSession.id
+          )
+        ).map((l) => l.id)
+      ).toEqual([ath1CustomizedLog.id]);
+      await expect(
+        repo.getSessionLogForManager(
+          orgId,
+          customizedSession.id,
+          secondAthleteId
+        )
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Manager reading free session with mismatched athleteId -> 404
+      await expect(
+        repo.getSessionLogForManager(orgId, freeSession.id, secondAthleteId)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Manager reading template session without athleteId -> 400 validation error
+      await expect(
+        repo.getSessionLogForManager(orgId, sharedGroupSession.id)
+      ).rejects.toThrow(TrainingValidationError);
+
+      // Manager reading unlogged template session for active athlete -> null and afterRead([])
+      seenInCallback.length = 0;
+      const mgrUnlogged = await repo.getSessionLogForManager(
+        orgId,
+        soloGroupSession.id,
+        athleteId,
+        async (logs) => {
+          seenInCallback.push(logs.map((l) => l.id));
+        }
+      );
+      expect(mgrUnlogged).toBeNull();
+      expect(seenInCallback).toEqual([[]]);
+
+      // Manager reading non-athlete target (e.g. another manager) or wrong org -> 404
+      await expect(
+        repo.getSessionLogForManager(orgId, sharedGroupSession.id, manager1Id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.getSessionLogForManager(otherOrgId, freeSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Manager listing all logs for sharedGroupSession -> ordered performedAt desc, id asc
+      seenInCallback.length = 0;
+      const forSession = await repo.listSessionLogsForSessionForManager(
+        orgId,
+        sharedGroupSession.id,
+        async (logs) => {
+          seenInCallback.push(logs.map((l) => l.id));
+        }
+      );
+      expect(forSession.map((l) => l.id)).toEqual([
+        ath2SharedLog.id,
+        ath1SharedLog.id,
+      ]);
+      expect(seenInCallback).toEqual([[ath2SharedLog.id, ath1SharedLog.id]]);
+
+      // Manager listing all logs of athleteId -> ordered performedAt desc, id asc
+      seenInCallback.length = 0;
+      const forAthlete = await repo.listAthleteSessionLogsForManager(
+        orgId,
+        athleteId,
+        async (logs) => {
+          seenInCallback.push(logs.map((l) => l.id));
+        }
+      );
+      expect(forAthlete.map((l) => l.id)).toEqual([
+        ath1CustomizedLog.id,
+        ath1FreeLog.id,
+        ath1SharedLog.id,
+      ]);
+      expect(seenInCallback).toEqual([
+        [ath1CustomizedLog.id, ath1FreeLog.id, ath1SharedLog.id],
+      ]);
+
+      // Athlete reading own logged/unlogged sessions (free, customized, template) vs non-member group or peer's sessions
+      expect(
+        await repo.getSessionLogForAthlete(orgId, athleteId, freeSession.id)
+      ).toEqual(ath1FreeLog);
+      expect(
+        await repo.getSessionLogForAthlete(
+          orgId,
+          athleteId,
+          customizedSession.id
+        )
+      ).toEqual(ath1CustomizedLog);
+      expect(
+        await repo.getSessionLogForAthlete(orgId, athleteId, soloGroupSession.id)
+      ).toBeNull();
+      await expect(
+        repo.getSessionLogForAthlete(orgId, secondAthleteId, freeSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.getSessionLogForAthlete(
+          orgId,
+          secondAthleteId,
+          customizedSession.id
+        )
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.getSessionLogForAthlete(orgId, secondAthleteId, soloGroupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      // Athlete still reads own logged template session after leaving the group
+      await removeAthleteFromGroup(secondGroupId, athleteId);
+      expect(
+        await repo.getSessionLogForAthlete(
+          orgId,
+          athleteId,
+          sharedGroupSession.id
+        )
+      ).toEqual(ath1SharedLog);
+
+      // Athlete leaves the club completely (#2)
+      await removeMember(orgId, athleteId);
+
+      // Ex-member still reads own logs via getOwnSessionLog & listOwnSessionLogs
+      expect(
+        await repo.getOwnSessionLog(athleteId, orgId, ath1FreeLog.sessionId)
+      ).toEqual(ath1FreeLog);
+      expect(
+        await repo.getOwnSessionLog(athleteId, otherOrgId, ath1FreeLog.sessionId)
+      ).toBeNull();
+      expect(
+        (await repo.listOwnSessionLogs(athleteId)).map((l) => l.id)
+      ).toEqual([ath1CustomizedLog.id, ath1FreeLog.id, ath1SharedLog.id]);
+      expect(
+        (await repo.listOwnSessionLogs(athleteId, orgId)).map((l) => l.id)
+      ).toEqual([ath1CustomizedLog.id, ath1FreeLog.id, ath1SharedLog.id]);
+      expect(await repo.listOwnSessionLogs(athleteId, otherOrgId)).toEqual([]);
+
+      // Manager loses access to ex-member across single, session list, and athlete list
+      await expect(
+        repo.getSessionLogForManager(orgId, freeSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.getSessionLogForManager(orgId, customizedSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.getSessionLogForManager(orgId, sharedGroupSession.id, athleteId)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.listSessionLogsForSessionForManager(orgId, freeSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.listSessionLogsForSessionForManager(orgId, customizedSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        repo.listAthleteSessionLogsForManager(orgId, athleteId)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      const remainingForSession =
+        await repo.listSessionLogsForSessionForManager(
+          orgId,
+          sharedGroupSession.id
+        );
+      expect(remainingForSession.map((l) => l.id)).toEqual([ath2SharedLog.id]);
+    });
+
+    it("invokes deleteFreeSession afterDelete only when a SessionLog existed and rolls back on failure", async () => {
+      const { repo, orgId, athleteId, getSessionLog } = getFixture();
+
+      const unlogged = await repo.createFreeSession({
+        orgId,
+        athleteId,
+        sessionType: "rodaje",
+        scheduledAt: "2026-08-10",
+        targetDistanceM: 5000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+      });
+      const deletedCallbacks: Array<{ sessionLogId: string; sessionId: string }> =
+        [];
+      await repo.deleteFreeSession(orgId, athleteId, unlogged.id, async (d) => {
+        deletedCallbacks.push(d);
+      });
+      expect(deletedCallbacks).toHaveLength(0);
+
+      const logged = await repo.createFreeSessionWithLog({
+        orgId,
+        athleteId,
+        session: {
+          sessionType: "fartlek",
+          scheduledAt: "2026-08-11",
+          targetDistanceM: 6000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+        },
+        log: {
+          completed: true,
+          rpe: null,
+          distanceM: 6000,
+          durationS: 1900,
+          extra: null,
+        },
+      });
+
+      // Failure in afterDelete rolls back both Free Session and cascaded SessionLog
+      await expect(
+        repo.deleteFreeSession(orgId, athleteId, logged.session.id, async () => {
+          throw new Error("deleteFreeSession callback failed");
+        })
+      ).rejects.toThrow("deleteFreeSession callback failed");
+      expect(await getSessionLog(logged.session.id, athleteId)).toEqual(
+        logged.log
+      );
+
+      // Success invokes afterDelete with { sessionLogId, sessionId }
+      await repo.deleteFreeSession(
+        orgId,
+        athleteId,
+        logged.session.id,
+        async (d) => {
+          deletedCallbacks.push(d);
+        }
+      );
+      expect(deletedCallbacks).toEqual([
+        { sessionLogId: logged.log.id, sessionId: logged.session.id },
+      ]);
+      expect(await getSessionLog(logged.session.id, athleteId)).toBeNull();
+    });
+  });
 }

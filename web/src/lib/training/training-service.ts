@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import {
+  calculateVolumeTrend,
+  type VolumeTrend,
+} from "@/lib/analytics/volume-trend";
+import { recordAudit } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
 import {
   assignTrainingTemplateSchema,
@@ -7,6 +12,7 @@ import {
   createFreeSessionSchema,
   createFreeSessionWithLogSchema,
   createSessionLogSchema,
+  hasSessionLogHealthData,
   normalizeSessionLogExtra,
   trainingTemplateSchema,
   templateSessionSchema,
@@ -19,20 +25,28 @@ import {
   CUSTOMIZED_SESSION_CREATED,
   CUSTOMIZED_SESSION_DELETED,
   CUSTOMIZED_SESSION_UPDATED,
+  SESSION_LOG_CREATED,
+  SESSION_LOG_DELETED,
+  SESSION_LOG_UPDATED,
   TRAINING_SESSION_DELETED,
   TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
   TRAINING_TEMPLATE_CREATED,
   TRAINING_TEMPLATE_DELETED,
   TRAINING_TEMPLATE_UPDATED,
-  type FreeSessionWithLogData,
+  VOLUME_ALERT,
+  type FreeSessionWithLogWriteResult,
+  type SessionLogAuditRecorder,
   type SessionLogData,
+  type SessionLogReadCallback,
+  type SessionLogWriteResult,
   type TrainingNotify,
   type TrainingRepository,
   type TrainingSessionData,
   type TrainingSessionMutationTarget,
   type TrainingTemplateData,
   type TrainingTemplateManagerNotificationType,
+  type VolumeTrendCalculator,
 } from "./types";
 import {
   TrainingForbiddenError,
@@ -95,11 +109,24 @@ function buildTemplateValidationError(error: z.ZodError): TrainingValidationErro
   );
 }
 
+export interface TrainingServiceDependencies {
+  calculateVolumeTrend?: VolumeTrendCalculator;
+  recordAudit?: SessionLogAuditRecorder;
+}
+
 export class TrainingService {
+  private readonly calculateVolumeTrendFn: VolumeTrendCalculator;
+  private readonly recordAuditFn: SessionLogAuditRecorder;
+
   constructor(
     private readonly repo: TrainingRepository,
-    private readonly notifier?: TrainingNotify
-  ) {}
+    private readonly notifier?: TrainingNotify,
+    deps?: TrainingServiceDependencies
+  ) {
+    this.calculateVolumeTrendFn =
+      deps?.calculateVolumeTrend ?? calculateVolumeTrend;
+    this.recordAuditFn = deps?.recordAudit ?? recordAudit;
+  }
 
   // Re-checked here even when Server Actions call requireOrgRole, so the service enforces
   // club membership and role independently in unit tests and non-action callers.
@@ -628,18 +655,146 @@ export class TrainingService {
     await this.repo.deleteFreeSession(
       normalizedOrgId,
       normalizedActorId,
-      normalizedSessionId
+      normalizedSessionId,
+      (deleted, tx) =>
+        this.notifySessionLogDeleted(
+          normalizedOrgId,
+          normalizedActorId,
+          deleted,
+          tx
+        )
     );
   }
 
-  // Known limit (#238): concurrent club expulsion, role change, or group removal in the
-  // same millisecond as a SessionLog creation are independent events and out of scope.
+  private async handleSessionLogAfterWrite(params: {
+    orgId: string;
+    log: SessionLogData;
+    mutationType: typeof SESSION_LOG_CREATED | typeof SESSION_LOG_UPDATED;
+    volumeChanged: boolean;
+    tx: Prisma.TransactionClient;
+  }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertTriggered: boolean }> {
+    const { orgId, log, mutationType, volumeChanged, tx } = params;
+    const payload = {
+      orgId,
+      sessionId: log.sessionId,
+      sessionLogId: log.id,
+      athleteId: log.athleteId,
+    };
+
+    let volumeTrend: VolumeTrend | null = null;
+    if (log.completed && log.distanceM !== null && log.distanceM > 0) {
+      volumeTrend = await this.calculateVolumeTrendFn(
+        log.athleteId,
+        log.performedAt,
+        orgId,
+        tx
+      );
+    }
+    const volumeAlertTriggered = volumeTrend?.volumeAlertTriggered ?? false;
+
+    if (this.notifier) {
+      const managerIds = await this.repo.findManagerIds(orgId, tx);
+      for (const managerId of managerIds) {
+        await this.notifier(tx, {
+          userId: managerId,
+          type: mutationType,
+          payload,
+        });
+      }
+
+      if (volumeAlertTriggered && volumeChanged) {
+        await this.notifier(tx, {
+          userId: log.athleteId,
+          type: VOLUME_ALERT,
+          payload,
+        });
+        for (const managerId of managerIds) {
+          await this.notifier(tx, {
+            userId: managerId,
+            type: VOLUME_ALERT,
+            payload,
+          });
+        }
+      }
+    }
+
+    return { volumeTrend, volumeAlertTriggered };
+  }
+
+  private async notifySessionLogDeleted(
+    orgId: string,
+    athleteId: string,
+    deleted: { sessionLogId: string; sessionId: string },
+    tx: Prisma.TransactionClient
+  ): Promise<void> {
+    if (!this.notifier) {
+      return;
+    }
+    const managerIds = await this.repo.findManagerIds(orgId, tx);
+    const payload = {
+      orgId,
+      sessionId: deleted.sessionId,
+      sessionLogId: deleted.sessionLogId,
+      athleteId,
+    };
+    for (const managerId of managerIds) {
+      await this.notifier(tx, {
+        userId: managerId,
+        type: SESSION_LOG_DELETED,
+        payload,
+      });
+    }
+  }
+
+  private makeManagerReadAuditor(
+    orgId: string,
+    managerId: string
+  ): SessionLogReadCallback {
+    return (logs, tx) =>
+      this.auditManagerSessionLogRead(orgId, managerId, logs, tx);
+  }
+
+  private async auditManagerSessionLogRead(
+    orgId: string,
+    managerId: string,
+    logs: SessionLogData[],
+    tx: Prisma.TransactionClient
+  ): Promise<void> {
+    // Re-verify Manager role inside the same transaction as the read and audit write.
+    const currentRole = await this.repo.findRole(orgId, managerId, tx);
+    if (currentRole === null) {
+      throw new TrainingNotFoundError();
+    }
+    if (currentRole !== "manager") {
+      throw new TrainingForbiddenError();
+    }
+
+    for (const log of logs) {
+      if (!hasSessionLogHealthData(log)) {
+        continue;
+      }
+      await this.recordAuditFn(tx, {
+        actorId: managerId,
+        actorRole: "manager",
+        subjectId: log.athleteId,
+        action: "read",
+        resource: "session_log",
+        resourceId: log.id,
+      });
+    }
+  }
+
+  // Known limit (#238):
+  // - concurrent club expulsion, role change, or group removal in the same millisecond
+  //   as a SessionLog creation are independent events and out of scope.
+  // - notifying club Managers inside the transaction acquires FOR KEY SHARE on users(managerId);
+  //   a concurrent Manager account deletion in the same millisecond can fail with P2003 / 40P01.
   async createSessionLog(
     actorId: string,
     orgId: string,
     sessionId: string,
     input: unknown
-  ): Promise<SessionLogData> {
+  ): Promise<SessionLogWriteResult> {
     const normalizedOrgId = normalizeId(orgId);
     const normalizedActorId = normalizeId(actorId);
     const normalizedSessionId = normalizeId(sessionId);
@@ -655,28 +810,53 @@ export class TrainingService {
     }
 
     const data = parseResult.data;
-    return this.repo.createSessionLog({
-      orgId: normalizedOrgId,
-      sessionId: normalizedSessionId,
-      athleteId: normalizedActorId,
-      completed: data.completed,
-      rpe: data.rpe,
-      distanceM: data.distanceM,
-      durationS: data.durationS,
-      performedAt: data.performedAt,
-      extra: normalizeSessionLogExtra(data.extra),
-      grantHealthConsent: data.grantHealthConsent,
-    });
+    let volumeResult: {
+      volumeTrend: VolumeTrend | null;
+      volumeAlertTriggered: boolean;
+    } = { volumeTrend: null, volumeAlertTriggered: false };
+
+    const log = await this.repo.createSessionLog(
+      {
+        orgId: normalizedOrgId,
+        sessionId: normalizedSessionId,
+        athleteId: normalizedActorId,
+        completed: data.completed,
+        rpe: data.rpe,
+        distanceM: data.distanceM,
+        durationS: data.durationS,
+        performedAt: data.performedAt,
+        extra: normalizeSessionLogExtra(data.extra),
+        grantHealthConsent: data.grantHealthConsent,
+      },
+      async (createdLog, tx) => {
+        volumeResult = await this.handleSessionLogAfterWrite({
+          orgId: normalizedOrgId,
+          log: createdLog,
+          mutationType: SESSION_LOG_CREATED,
+          volumeChanged: true,
+          tx,
+        });
+      }
+    );
+
+    return {
+      log,
+      volumeTrend: volumeResult.volumeTrend,
+      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+    };
   }
 
-  // Known limit (#238): concurrent club expulsion or role change in the same millisecond
-  // as a SessionLog edit are independent events.
+  // Known limit (#238):
+  // - concurrent club expulsion or role change in the same millisecond as a SessionLog edit
+  //   are independent events.
+  // - notifying club Managers inside the transaction acquires FOR KEY SHARE on users(managerId);
+  //   a concurrent Manager account deletion in the same millisecond can fail with P2003 / 40P01.
   async updateSessionLog(
     actorId: string,
     orgId: string,
     sessionId: string,
     input: unknown
-  ): Promise<SessionLogData> {
+  ): Promise<SessionLogWriteResult> {
     const normalizedOrgId = normalizeId(orgId);
     const normalizedActorId = normalizeId(actorId);
     const normalizedSessionId = normalizeId(sessionId);
@@ -692,7 +872,16 @@ export class TrainingService {
     }
 
     const data = parseResult.data;
-    return this.repo.updateSessionLog(
+    const volumeChanged =
+      data.completed !== undefined ||
+      data.distanceM !== undefined ||
+      data.performedAt !== undefined;
+    let volumeResult: {
+      volumeTrend: VolumeTrend | null;
+      volumeAlertTriggered: boolean;
+    } = { volumeTrend: null, volumeAlertTriggered: false };
+
+    const log = await this.repo.updateSessionLog(
       normalizedOrgId,
       normalizedActorId,
       normalizedSessionId,
@@ -710,12 +899,30 @@ export class TrainingService {
         ...(data.grantHealthConsent !== undefined
           ? { grantHealthConsent: data.grantHealthConsent }
           : {}),
+      },
+      async (updatedLog, tx) => {
+        volumeResult = await this.handleSessionLogAfterWrite({
+          orgId: normalizedOrgId,
+          log: updatedLog,
+          mutationType: SESSION_LOG_UPDATED,
+          volumeChanged,
+          tx,
+        });
       }
     );
+
+    return {
+      log,
+      volumeTrend: volumeResult.volumeTrend,
+      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+    };
   }
 
-  // Known limit (#238): concurrent club expulsion or role change in the same millisecond
-  // as a SessionLog delete are independent events.
+  // Known limit (#238):
+  // - concurrent club expulsion or role change in the same millisecond as a SessionLog delete
+  //   are independent events.
+  // - notifying club Managers inside the transaction acquires FOR KEY SHARE on users(managerId);
+  //   a concurrent Manager account deletion in the same millisecond can fail with P2003 / 40P01.
   async deleteSessionLog(
     actorId: string,
     orgId: string,
@@ -732,7 +939,14 @@ export class TrainingService {
     await this.repo.deleteSessionLog(
       normalizedOrgId,
       normalizedActorId,
-      normalizedSessionId
+      normalizedSessionId,
+      (deleted, tx) =>
+        this.notifySessionLogDeleted(
+          normalizedOrgId,
+          normalizedActorId,
+          deleted,
+          tx
+        )
     );
   }
 
@@ -745,7 +959,7 @@ export class TrainingService {
     actorId: string,
     orgId: string,
     input: unknown
-  ): Promise<FreeSessionWithLogData> {
+  ): Promise<FreeSessionWithLogWriteResult> {
     const normalizedOrgId = normalizeId(orgId);
     const normalizedActorId = normalizeId(actorId);
     const role = await this.assertRole(normalizedOrgId, normalizedActorId);
@@ -760,25 +974,178 @@ export class TrainingService {
     }
 
     const data = parseResult.data;
-    return this.repo.createFreeSessionWithLog({
-      orgId: normalizedOrgId,
-      athleteId: normalizedActorId,
-      session: {
-        sessionType: data.sessionType,
-        scheduledAt: data.scheduledAt,
-        targetDistanceM: data.targetDistanceM,
-        targetDurationS: data.targetDurationS,
-        targetPaceSPerKm: data.targetPaceSPerKm,
+    let volumeResult: {
+      volumeTrend: VolumeTrend | null;
+      volumeAlertTriggered: boolean;
+    } = { volumeTrend: null, volumeAlertTriggered: false };
+
+    const result = await this.repo.createFreeSessionWithLog(
+      {
+        orgId: normalizedOrgId,
+        athleteId: normalizedActorId,
+        session: {
+          sessionType: data.sessionType,
+          scheduledAt: data.scheduledAt,
+          targetDistanceM: data.targetDistanceM,
+          targetDurationS: data.targetDurationS,
+          targetPaceSPerKm: data.targetPaceSPerKm,
+        },
+        log: {
+          completed: data.completed,
+          rpe: data.rpe,
+          distanceM: data.distanceM,
+          durationS: data.durationS,
+          performedAt: data.performedAt,
+          extra: normalizeSessionLogExtra(data.extra),
+          grantHealthConsent: data.grantHealthConsent,
+        },
       },
-      log: {
-        completed: data.completed,
-        rpe: data.rpe,
-        distanceM: data.distanceM,
-        durationS: data.durationS,
-        performedAt: data.performedAt,
-        extra: normalizeSessionLogExtra(data.extra),
-        grantHealthConsent: data.grantHealthConsent,
-      },
-    });
+      async (createdLog, tx) => {
+        volumeResult = await this.handleSessionLogAfterWrite({
+          orgId: normalizedOrgId,
+          log: createdLog,
+          mutationType: SESSION_LOG_CREATED,
+          volumeChanged: true,
+          tx,
+        });
+      }
+    );
+
+    return {
+      ...result,
+      volumeTrend: volumeResult.volumeTrend,
+      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+    };
+  }
+
+  async getSessionLog(
+    actorId: string,
+    orgId: string,
+    sessionId: string,
+    athleteId?: string
+  ): Promise<SessionLogData | null> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const normalizedTargetAthleteId =
+      athleteId !== undefined ? normalizeId(athleteId) : undefined;
+
+    const role = await this.repo.findRole(normalizedOrgId, normalizedActorId);
+
+    if (role === "manager") {
+      return this.repo.getSessionLogForManager(
+        normalizedOrgId,
+        normalizedSessionId,
+        normalizedTargetAthleteId,
+        this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
+      );
+    }
+
+    if (
+      normalizedTargetAthleteId !== undefined &&
+      normalizedTargetAthleteId !== normalizedActorId
+    ) {
+      throw new TrainingNotFoundError();
+    }
+
+    if (role === "athlete") {
+      return this.repo.getSessionLogForAthlete(
+        normalizedOrgId,
+        normalizedActorId,
+        normalizedSessionId
+      );
+    }
+
+    // Ex-member reading their own historical SessionLog (#2): allowed without writing audit_log,
+    // while strangers/Admins without a log of their own still get 404 (anti-enumeration).
+    return this.getOwnSessionLog(
+      normalizedActorId,
+      normalizedOrgId,
+      normalizedSessionId
+    );
+  }
+
+  async listSessionLogsForSession(
+    actorId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<SessionLogData[]> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+
+    if (role === "manager") {
+      return this.repo.listSessionLogsForSessionForManager(
+        normalizedOrgId,
+        normalizedSessionId,
+        this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
+      );
+    }
+
+    const ownLog = await this.repo.getSessionLogForAthlete(
+      normalizedOrgId,
+      normalizedActorId,
+      normalizedSessionId
+    );
+    return ownLog ? [ownLog] : [];
+  }
+
+  async listAthleteSessionLogs(
+    actorId: string,
+    orgId: string,
+    athleteId?: string
+  ): Promise<SessionLogData[]> {
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedActorId = normalizeId(actorId);
+    const role = await this.assertRole(normalizedOrgId, normalizedActorId);
+
+    if (role === "manager") {
+      if (athleteId === undefined) {
+        throw new TrainingValidationError(
+          "Debes indicar el Athlete para consultar sus registros"
+        );
+      }
+      return this.repo.listAthleteSessionLogsForManager(
+        normalizedOrgId,
+        normalizeId(athleteId),
+        this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
+      );
+    }
+
+    const targetAthleteId =
+      athleteId !== undefined ? normalizeId(athleteId) : normalizedActorId;
+    if (targetAthleteId !== normalizedActorId) {
+      throw new TrainingNotFoundError();
+    }
+    return this.repo.listOwnSessionLogs(normalizedActorId, normalizedOrgId);
+  }
+
+  async getOwnSessionLog(
+    actorId: string,
+    orgId: string,
+    sessionId: string
+  ): Promise<SessionLogData> {
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const ownLog = await this.repo.getOwnSessionLog(
+      normalizedActorId,
+      normalizedOrgId,
+      normalizedSessionId
+    );
+    if (!ownLog) {
+      throw new TrainingNotFoundError();
+    }
+    return ownLog;
+  }
+
+  async listOwnSessionLogs(
+    actorId: string,
+    orgId?: string
+  ): Promise<SessionLogData[]> {
+    const normalizedActorId = normalizeId(actorId);
+    const normalizedOrgId = orgId !== undefined ? normalizeId(orgId) : undefined;
+    return this.repo.listOwnSessionLogs(normalizedActorId, normalizedOrgId);
   }
 }

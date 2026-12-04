@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notFound, forbidden } from "next/navigation";
+import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
+import { recordAudit } from "@/lib/gdpr/audit";
+import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import {
@@ -21,6 +24,11 @@ import {
   updateSessionLogAction,
   deleteSessionLogAction,
   createFreeSessionWithLogAction,
+  getSessionLogAction,
+  listSessionLogsForSessionAction,
+  listAthleteSessionLogsAction,
+  getOwnSessionLogAction,
+  listOwnSessionLogsAction,
 } from "@/lib/training/actions";
 import {
   HEALTH_CONSENT_REQUIRED,
@@ -31,9 +39,13 @@ import {
 } from "@/lib/training/errors";
 import {
   CUSTOMIZED_SESSION_CREATED,
+  SESSION_LOG_CREATED,
+  SESSION_LOG_DELETED,
+  SESSION_LOG_UPDATED,
   TRAINING_SESSION_DELETED,
   TRAINING_SESSION_UPDATED,
   TRAINING_TEMPLATE_ASSIGNED,
+  VOLUME_ALERT,
 } from "@/lib/training/types";
 import { notify } from "@/lib/notifications/notify";
 import { InMemoryTrainingRepository } from "../../support/in-memory-training-repository";
@@ -56,8 +68,20 @@ vi.mock("@/lib/permissions/require-org-role", () => ({
   requireOrgRole: vi.fn(),
 }));
 
+vi.mock("@/lib/permissions/require-auth", () => ({
+  requireAuth: vi.fn(),
+}));
+
 vi.mock("@/lib/notifications/notify", () => ({
   notify: vi.fn(),
+}));
+
+vi.mock("@/lib/analytics/volume-trend", () => ({
+  calculateVolumeTrend: vi.fn(),
+}));
+
+vi.mock("@/lib/gdpr/audit", () => ({
+  recordAudit: vi.fn(),
 }));
 
 class NextNavigationSignal extends Error {
@@ -95,6 +119,12 @@ describe("Training Server Actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(calculateVolumeTrend).mockResolvedValue({
+      currentWeekMeters: 10000,
+      previousWeekMeters: 10000,
+      deltaPercent: 0,
+      volumeAlertTriggered: false,
+    });
     repo = new InMemoryTrainingRepository();
     repoHolder.current = repo;
 
@@ -1021,7 +1051,18 @@ describe("Training Server Actions", () => {
       });
       expect(created.success).toBe(true);
       if (!created.success) return;
-      expect(created.data.rpe).toBe(7);
+      expect(created.data.log.rpe).toBe(7);
+      expect(created.data.volumeAlertTriggered).toBe(false);
+      expect(notify).toHaveBeenCalledWith(expect.anything(), {
+        userId: MANAGER_USER.id,
+        type: SESSION_LOG_CREATED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        },
+      });
 
       // Duplicate create -> { success: false, code: SESSION_LOG_ALREADY_EXISTS }
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
@@ -1036,7 +1077,14 @@ describe("Training Server Actions", () => {
         code: SESSION_LOG_ALREADY_EXISTS,
       });
 
-      // Update action validates role and updates metrics
+      // Update action validates role, updates metrics, and returns Volume Alert when > 10%
+      vi.mocked(calculateVolumeTrend).mockResolvedValueOnce({
+        currentWeekMeters: 15000,
+        previousWeekMeters: 10000,
+        deltaPercent: 50,
+        volumeAlertTriggered: true,
+      });
+      vi.mocked(notify).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1050,9 +1098,41 @@ describe("Training Server Actions", () => {
       );
       expect(updated.success).toBe(true);
       if (updated.success) {
-        expect(updated.data.distanceM).toBe(11000);
-        expect(updated.data.rpe).toBe(7);
+        expect(updated.data.log.distanceM).toBe(11000);
+        expect(updated.data.log.rpe).toBe(7);
+        expect(updated.data.volumeAlertTriggered).toBe(true);
+        expect(updated.data.volumeTrend?.deltaPercent).toBe(50);
       }
+      expect(notify).toHaveBeenCalledWith(expect.anything(), {
+        userId: MANAGER_USER.id,
+        type: SESSION_LOG_UPDATED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        },
+      });
+      expect(notify).toHaveBeenCalledWith(expect.anything(), {
+        userId: ATHLETE_USER.id,
+        type: VOLUME_ALERT,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        },
+      });
+      expect(notify).toHaveBeenCalledWith(expect.anything(), {
+        userId: MANAGER_USER.id,
+        type: VOLUME_ALERT,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        },
+      });
 
       // Validation error on update (incomplete without clearing RPE) -> { success: false, error }
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
@@ -1064,7 +1144,8 @@ describe("Training Server Actions", () => {
       });
       expect(invalidUpdate.success).toBe(false);
 
-      // Delete action validates role and deletes log
+      // Delete action validates role, deletes log, and notifies Manager
+      vi.mocked(notify).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1075,6 +1156,16 @@ describe("Training Server Actions", () => {
         ORG_ROLES["sessionMetrics.write"]
       );
       expect(deleted).toEqual({ success: true, data: undefined });
+      expect(notify).toHaveBeenCalledWith(expect.anything(), {
+        userId: MANAGER_USER.id,
+        type: SESSION_LOG_DELETED,
+        payload: {
+          orgId: ORG_A,
+          sessionId: groupSession.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        },
+      });
     });
 
     it("supports createFreeSessionWithLogAction and translates health consent and validation errors", async () => {
@@ -1106,6 +1197,13 @@ describe("Training Server Actions", () => {
       });
       expect(invalidRpe.success).toBe(false);
 
+      vi.mocked(notify).mockClear();
+      vi.mocked(calculateVolumeTrend).mockResolvedValueOnce({
+        currentWeekMeters: 16200,
+        previousWeekMeters: 10000,
+        deltaPercent: 62,
+        volumeAlertTriggered: true,
+      });
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1124,6 +1222,28 @@ describe("Training Server Actions", () => {
       if (created.success) {
         expect(created.data.session.origin).toBe("free");
         expect(created.data.log.rpe).toBe(6);
+        expect(created.data.volumeAlertTriggered).toBe(true);
+        const expectedPayload = {
+          orgId: ORG_A,
+          sessionId: created.data.session.id,
+          sessionLogId: created.data.log.id,
+          athleteId: ATHLETE_USER.id,
+        };
+        expect(notify).toHaveBeenCalledWith(expect.anything(), {
+          userId: MANAGER_USER.id,
+          type: SESSION_LOG_CREATED,
+          payload: expectedPayload,
+        });
+        expect(notify).toHaveBeenCalledWith(expect.anything(), {
+          userId: ATHLETE_USER.id,
+          type: VOLUME_ALERT,
+          payload: expectedPayload,
+        });
+        expect(notify).toHaveBeenCalledWith(expect.anything(), {
+          userId: MANAGER_USER.id,
+          type: VOLUME_ALERT,
+          payload: expectedPayload,
+        });
       }
     });
 
@@ -1197,6 +1317,219 @@ describe("Training Server Actions", () => {
 
       expect(forbidden).toHaveBeenCalledTimes(1);
       expect(notFound).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("SessionLog read actions and AuditLog (#143)", () => {
+    const GROUP_1 = "grp-1430-1111-1111-111111111111";
+    const OTHER_ATHLETE = "usr-ath2-4444-4444-444444444444";
+
+    beforeEach(() => {
+      repo.addGroup(ORG_A, GROUP_1);
+      repo.addAthleteToGroup(ATHLETE_USER.id, GROUP_1);
+      repo.addMember(ORG_A, OTHER_ATHLETE, "athlete");
+      repo.addAthleteToGroup(OTHER_ATHLETE, GROUP_1);
+      repo.setHealthConsent(ATHLETE_USER.id, new Date("2026-11-01T00:00:00Z"));
+    });
+
+    it("covers getSessionLogAction, listSessionLogsForSessionAction, and listAthleteSessionLogsAction with sessionMetrics.read and Manager audit", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-12-10T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      const createdLog = await repo.createSessionLog({
+        orgId: ORG_A,
+        sessionId: groupSession.id,
+        athleteId: ATHLETE_USER.id,
+        completed: true,
+        rpe: 8,
+        distanceM: 10000,
+        durationS: 3000,
+        extra: null,
+      });
+
+      // Athlete reads own log -> no AuditLog
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const ownRead = await getSessionLogAction(ORG_A, groupSession.id);
+      expect(requireOrgRole).toHaveBeenCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.read"]
+      );
+      expect(ownRead.success).toBe(true);
+      if (ownRead.success) {
+        expect(ownRead.data?.id).toBe(createdLog.id);
+      }
+      expect(recordAudit).not.toHaveBeenCalled();
+
+      // Athlete lists own log for session -> returns [ownLog], no AuditLog
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: ATHLETE_USER,
+        role: "athlete",
+      });
+      const athleteBySession = await listSessionLogsForSessionAction(
+        ORG_A,
+        groupSession.id
+      );
+      expect(athleteBySession.success).toBe(true);
+      if (athleteBySession.success) {
+        expect(athleteBySession.data.map((l) => l.id)).toEqual([createdLog.id]);
+      }
+      expect(recordAudit).not.toHaveBeenCalled();
+
+      // Manager omitting athleteId on a group Template Session or listAthleteSessionLogs -> { success: false, error }
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const missingAthleteSingle = await getSessionLogAction(
+        ORG_A,
+        groupSession.id
+      );
+      expect(missingAthleteSingle.success).toBe(false);
+
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const missingAthleteList = await listAthleteSessionLogsAction(ORG_A);
+      expect(missingAthleteList.success).toBe(false);
+      expect(recordAudit).not.toHaveBeenCalled();
+
+      // Manager reads Athlete's log with RPE -> writes AuditLog
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const mgrRead = await getSessionLogAction(
+        ORG_A,
+        groupSession.id,
+        ATHLETE_USER.id
+      );
+      expect(mgrRead.success).toBe(true);
+      expect(recordAudit).toHaveBeenCalledTimes(1);
+      expect(recordAudit).toHaveBeenCalledWith(expect.anything(), {
+        actorId: MANAGER_USER.id,
+        actorRole: "manager",
+        subjectId: ATHLETE_USER.id,
+        action: "read",
+        resource: "session_log",
+        resourceId: createdLog.id,
+      });
+
+      // Manager lists logs for session -> writes AuditLog
+      vi.mocked(recordAudit).mockClear();
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const bySession = await listSessionLogsForSessionAction(
+        ORG_A,
+        groupSession.id
+      );
+      expect(requireOrgRole).toHaveBeenLastCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.read"]
+      );
+      expect(bySession.success).toBe(true);
+      if (bySession.success) {
+        expect(bySession.data.map((l) => l.id)).toEqual([createdLog.id]);
+      }
+      expect(recordAudit).toHaveBeenCalledTimes(1);
+
+      // Manager lists logs for athlete -> writes AuditLog
+      vi.mocked(recordAudit).mockClear();
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const byAthlete = await listAthleteSessionLogsAction(
+        ORG_A,
+        ATHLETE_USER.id
+      );
+      expect(requireOrgRole).toHaveBeenLastCalledWith(
+        ORG_A,
+        ORG_ROLES["sessionMetrics.read"]
+      );
+      expect(byAthlete.success).toBe(true);
+      if (byAthlete.success) {
+        expect(byAthlete.data.map((l) => l.id)).toEqual([createdLog.id]);
+      }
+      expect(recordAudit).toHaveBeenCalledTimes(1);
+
+      // Admin / outsider rejected by requireOrgRole -> 404 (no AuditLog)
+      vi.mocked(recordAudit).mockClear();
+      vi.mocked(requireOrgRole).mockImplementationOnce(() => {
+        notFound();
+      });
+      await expect(
+        getSessionLogAction(ORG_A, groupSession.id, ATHLETE_USER.id)
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(recordAudit).not.toHaveBeenCalled();
+
+      // Athlete trying to read another Athlete's log -> 404
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: OTHER_ATHLETE
+          ? { ...ATHLETE_USER, id: OTHER_ATHLETE }
+          : ATHLETE_USER,
+        role: "athlete",
+      });
+      await expect(
+        listAthleteSessionLogsAction(ORG_A, ATHLETE_USER.id)
+      ).rejects.toThrow("NEXT_NOT_FOUND");
+    });
+
+    it("covers getOwnSessionLogAction and listOwnSessionLogsAction via requireAuth even after leaving the club (#2)", async () => {
+      const freeSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-11T08:00:00.000Z"),
+        athleteId: ATHLETE_USER.id,
+      });
+      const createdLog = await repo.createSessionLog({
+        orgId: ORG_A,
+        sessionId: freeSession.id,
+        athleteId: ATHLETE_USER.id,
+        completed: true,
+        rpe: 7,
+        distanceM: 7000,
+        durationS: 2100,
+        extra: null,
+      });
+
+      // Athlete leaves the club
+      repo.removeMember(ORG_A, ATHLETE_USER.id);
+
+      vi.mocked(requireAuth).mockResolvedValueOnce(ATHLETE_USER);
+      const ownSingle = await getOwnSessionLogAction(ORG_A, freeSession.id);
+      expect(requireAuth).toHaveBeenCalledTimes(1);
+      expect(ownSingle.success).toBe(true);
+      if (ownSingle.success) {
+        expect(ownSingle.data.id).toBe(createdLog.id);
+      }
+
+      vi.mocked(requireAuth).mockResolvedValueOnce(ATHLETE_USER);
+      const ownList = await listOwnSessionLogsAction();
+      expect(ownList.success).toBe(true);
+      if (ownList.success) {
+        expect(ownList.data.map((l) => l.id)).toEqual([createdLog.id]);
+      }
+      expect(recordAudit).not.toHaveBeenCalled();
+
+      // Another user calling getOwnSessionLogAction on a session they did not log -> 404
+      vi.mocked(requireAuth).mockResolvedValueOnce({
+        ...ATHLETE_USER,
+        id: OTHER_ATHLETE,
+      });
+      await expect(
+        getOwnSessionLogAction(ORG_A, freeSession.id)
+      ).rejects.toThrow("NEXT_NOT_FOUND");
     });
   });
 });
