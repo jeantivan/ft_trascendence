@@ -2,7 +2,7 @@
 
 > **Proyecto académico de 42.** Los datos identificativos del responsable y de contacto son ficticios y se utilizan exclusivamente para este ejercicio; no identifican a una empresa real responsable de este servicio.
 
-**Última actualización:** 24 de octubre de 2026
+**Última actualización:** 4 de diciembre de 2026
 
 ## 1. Quiénes somos y qué aceptas
 
@@ -61,7 +61,7 @@ El tratamiento de tus datos personales se rige por la [Política de Privacidad](
 - Para registrar RPE o recibir Feedback te pedimos un consentimiento explícito aparte, que no se da al aceptar estos términos. Puedes retirarlo en Ajustes > Privacidad.
 - Tus estadísticas de Club Profile solo se muestran si tú las activas.
 - El chat de un Event lo administran los Managers.
-- Ante una denuncia, el Admin puede ver los mensajes afectados y solo esos. Cada consulta queda registrada.
+- Ante una denuncia, el Admin puede ver la conversación afectada (para valorar el contexto del mensaje denunciado), y ninguna otra. Cada consulta queda registrada.
 
 ## 6. Contenido que publicas
 
@@ -94,7 +94,7 @@ Hay dos canales:
 - **Dentro de la plataforma:** cualquier usuario con sesión iniciada puede denunciar contenido que ya puede ver: mensajes del chat de un Event en el que participa, mensajes privados con sus Contacts y perfiles a los que tiene acceso. Antes de registrar la denuncia, la plataforma comprueba en el servidor que tienes acceso a ese contenido.
 - **Por email:** si no tienes cuenta o quieres enviar una notificación legal de contenido presuntamente ilícito (art. 16 DSA), escribe a abuse@stridesync.fit.
 
-Una vez recibida una denuncia, el Admin revisa los mensajes afectados, tanto los del denunciante como los del usuario denunciado, y solo esos.
+Una vez recibida una denuncia, el Admin revisa la conversación afectada por la denuncia (tanto los mensajes del denunciante como los del resto de participantes de esa conversación), para valorar el contexto del mensaje denunciado.
 
 ## 8. Moderación
 
