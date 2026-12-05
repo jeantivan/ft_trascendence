@@ -15,7 +15,7 @@ import {
   MANDATORY_TYPES,
   notificationText,
 } from "@/lib/notifications/catalog";
-import { listAccessesToUser, recordAudit } from "@/lib/gdpr/audit";
+import { listAccessesToUser, recordAudits } from "@/lib/gdpr/audit";
 import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
 import {
   CUSTOMIZED_SESSION_ALREADY_EXISTS,
@@ -1636,7 +1636,7 @@ describe("Integration: PrismaTrainingRepository", () => {
     ).toBe(0);
   });
 
-  it("writes AuditLog rows in the same Postgres transaction on Manager SessionLog reads (RPE & cardiac), exposes them in listAccessesToUser (#36), and never audits Athlete or ex-member reads (#143)", async () => {
+  it("writes batched AuditLog rows in the same Postgres transaction on Manager reads (RPE & cardiac), exposes them in listAccessesToUser (#36), and skips Athlete/Admin/no-health reads (#143)", async () => {
     const adminUser = await prisma.user.create({
       data: {
         email: `${PREFIX}admin-143@test.com`,
@@ -1654,7 +1654,7 @@ describe("Integration: PrismaTrainingRepository", () => {
 
     const trainingService = new TrainingService(repo, notify, {
       calculateVolumeTrend,
-      recordAudit,
+      recordAudits,
     });
 
     const groupSession = await prisma.trainingSession.create({
@@ -1761,7 +1761,7 @@ describe("Integration: PrismaTrainingRepository", () => {
     );
     expect(readNoHealth?.id).toBe(ath2NoHealth.log.id);
 
-    // Manager listing all logs of athleteId (1 RPE + 1 cardiac-only) writes 2 more AuditLog rows
+    // Manager listing all logs of athleteId (1 RPE + 1 cardiac-only) writes 2 AuditLog rows in one batch
     const listedAthlete = await trainingService.listAthleteSessionLogs(
       manager1Id,
       orgId,
@@ -1836,6 +1836,61 @@ describe("Integration: PrismaTrainingRepository", () => {
         actor_role: "manager",
       });
     }
+  });
+
+  it("revokes Manager access when an Athlete leaves, preserves ex-member reads, restores audited access on rejoin, and rolls back on audit failure (#143)", async () => {
+    await prisma.user.updateMany({
+      where: { id: { in: [athleteId, secondAthleteId] } },
+      data: {
+        healthConsentAt: new Date("2026-10-01T00:00:00.000Z"),
+        healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+      },
+    });
+
+    const trainingService = new TrainingService(repo, notify, {
+      calculateVolumeTrend,
+      recordAudits,
+    });
+
+    const groupSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-11-10T08:00:00.000Z"),
+        groupId: secondGroupId,
+      },
+    });
+    const ath1WithRpe = await trainingService.createSessionLog(
+      athleteId,
+      orgId,
+      groupSession.id,
+      {
+        completed: true,
+        rpe: 9,
+        distanceM: 10000,
+        performedAt: "2026-11-10T10:00:00.000Z",
+      }
+    );
+    const ath2NoHealth = await trainingService.createSessionLog(
+      secondAthleteId,
+      orgId,
+      groupSession.id,
+      {
+        completed: true,
+        rpe: null,
+        distanceM: 9500,
+        performedAt: "2026-11-10T11:00:00.000Z",
+      }
+    );
+    await trainingService.createFreeSessionWithLog(athleteId, orgId, {
+      sessionType: "rodaje",
+      scheduledAt: "2026-11-11",
+      completed: true,
+      rpe: null,
+      distanceM: 7000,
+      extra: { avg_heart_rate_bpm: 152 },
+    });
 
     // Athlete leaves the club: Athlete still reads own logs without audit; Manager loses access (0 new audits)
     await prisma.groupMember.deleteMany({
@@ -1876,7 +1931,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       await prisma.auditLog.count({
         where: { actorId: manager1Id, resource: "session_log" },
       })
-    ).toBe(4);
+    ).toBe(0);
 
     // Athlete rejoins the club (#2): Manager regains access and reads are audited again
     await prisma.membership.create({
@@ -1893,13 +1948,13 @@ describe("Integration: PrismaTrainingRepository", () => {
       await prisma.auditLog.count({
         where: { actorId: manager1Id, resource: "session_log" },
       })
-    ).toBe(5);
+    ).toBe(1);
 
-    // If recordAudit fails inside the transaction, Manager gets the error and no partial row is written
+    // If recordAudits fails inside the transaction, Manager gets the error and no partial row is written
     const failingAuditService = new TrainingService(repo, notify, {
       calculateVolumeTrend,
-      recordAudit: async (tx, entry) => {
-        await recordAudit(tx, entry);
+      recordAudits: async (tx, entries) => {
+        await recordAudits(tx, entries);
         throw new Error("audit_tx_rollback");
       },
     });
@@ -1915,10 +1970,10 @@ describe("Integration: PrismaTrainingRepository", () => {
       await prisma.auditLog.count({
         where: { actorId: manager1Id, resource: "session_log" },
       })
-    ).toBe(5);
+    ).toBe(1);
   });
 
-  it("integrates real calculateVolumeTrend and notifications (without RPE) across create, update, delete, and one-step Free Session (#143)", async () => {
+  it("evaluates real calculateVolumeTrend at exact +10% vs >10% on create and update, preserves Manager Feedback, and emits notifications without RPE (#143)", async () => {
     await prisma.user.update({
       where: { id: athleteId },
       data: {
@@ -1944,7 +1999,7 @@ describe("Integration: PrismaTrainingRepository", () => {
 
     const trainingService = new TrainingService(repo, notify, {
       calculateVolumeTrend,
-      recordAudit,
+      recordAudits,
     });
 
     // Previous week (Mon 12 Oct - Sun 18 Oct 2026 in Europe/Madrid): 10 000 m completed
@@ -2026,7 +2081,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       },
     });
 
-    // 2) Update distanceM from 11 000 m -> 12 000 m (+20%) -> triggers Volume Alert + notifications without RPE
+    // 2) Update distanceM from 11 000 m -> 12 000 m (crosses +10% -> +20%) -> triggers Volume Alert + notifications without RPE
     await prisma.notification.deleteMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
     });
@@ -2069,8 +2124,208 @@ describe("Integration: PrismaTrainingRepository", () => {
       where: { id: existingFeedback.id },
     });
     expect(feedbackAfterUpdate?.body).toBe("Gran progresión aeróbica");
+  });
 
-    // 3) Update to completed: false (keeping distanceM: 12000) -> skips Volume Alert; flipping back to completed: true triggers Volume Alert again
+  it("does not emit duplicate Volume Alerts on subsequent runs, distance decreases, or RPE-only edits in an already >10% week (#143)", async () => {
+    await prisma.user.update({
+      where: { id: athleteId },
+      data: {
+        healthConsentAt: new Date("2026-10-01T00:00:00.000Z"),
+        healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+      },
+    });
+    await prisma.user.update({
+      where: { id: manager2Id },
+      data: { notificationsEnabled: false },
+    });
+
+    const trainingService = new TrainingService(repo, notify, {
+      calculateVolumeTrend,
+      recordAudits,
+    });
+
+    // Previous week: 10 000 m; first run in current week: 14 000 m (+40%, crosses threshold once)
+    await trainingService.createFreeSessionWithLog(athleteId, orgId, {
+      sessionType: "rodaje",
+      scheduledAt: "2026-10-14",
+      completed: true,
+      rpe: 5,
+      distanceM: 10000,
+      performedAt: "2026-10-14T10:00:00.000Z",
+    });
+    const firstRun = await trainingService.createFreeSessionWithLog(
+      athleteId,
+      orgId,
+      {
+        sessionType: "tirada_larga",
+        scheduledAt: "2026-10-21",
+        completed: true,
+        rpe: 7,
+        distanceM: 14000,
+        performedAt: "2026-10-21T10:00:00.000Z",
+      }
+    );
+    expect(firstRun.volumeAlertTriggered).toBe(true);
+
+    // 1) Adding a second run (3 000 m -> 17 000 m) in the same already-alerted week does NOT re-trigger
+    await prisma.notification.deleteMany({
+      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+    });
+    const secondRun = await trainingService.createFreeSessionWithLog(
+      athleteId,
+      orgId,
+      {
+        sessionType: "fartlek",
+        scheduledAt: "2026-10-23",
+        completed: true,
+        rpe: 8,
+        distanceM: 3000,
+        performedAt: "2026-10-23T10:00:00.000Z",
+      }
+    );
+    expect(secondRun.volumeAlertTriggered).toBe(false);
+    expect(secondRun.volumeTrend?.currentWeekMeters).toBe(17000);
+    expect(
+      (
+        await prisma.notification.findMany({
+          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+        })
+      ).map((n) => [n.userId, n.type])
+    ).toEqual([[manager1Id, SESSION_LOG_CREATED]]);
+
+    // 2) Decreasing distance (14 000 m -> 12 000 m, still 15 000 m > +10%) does NOT re-trigger
+    await prisma.notification.deleteMany({
+      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+    });
+    const decreased = await trainingService.updateSessionLog(
+      athleteId,
+      orgId,
+      firstRun.session.id,
+      { distanceM: 12000 }
+    );
+    expect(decreased.volumeAlertTriggered).toBe(false);
+    expect(decreased.volumeTrend?.currentWeekMeters).toBe(15000);
+    expect(
+      (
+        await prisma.notification.findMany({
+          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+        })
+      ).map((n) => [n.userId, n.type])
+    ).toEqual([[manager1Id, SESSION_LOG_UPDATED]]);
+
+    // 3) Editing only RPE returns volumeAlertTriggered: false and emits SESSION_LOG_UPDATED only
+    await prisma.notification.deleteMany({
+      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+    });
+    const rpeOnlyUpdate = await trainingService.updateSessionLog(
+      athleteId,
+      orgId,
+      firstRun.session.id,
+      { rpe: 8 }
+    );
+    expect(rpeOnlyUpdate.volumeAlertTriggered).toBe(false);
+    expect(rpeOnlyUpdate.volumeTrend?.currentWeekMeters).toBe(15000);
+    expect(
+      (
+        await prisma.notification.findMany({
+          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+        })
+      ).map((n) => [n.userId, n.type])
+    ).toEqual([[manager1Id, SESSION_LOG_UPDATED]]);
+  });
+
+  it("handles completed toggle and moving performedAt across weeks with real calculateVolumeTrend (#143)", async () => {
+    await prisma.user.update({
+      where: { id: athleteId },
+      data: {
+        healthConsentAt: new Date("2026-10-01T00:00:00.000Z"),
+        healthConsentVersion: CURRENT_HEALTH_CONSENT_VERSION,
+      },
+    });
+    await prisma.user.update({
+      where: { id: manager2Id },
+      data: { notificationsEnabled: false },
+    });
+
+    const trainingService = new TrainingService(repo, notify, {
+      calculateVolumeTrend,
+      recordAudits,
+    });
+
+    // Previous week: 10 000 m + 5 000 m = 15 000 m
+    await trainingService.createFreeSessionWithLog(athleteId, orgId, {
+      sessionType: "rodaje",
+      scheduledAt: "2026-10-14",
+      completed: true,
+      rpe: 5,
+      distanceM: 10000,
+      performedAt: "2026-10-14T10:00:00.000Z",
+    });
+    const movablePrevWeekRun = await trainingService.createFreeSessionWithLog(
+      athleteId,
+      orgId,
+      {
+        sessionType: "rodaje",
+        scheduledAt: "2026-10-15",
+        completed: true,
+        rpe: 6,
+        distanceM: 5000,
+        performedAt: "2026-10-15T10:00:00.000Z",
+      }
+    );
+
+    const currentWeekSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "template",
+        sessionType: "tirada_larga",
+        scheduledAt: new Date("2026-10-21T08:00:00.000Z"),
+        groupId,
+      },
+    });
+    await trainingService.createSessionLog(
+      athleteId,
+      orgId,
+      currentWeekSession.id,
+      {
+        completed: true,
+        rpe: 8,
+        distanceM: 12000,
+        performedAt: "2026-10-21T10:00:00.000Z",
+      }
+    );
+
+    // 1) Moving the 5 000 m run from previous week (15k -> 10k) into current week (12k -> 17k) crosses -20% -> +70%
+    await prisma.notification.deleteMany({
+      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+    });
+    const movedWeek = await trainingService.updateSessionLog(
+      athleteId,
+      orgId,
+      movablePrevWeekRun.session.id,
+      { performedAt: "2026-10-22T10:00:00.000Z" }
+    );
+    expect(movedWeek.volumeAlertTriggered).toBe(true);
+    expect(movedWeek.volumeTrend).toEqual({
+      currentWeekMeters: 17000,
+      previousWeekMeters: 10000,
+      deltaPercent: 70,
+      volumeAlertTriggered: true,
+    });
+    expect(
+      (
+        await prisma.notification.findMany({
+          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+          orderBy: { id: "asc" },
+        })
+      ).map((n) => [n.userId, n.type])
+    ).toEqual([
+      [manager1Id, SESSION_LOG_UPDATED],
+      [athleteId, VOLUME_ALERT],
+      [manager1Id, VOLUME_ALERT],
+    ]);
+
+    // 2) Marking currentWeekSession incomplete drops current week to 5 000 m (<= 10%) and skips calculateVolumeTrend
     await prisma.notification.deleteMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
     });
@@ -2094,6 +2349,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       ).map((n) => [n.userId, n.type])
     ).toEqual([[manager1Id, SESSION_LOG_UPDATED]]);
 
+    // 3) Flipping completed back to true (5 000 m -> 17 000 m vs 10 000 m) crosses >10% again
     await prisma.notification.deleteMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
     });
@@ -2116,96 +2372,40 @@ describe("Integration: PrismaTrainingRepository", () => {
       [athleteId, VOLUME_ALERT],
       [manager1Id, VOLUME_ALERT],
     ]);
+  });
 
-    // 4) Update moving performedAt into a week whose previous week has 10 000 m triggers Volume Alert cleanly
-    const previousWeekFree = await trainingService.createFreeSessionWithLog(
-      athleteId,
-      orgId,
-      {
-        sessionType: "rodaje",
-        scheduledAt: "2026-10-15",
-        completed: true,
-        rpe: 6,
-        distanceM: 5000,
-        performedAt: "2026-10-15T10:00:00.000Z",
-      }
-    );
-    // Moving that 5 000 m run from previous week (15 000 -> 10 000) into current week (12 000 -> 17 000) crosses +70%
-    await prisma.notification.deleteMany({
-      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
-    });
-    const movedWeek = await trainingService.updateSessionLog(
-      athleteId,
-      orgId,
-      previousWeekFree.session.id,
-      { performedAt: "2026-10-22T10:00:00.000Z" }
-    );
-    expect(movedWeek.volumeAlertTriggered).toBe(true);
-    expect(movedWeek.volumeTrend).toEqual({
-      currentWeekMeters: 17000,
-      previousWeekMeters: 10000,
-      deltaPercent: 70,
-      volumeAlertTriggered: true,
+  it("notifies Managers on deleteSessionLog and cascading deleteFreeSession, and rolls back on notifier failure (#143)", async () => {
+    await prisma.user.update({
+      where: { id: manager2Id },
+      data: { notificationsEnabled: false },
     });
 
-    // 5) One-step Free Session + Log in current week triggers real calculateVolumeTrend + notifications
-    await prisma.notification.deleteMany({
-      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
+    const trainingService = new TrainingService(repo, notify, {
+      calculateVolumeTrend,
+      recordAudits,
     });
-    const oneStepFree = await trainingService.createFreeSessionWithLog(
+
+    const freeToDeleteLog = await trainingService.createFreeSessionWithLog(
       athleteId,
       orgId,
       {
         sessionType: "fartlek",
         scheduledAt: "2026-10-23",
         completed: true,
-        rpe: 8,
-        distanceM: 3000,
+        rpe: null,
+        distanceM: 5000,
         performedAt: "2026-10-23T10:00:00.000Z",
       }
     );
-    expect(oneStepFree.volumeAlertTriggered).toBe(true);
-    expect(oneStepFree.volumeTrend?.currentWeekMeters).toBe(20000);
-    expect(
-      (
-        await prisma.notification.findMany({
-          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
-          orderBy: { id: "asc" },
-        })
-      ).map((n) => [n.userId, n.type])
-    ).toEqual([
-      [manager1Id, SESSION_LOG_CREATED],
-      [athleteId, VOLUME_ALERT],
-      [manager1Id, VOLUME_ALERT],
-    ]);
 
-    // 6) Delete SessionLog emits SESSION_LOG_DELETED to active Managers only (never VOLUME_ALERT),
-    //    and non-volume update (RPE only) returns volumeAlertTriggered without re-notifying VOLUME_ALERT
-    await prisma.notification.deleteMany({
-      where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
-    });
-    const rpeOnlyUpdate = await trainingService.updateSessionLog(
-      athleteId,
-      orgId,
-      currentWeekSession.id,
-      { rpe: 8 }
-    );
-    expect(rpeOnlyUpdate.volumeAlertTriggered).toBe(true);
-    expect(
-      (
-        await prisma.notification.findMany({
-          where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
-        })
-      ).map((n) => [n.userId, n.type])
-    ).toEqual([[manager1Id, SESSION_LOG_UPDATED]]);
-
+    // 1) deleteSessionLog emits SESSION_LOG_DELETED to active Managers only
     await prisma.notification.deleteMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
     });
     await trainingService.deleteSessionLog(
       athleteId,
       orgId,
-      oneStepFree.session.id
+      freeToDeleteLog.session.id
     );
     const afterDeleteNotifs = await prisma.notification.findMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
@@ -2215,12 +2415,12 @@ describe("Integration: PrismaTrainingRepository", () => {
     ]);
     expect(afterDeleteNotifs[0].payload).toEqual({
       orgId,
-      sessionId: oneStepFree.session.id,
-      sessionLogId: oneStepFree.log.id,
+      sessionId: freeToDeleteLog.session.id,
+      sessionLogId: freeToDeleteLog.log.id,
       athleteId,
     });
 
-    // 6b) Deleting a logged Free Session directly also emits SESSION_LOG_DELETED for its cascaded SessionLog
+    // 2) Deleting a logged Free Session directly also emits SESSION_LOG_DELETED for its cascaded SessionLog
     const loggedFreeToDelete = await trainingService.createFreeSessionWithLog(
       athleteId,
       orgId,
@@ -2254,19 +2454,31 @@ describe("Integration: PrismaTrainingRepository", () => {
       athleteId,
     });
 
-    // 7) Transactional rollback in Postgres when notifier fails on updateSessionLog and deleteSessionLog
+    // 3) Transactional rollback in Postgres when notifier fails on updateSessionLog and deleteSessionLog
+    const persisted = await trainingService.createFreeSessionWithLog(
+      athleteId,
+      orgId,
+      {
+        sessionType: "rodaje",
+        scheduledAt: "2026-10-25",
+        completed: true,
+        rpe: null,
+        distanceM: 12000,
+        performedAt: "2026-10-25T10:00:00.000Z",
+      }
+    );
     const failingNotifyService = new TrainingService(
       repo,
       async () => {
         throw new Error("db_notify_rollback");
       },
-      { calculateVolumeTrend, recordAudit }
+      { calculateVolumeTrend, recordAudits }
     );
     await expect(
       failingNotifyService.updateSessionLog(
         athleteId,
         orgId,
-        currentWeekSession.id,
+        persisted.session.id,
         { distanceM: 99999 }
       )
     ).rejects.toThrow("db_notify_rollback");
@@ -2275,7 +2487,7 @@ describe("Integration: PrismaTrainingRepository", () => {
         await prisma.sessionLog.findUnique({
           where: {
             sessionId_athleteId: {
-              sessionId: currentWeekSession.id,
+              sessionId: persisted.session.id,
               athleteId,
             },
           },
@@ -2287,14 +2499,14 @@ describe("Integration: PrismaTrainingRepository", () => {
       failingNotifyService.deleteSessionLog(
         athleteId,
         orgId,
-        currentWeekSession.id
+        persisted.session.id
       )
     ).rejects.toThrow("db_notify_rollback");
     expect(
       await prisma.sessionLog.findUnique({
         where: {
           sessionId_athleteId: {
-            sessionId: currentWeekSession.id,
+            sessionId: persisted.session.id,
             athleteId,
           },
         },
@@ -2374,13 +2586,13 @@ describe("Integration: PrismaTrainingRepository", () => {
             await gatePromise;
             return trend;
           },
-          recordAudit,
+          recordAudits,
         }
       );
       const serviceB = new TrainingService(
         new PrismaTrainingRepository(clientB.db),
         notify,
-        { calculateVolumeTrend, recordAudit }
+        { calculateVolumeTrend, recordAudits }
       );
 
       const writeA = harness.track(
@@ -2534,7 +2746,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       const createService = new TrainingService(
         new PrismaTrainingRepository(createClient.db),
         notify,
-        { calculateVolumeTrend, recordAudit }
+        { calculateVolumeTrend, recordAudits }
       );
       const createOp = harness.track(
         createService.createSessionLog(athleteId, orgId, newSession.id, {
@@ -2570,6 +2782,140 @@ describe("Integration: PrismaTrainingRepository", () => {
     });
 
     // Because deleteSessionLog committed first, createSessionLog sees 6 000 m (NOT 12 000 m) -> no false Volume Alert!
+    expect(createResult.volumeAlertTriggered).toBe(false);
+    expect(createResult.volumeTrend?.currentWeekMeters).toBe(6000);
+    expect(
+      await prisma.notification.count({
+        where: {
+          userId: { in: [athleteId, manager1Id, manager2Id] },
+          type: VOLUME_ALERT,
+        },
+      })
+    ).toBe(0);
+  });
+
+  it("serializes deleteFreeSession (cascading SessionLog) and concurrent createSessionLog on users(id) FOR NO KEY UPDATE so a concurrently deleted Free Session does not cause a false Volume Alert", async () => {
+    const prevSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-10-14T08:00:00.000Z"),
+        athleteId,
+      },
+    });
+    await prisma.sessionLog.create({
+      data: {
+        sessionId: prevSession.id,
+        athleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 10000,
+        performedAt: new Date("2026-10-14T10:00:00.000Z"),
+      },
+    });
+
+    const freeToDelete = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "free",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-10-21T07:00:00.000Z"),
+        athleteId,
+      },
+    });
+    await prisma.sessionLog.create({
+      data: {
+        sessionId: freeToDelete.id,
+        athleteId,
+        completed: true,
+        rpe: null,
+        distanceM: 6000,
+        performedAt: new Date("2026-10-21T08:00:00.000Z"),
+      },
+    });
+
+    const newSession = await prisma.trainingSession.create({
+      data: {
+        orgId,
+        origin: "free",
+        sessionType: "intervalos",
+        scheduledAt: new Date("2026-10-21T17:00:00.000Z"),
+        athleteId,
+      },
+    });
+
+    let openGate!: () => void;
+    const gatePromise = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let reportPid!: (pid: number) => void;
+    const pidPromise = new Promise<number>((resolve) => {
+      reportPid = resolve;
+    });
+
+    const createResult = await withLockHarness(async (harness) => {
+      const deleteClient = harness.client("delete-free-volume-holder", {
+        transactionTimeoutMs: 15_000,
+      });
+      const createClient = harness.client("create-after-free-waiter", {
+        transactionTimeoutMs: 15_000,
+      });
+
+      const deleteOp = harness.track(
+        new PrismaTrainingRepository(deleteClient.db).deleteFreeSession(
+          orgId,
+          athleteId,
+          freeToDelete.id,
+          async (_deleted, tx) => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid
+            `;
+            reportPid(pid);
+            await gatePromise;
+          }
+        )
+      );
+
+      const holderPid = await pidPromise;
+      const createService = new TrainingService(
+        new PrismaTrainingRepository(createClient.db),
+        notify,
+        { calculateVolumeTrend, recordAudits }
+      );
+      const createOp = harness.track(
+        createService.createSessionLog(athleteId, orgId, newSession.id, {
+          completed: true,
+          rpe: null,
+          distanceM: 6000,
+          performedAt: "2026-10-21T18:00:00.000Z",
+        })
+      );
+
+      try {
+        await harness.waitUntilWaiting(
+          {
+            pid: holderPid,
+            applicationName: deleteClient.applicationName,
+            release: openGate,
+            failure: () => undefined,
+          },
+          [
+            {
+              name: "createSessionLog",
+              client: createClient,
+              queryFragment: "FROM users",
+            },
+          ]
+        );
+      } finally {
+        openGate();
+      }
+
+      await deleteOp;
+      return createOp;
+    });
+
     expect(createResult.volumeAlertTriggered).toBe(false);
     expect(createResult.volumeTrend?.currentWeekMeters).toBe(6000);
     expect(
