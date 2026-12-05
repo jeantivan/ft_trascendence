@@ -70,7 +70,7 @@ El RPE y el Feedback pueden revelar información sobre tu condición física. Lo
 |---|---|
 | Nick y foto | Athletes y Managers de tu club |
 | Nick y correo | Managers de tu club y de los clubes a los que solicitas entrar |
-| Estadísticas de Club Profile | Athletes de tu club, solo si las activas |
+| Estadísticas de Club Profile | Athletes y Managers de tu club, solo si las activas |
 | RPE y resultados de tus sesiones | Tú y los Managers de tu club |
 | Feedback | Tú y el Manager autor |
 | Mensajes privados | Tú y tu Contact. El Admin solo accede a la conversación afectada por una denuncia (sección 6) |
