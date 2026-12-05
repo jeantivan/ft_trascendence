@@ -1,4 +1,5 @@
 import type { MembershipRole, PrismaClient } from "@/generated/prisma/client";
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
 import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
 import { normalizeId } from "./schemas";
@@ -18,12 +19,7 @@ export interface ClubProfileStats {
   weeklyFrequency: number;
 }
 
-export interface ClubProfileDetail {
-  id: string;
-  nick: string | null;
-  image: string | null;
-  role: MembershipRole;
-  joinedAt: Date;
+export interface ClubProfileDetail extends ClubProfileMemberItem {
   isOwnProfile: boolean;
   statsPublic: boolean;
   stats: ClubProfileStats | null;
@@ -37,6 +33,10 @@ export async function listClubProfileMembers(
   orgId: string,
   db: PrismaClient = prisma,
 ): Promise<ClubProfileMemberItem[]> {
+  // A malformed id would make Prisma throw (500); an empty list is the answer for a club that does not exist
+  if (!isDbId(orgId)) {
+    return [];
+  }
   const normalizedOrgId = normalizeId(orgId);
   const rows = await db.membership.findMany({
     where: { orgId: normalizedOrgId },
@@ -128,6 +128,10 @@ export async function getClubProfile(
   db: PrismaClient = prisma,
   now: Date = new Date(),
 ): Promise<ClubProfileDetail | null> {
+  // Malformed ids: not found, as in listClubProfileMembers (a 500 from Prisma otherwise)
+  if (!isDbId(orgId) || !isDbId(targetUserId)) {
+    return null;
+  }
   const normalizedOrgId = normalizeId(orgId);
   const normalizedTargetId = normalizeId(targetUserId);
   const normalizedViewerId = normalizeId(viewerUserId);

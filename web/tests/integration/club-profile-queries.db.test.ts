@@ -101,6 +101,12 @@ describe("club profile queries", () => {
   });
 
   describe("listClubProfileMembers", () => {
+    it("answers an empty list, not a database error, for a malformed club id", async () => {
+      await createClub({ athlete: true });
+
+      expect(await listClubProfileMembers("no-es-uuid", db)).toEqual([]);
+    });
+
     it("lists only the members of that club, Managers first, with no email", async () => {
       await createClub({ athlete: true });
 
@@ -122,6 +128,13 @@ describe("club profile queries", () => {
       await createClub({ athlete: true });
 
       expect(await getClubProfile(ORG_ID, OUTSIDER_ID, MANAGER_ID, db, NOW)).toBeNull();
+    });
+
+    it("returns null, not a database error, for a malformed club or target id", async () => {
+      await createClub({ athlete: true });
+
+      expect(await getClubProfile("no-es-uuid", ATHLETE_ID, MANAGER_ID, db, NOW)).toBeNull();
+      expect(await getClubProfile(ORG_ID, "no-es-uuid", MANAGER_ID, db, NOW)).toBeNull();
     });
 
     it("returns stats null, even with completed logs, when statsPublic is false", async () => {
