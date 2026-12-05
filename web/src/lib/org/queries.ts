@@ -5,6 +5,12 @@ import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { GroupService } from "./group-service";
+import {
+  getClubProfile,
+  listClubProfileMembers,
+  type ClubProfileDetail,
+  type ClubProfileMemberItem,
+} from "./club-profile-queries";
 import type { GroupDetail } from "./group-repository";
 import { listAdminClubsAndCandidates, type AdminClubWorkspace } from "./admin-club-queries";
 import type { OrganizationDetail, OrganizationSummary, UserClub, UserMembershipRequest } from "./organization-repository";
@@ -103,4 +109,24 @@ export async function getClubGroups(orgId: string): Promise<GroupDetail[]> {
   // Outside try/catch: redirects, 404s or 403s by throwing
   await requireOrgRole(orgId, ORG_ROLES["group.read"]);
   return groupService.listGroups(orgId);
+}
+
+// Members of a club as seen by any member (clubProfile.read, #343): nick, photo and role, never
+// the email (that is member.read, Manager only). The Admin is not a member: 403/404
+export async function getClubProfileMembers(orgId: string): Promise<ClubProfileMemberItem[]> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["clubProfile.read"]);
+  return listClubProfileMembers(orgId);
+}
+
+// The Club Profile of one member of the club (#343). A user who is not a member of that club
+// answers like a club that does not exist: 404
+export async function getMemberClubProfile(orgId: string, targetUserId: string): Promise<ClubProfileDetail> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["clubProfile.read"]);
+  const profile = await getClubProfile(orgId, targetUserId, user.id);
+  if (profile === null) {
+    notFound();
+  }
+  return profile;
 }

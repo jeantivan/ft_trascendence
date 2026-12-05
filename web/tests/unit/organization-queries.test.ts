@@ -4,7 +4,9 @@ import {
   getCatalog,
   getClubGroupPeople,
   getClubGroups,
+  getClubProfileMembers,
   getManagerClubData,
+  getMemberClubProfile,
   getMyClubs,
   getMyMembershipRequests,
   getOrganizationPage,
@@ -25,6 +27,8 @@ const listClubMembersAndPending = vi.hoisted(() => vi.fn());
 const listAdminClubsAndCandidates = vi.hoisted(() => vi.fn());
 const listGroups = vi.hoisted(() => vi.fn());
 const listClubGroupPeople = vi.hoisted(() => vi.fn());
+const listClubProfileMembers = vi.hoisted(() => vi.fn());
+const getClubProfile = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
@@ -33,6 +37,7 @@ vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/org/manager-club-queries", () => ({ listClubMembersAndPending, listClubGroupPeople }));
 vi.mock("@/lib/org/admin-club-queries", () => ({ listAdminClubsAndCandidates }));
+vi.mock("@/lib/org/club-profile-queries", () => ({ listClubProfileMembers, getClubProfile }));
 vi.mock("@/lib/org/group-service", () => ({
   GroupService: class {
     listGroups = listGroups;
@@ -310,5 +315,64 @@ describe("getAdminClubWorkspace", () => {
     await expect(getAdminClubWorkspace()).rejects.toBeInstanceOf(RejectionSignal);
 
     expect(listAdminClubsAndCandidates).not.toHaveBeenCalled();
+  });
+});
+
+describe("getClubProfileMembers", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("checks clubProfile.read and returns the members of the club", async () => {
+    const members = [{ id: USER.id, nick: USER.nick, image: null, role: "athlete", joinedAt: new Date() }];
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
+    listClubProfileMembers.mockResolvedValue(members);
+
+    await expect(getClubProfileMembers(ORG_ID)).resolves.toBe(members);
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["clubProfile.read"]);
+    expect(listClubProfileMembers).toHaveBeenCalledWith(ORG_ID);
+  });
+
+  it("propagates the rejection of requireOrgRole and does not query the database", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new RejectionSignal());
+
+    await expect(getClubProfileMembers(ORG_ID)).rejects.toBeInstanceOf(RejectionSignal);
+
+    expect(listClubProfileMembers).not.toHaveBeenCalled();
+  });
+});
+
+describe("getMemberClubProfile", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const TARGET_ID = "target-user";
+
+  it("checks clubProfile.read and passes the session user as the viewer", async () => {
+    const profile = { id: TARGET_ID, nick: "Dos", stats: null };
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
+    getClubProfile.mockResolvedValue(profile);
+
+    await expect(getMemberClubProfile(ORG_ID, TARGET_ID)).resolves.toBe(profile);
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["clubProfile.read"]);
+    expect(getClubProfile).toHaveBeenCalledWith(ORG_ID, TARGET_ID, USER.id);
+  });
+
+  it("ends in notFound when the target is not a member of the club", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
+    getClubProfile.mockResolvedValue(null);
+
+    await expect(getMemberClubProfile(ORG_ID, TARGET_ID)).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+
+  it("propagates the rejection of requireOrgRole and does not query the database", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new RejectionSignal());
+
+    await expect(getMemberClubProfile(ORG_ID, TARGET_ID)).rejects.toBeInstanceOf(RejectionSignal);
+
+    expect(getClubProfile).not.toHaveBeenCalled();
   });
 });
