@@ -61,7 +61,8 @@ export interface GroupRepository {
   // Manager or Admin. adminId is required, never implied: the Admin's id for the audit row (an
   // Admin need not be a member), or null for a Manager (no row). The Athletes' pending Contacts
   // with people they no longer share a Group with are cancelled in the same transaction (#154).
-  // Sessions keep their data with groupId NULL (decision 11 of #151).
+  // Sessions with a SessionLog or an active Event keep their data with groupId NULL (decision 11
+  // of #151); the rest are deleted (#310).
   deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void>;
   // Every Group of the club (Manager, Admin), by name
   listGroups(orgId: string): Promise<GroupDetail[]>;
