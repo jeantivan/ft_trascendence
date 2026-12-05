@@ -332,7 +332,8 @@ model TrainingSession {
 
   // Restrict: a club with sessions cannot be deleted, so nobody loses their
   // training history by accident (pending decision, asked in PR #24).
-  // Deleting a group keeps its sessions (and the Athletes' logs) without group.
+  // Deleting a group deletes its unlogged sessions without Events (#310); the rest keep their
+  // logs (the Athletes' history) and their Events, without group.
   organization   Organization      @relation(fields: [orgId], references: [id], onDelete: Restrict)
   group          Group?            @relation(fields: [groupId], references: [id], onDelete: SetNull)
   athlete        User?             @relation(fields: [athleteId], references: [id], onDelete: Cascade)

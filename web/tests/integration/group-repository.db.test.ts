@@ -121,8 +121,9 @@ describe("PrismaGroupRepository", () => {
     await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([athlete]);
   });
 
-  it("deleteGroup keeps the club's sessions with groupId NULL (decision 11 of #151)", async () => {
+  it("deleteGroup keeps a logged session with groupId NULL (decision 11 of #151, narrowed by #310)", async () => {
     const orgId = await createClub();
+    const athlete = await createUser("athlete", orgId);
     const group = await repository.createGroup(orgId, INPUT);
     const session = await prisma.trainingSession.create({
       data: {
@@ -132,6 +133,9 @@ describe("PrismaGroupRepository", () => {
         sessionType: "rodaje",
         scheduledAt: new Date("2030-01-01T10:00:00Z"),
       },
+    });
+    await prisma.sessionLog.create({
+      data: { sessionId: session.id, athleteId: athlete, completed: true, performedAt: new Date("2030-01-01T11:00:00Z") },
     });
 
     await repository.deleteGroup(orgId, group.id, null);
@@ -194,5 +198,51 @@ describe("PrismaGroupRepository", () => {
       if (outcome.status === "rejected") expect(outcome.reason).toBeInstanceOf(GroupNotFoundError);
     }
     await expect(prisma.groupMember.count({ where: { groupId: group.id } })).resolves.toBe(0);
+  });
+
+  // #310: the Group's unlogged sessions go; a logged one keeps the Athlete's history, without group
+  it("deleteGroup deletes its unlogged sessions and keeps the logged one, without group", async () => {
+    const orgId = await createClub();
+    const athlete = await createUser("athlete", orgId);
+    const group = await repository.createGroup(orgId, INPUT);
+    const session = (scheduledAt: string) =>
+      prisma.trainingSession.create({
+        data: { orgId, groupId: group.id, origin: "free", sessionType: "rodaje", scheduledAt: new Date(scheduledAt) },
+      });
+    const unlogged = await session("2026-12-10T10:00:00.000Z");
+    const logged = await session("2026-12-11T10:00:00.000Z");
+    await prisma.sessionLog.create({
+      data: { sessionId: logged.id, athleteId: athlete, completed: true, rpe: 6, performedAt: new Date("2026-12-11T11:00:00.000Z") },
+    });
+
+    await repository.deleteGroup(orgId, group.id, null);
+
+    await expect(prisma.trainingSession.findUnique({ where: { id: unlogged.id } })).resolves.toBeNull();
+    await expect(prisma.trainingSession.findUnique({ where: { id: logged.id } })).resolves.toMatchObject({ groupId: null });
+    await expect(prisma.sessionLog.count({ where: { sessionId: logged.id, rpe: 6 } })).resolves.toBe(1);
+  });
+
+  // #310: an Event not cancelled keeps its session (Feedback needs it); a cancelled Event does not
+  it("deleteGroup keeps a session with an Event not cancelled, and deletes one whose Event is cancelled", async () => {
+    const orgId = await createClub();
+    const group = await repository.createGroup(orgId, INPUT);
+    const session = (scheduledAt: string) =>
+      prisma.trainingSession.create({
+        data: { orgId, groupId: group.id, origin: "free", sessionType: "rodaje", scheduledAt: new Date(scheduledAt) },
+      });
+    const withEvent = await session("2026-12-12T10:00:00.000Z");
+    const cancelled = await session("2026-12-13T10:00:00.000Z");
+    const event = (sessionId: string, cancelledAt: Date | null) =>
+      prisma.event.create({
+        data: { orgId, title: "Quedada", location: "Parque", startsAt: new Date("2026-12-20T18:00:00.000Z"), sessionId, cancelledAt },
+      });
+    const activeEvent = await event(withEvent.id, null);
+    await event(cancelled.id, new Date("2026-12-14T09:00:00.000Z"));
+
+    await repository.deleteGroup(orgId, group.id, null);
+
+    await expect(prisma.trainingSession.findUnique({ where: { id: withEvent.id } })).resolves.toMatchObject({ groupId: null });
+    await expect(prisma.event.findUnique({ where: { id: activeEvent.id } })).resolves.toMatchObject({ sessionId: withEvent.id });
+    await expect(prisma.trainingSession.findUnique({ where: { id: cancelled.id } })).resolves.toBeNull();
   });
 });
