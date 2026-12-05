@@ -8,14 +8,14 @@
 
 Esta política describe cómo trata tus datos personales **StrideSync** (en adelante, "la plataforma"), un servicio para organizar entrenamientos de running en club: grupos por nivel y objetivo, entrenamientos planificados por entrenadores y eventos presenciales.
 
-- **Responsable del tratamiento:** TRANSCENDENCE RUNNING HUB HOLDING SL, CIF B42424242. Calle De La Trancendencia, 42. 28042 Madrid, España. Teléfono +34 642 42 42 42
+- **Responsable del tratamiento:** StrideSync, CIF B42424242. Calle De La Trancendencia, 42. 28042 Madrid, España. Teléfono +34 642 42 42 42
 - **Contacto de privacidad:** legal@stridesync.fit
 
 ## 2. Qué datos tratamos
 
 ### Tu cuenta
 - Email, nick y foto de perfil.
-- Autenticación: contraseña y/o inicio de sesión con un proveedor externo (OAuth).
+- Autenticación: contraseña.
 - Segundo factor de verificación (código por email y/o aplicación TOTP).
 - Tus roles en cada club. Puedes ser Manager en un club y Athlete en otro.
 
@@ -120,7 +120,7 @@ Tu nombre se desvincula de estos datos, pero no es una anonimización garantizad
 | Dato | Finalidad | Fundamento | Plazo |
 |---|---|---|---|
 | Mensajes en chats de Events, sin autor | Que las demás personas mantengan la conversación | Interés legítimo (art. 6.1.f) | Mientras exista el chat del Event; se borran con él |
-| Mensajes privados (DMs), sin autor | Que la otra persona mantenga el hilo de la conversación | Interés legítimo (art. 6.1.f) | Hasta que la otra persona borre la conversación o su cuenta |
+| Mensajes privados (DMs), sin autor | Que la otra persona mantenga el hilo de la conversación | Interés legítimo (art. 6.1.f) | Hasta que la otra persona borre la conversación. Si también borra su cuenta, se borra la conversación |
 | Events, plantillas de entrenamiento e invitaciones que creaste como Manager, sin autor | Que otros Athletes del club sigan usándolos | Interés legítimo (art. 6.1.f). No contienen tu identidad tras la desvinculación | Mientras el club los mantenga |
 | Feedback que escribiste como Manager, sin tu nombre | Que el Athlete conserve su historial | Ejecución del contrato con el Athlete (art. 6.1.b) | Mientras el Athlete mantenga su cuenta |
 | Registro de auditoría (solo identificadores) | Seguridad y defensa ante reclamaciones | Interés legítimo (art. 6.1.f) y art. 17.3.e | 12 meses |
@@ -135,7 +135,7 @@ Puedes borrar tu cuenta o abandonar el club en cualquier momento. Avisamos al Ad
 
 | Derecho | Cómo ejercerlo |
 |---|---|
-| **Acceso** (art. 15) | Ajustes > Privacidad > Descargar mis datos. Recibes por email un enlace válido 7 días. El archivo se guarda en almacenamiento privado, solo se descarga con tu sesión y se borra a los 7 días o antes si borras tu cuenta |
+| **Acceso** (art. 15) | Ajustes > Privacidad > Descargar mis datos. Recibes por email un enlace válido 7 días. El archivo se guarda en almacenamiento privado, solo se descarga con tu sesión y se borra a los 7 días (como máximo 24 horas más tarde del plazo) o antes si borras tu cuenta |
 | **Rectificación** (art. 16) | Ajustes > Perfil: email, foto y nick |
 | **Supresión** (art. 17) | Ajustes > Privacidad > Borrar cuenta. Confirmas con un código enviado a tu email, que caduca en 10 minutos. **Es permanente y no tiene marcha atrás** |
 | **Limitación del tratamiento** (art. 18) | Escríbenos a legal@stridesync.fit |
@@ -143,7 +143,7 @@ Puedes borrar tu cuenta o abandonar el club en cualquier momento. Avisamos al Ad
 | **Oposición** (art. 21) | Puedes oponerte a los tratamientos basados en interés legítimo (sección 3). Escríbenos a legal@stridesync.fit |
 | **Retirar un consentimiento** | Ajustes > Privacidad: estadísticas de Club Profile y datos de salud (RPE y Feedback). Las notificaciones del servicio no dependen de un consentimiento: puedes silenciarlas en Ajustes |
 
-La descarga incluye `data.json`, `sessions.csv`, `session_logs.csv`, `messages.csv` (tus mensajes) y un `README.txt`. No incluye contraseñas, tokens ni secretos de autenticación. Si necesitas más datos de los que incluye la descarga, escríbenos.
+La descarga incluye `data.json`, `sessions.csv`, `session_logs.csv`, `messages.csv` (tus mensajes) y un `README.txt`. Dentro de `data.json` va un bloque `access_log` con los registros de la sección 7 sobre tu cuenta: fecha, acción, recurso y rol de quien actuó (Admin o Manager), sin su identificador. No incluye contraseñas, tokens ni secretos de autenticación. Si necesitas más datos de los que incluye la descarga, escríbenos.
 
 Respondemos **sin dilación indebida y, como máximo, en un mes**. En casos complejos o con muchas solicitudes podemos prorrogarlo **dos meses más**, y te avisaremos del motivo.
 
