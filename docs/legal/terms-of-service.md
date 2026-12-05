@@ -16,7 +16,7 @@ Estos términos regulan el uso de **StrideSync** (en adelante, "la plataforma"),
 
 Al crear una cuenta aceptas estos términos. Si no estás de acuerdo, no uses la plataforma. Antes de crear la cuenta podrás leerlos, guardarlos y aceptarlos de forma expresa.
 
-**Edad mínima:** 16 años. Debe coincidir con la sección 12 de la Política de Privacidad.
+**Edad mínima:** 16 años.
 
 **Precio:** el servicio es **gratuito** para todos los usuarios, incluidos los Managers. Nadie cobra por usar la plataforma: ni la plataforma ni los Managers.
 
@@ -67,7 +67,7 @@ El tratamiento de tus datos personales se rige por la [Política de Privacidad](
 
 - **Sigue siendo tuyo.** Conservas los derechos sobre lo que escribes o subes (mensajes, nick, foto, plantillas).
 - **Licencia limitada.** Nos concedes una licencia no exclusiva, gratuita y limitada a lo necesario para prestar y proteger el servicio: almacenar, mostrar a quien corresponda según tu configuración de privacidad, transmitir, hacer copias de seguridad y moderar. Dura mientras el contenido esté en la plataforma. No usamos tu contenido para otros fines.
-- **Tras borrar tu cuenta.** Se aplica lo que describe la sección 8 de la Política de Privacidad. La tabla de lo que se conserva es esta (copiada de esa política; si cambia allí, se actualiza aquí):
+- **Tras borrar tu cuenta.** Se aplica lo que describe la sección 8 de la Política de Privacidad. La tabla de lo que se conserva es esta:
 
 | Dato | Finalidad | Fundamento | Plazo |
 |---|---|---|---|
@@ -139,7 +139,7 @@ Te avisamos por email con al menos 30 días de antelación, igual que con la Pol
 
 ## 11. Ley aplicable y jurisdicción
 
-Se respetan las normas imperativas y el foro que corresponda al consumidor. Estos términos se rigen por la ley española y, para cualquier controversia, las partes se someten a los juzgados y tribunales de Madrid, sin perjuicio del foro que corresponda al consumidor. Debe coincidir con la autoridad de control indicada en la Política de Privacidad.
+Se respetan las normas imperativas y el foro que corresponda al consumidor. Estos términos se rigen por la ley española y, para cualquier controversia, las partes se someten a los juzgados y tribunales de Madrid, sin perjuicio del foro que corresponda al consumidor.
 
 ## 12. Contacto
 

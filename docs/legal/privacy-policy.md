@@ -15,7 +15,7 @@ Esta política describe cómo trata tus datos personales **StrideSync** (en adel
 
 ### Tu cuenta
 - Email, nick y foto de perfil.
-- Autenticación: contraseña y/o inicio de sesión con un proveedor externo (OAuth).
+- Autenticación: contraseña.
 - Segundo factor de verificación (código por email y/o aplicación TOTP).
 - Tus roles en cada club. Puedes ser Manager en un club y Athlete en otro.
 
