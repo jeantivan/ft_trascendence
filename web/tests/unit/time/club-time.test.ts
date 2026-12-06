@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import { addCalendarDays, clubDateOf, clubDateTimeOf, clubDateTimeToUtc, clubMidnightToUtc } from "@/lib/time/club-time";
 
 describe("clubDateOf", () => {
   it("gives the club's calendar date, not the UTC one", () => {
@@ -42,6 +42,48 @@ describe("clubMidnightToUtc", () => {
     expect(clubMidnightToUtc({ year: 2026, month: 4, day: 5 }, "Australia/Sydney")).toEqual(
       new Date("2026-04-04T13:00:00Z"),
     );
+  });
+});
+
+describe("clubDateTimeToUtc", () => {
+  it("gives the UTC instant of that wall-clock time in the club", () => {
+    // 10 Dec 2026: winter time, Madrid is UTC+1, so 18:30 in Madrid is 17:30 UTC
+    expect(clubDateTimeToUtc("2026-12-10T18:30", "Europe/Madrid")).toEqual(new Date("2026-12-10T17:30:00Z"));
+  });
+
+  it("uses summer time in summer", () => {
+    // 15 Jul 2026: summer time, Madrid is UTC+2, so 18:30 in Madrid is 16:30 UTC
+    expect(clubDateTimeToUtc("2026-07-15T18:30", "Europe/Madrid")).toEqual(new Date("2026-07-15T16:30:00Z"));
+  });
+
+  it("moves a time that does not exist one hour later", () => {
+    // Sunday 29 Mar 2026: at 02:00 the clock jumps to 03:00, so 02:30 never happens in Madrid.
+    // Decided in #327: it becomes 03:30, summer time (UTC+2), that is 01:30 UTC
+    expect(clubDateTimeToUtc("2026-03-29T02:30", "Europe/Madrid")).toEqual(new Date("2026-03-29T01:30:00Z"));
+  });
+
+  it("takes the second one when a time happens twice", () => {
+    // Sunday 25 Oct 2026: at 03:00 summer time the clock goes back to 02:00, so 02:30 happens
+    // twice: at 00:30 UTC (UTC+2) and at 01:30 UTC (UTC+1). Decided in #327: the second one
+    expect(clubDateTimeToUtc("2026-10-25T02:30", "Europe/Madrid")).toEqual(new Date("2026-10-25T01:30:00Z"));
+  });
+});
+
+describe("clubDateTimeOf", () => {
+  it("gives the club's wall-clock time in the edit form's format", () => {
+    // 23:30 UTC on 31 Dec 2026 is already 00:30 on New Year's Day in Madrid (UTC+1):
+    // the club's date, midnight as "00" and not "24", and zeros in front
+    expect(clubDateTimeOf(new Date("2026-12-31T23:30:00Z"), "Europe/Madrid")).toBe("2027-01-01T00:30");
+  });
+
+  it("gives back what the Manager saved, so the edit form shows it again", () => {
+    const roundTrip = (dateTime: string) => clubDateTimeOf(clubDateTimeToUtc(dateTime, "Europe/Madrid"), "Europe/Madrid");
+    expect(roundTrip("2026-12-10T18:30")).toBe("2026-12-10T18:30");
+    expect(roundTrip("2026-07-15T18:30")).toBe("2026-07-15T18:30");
+    // Saved as the second 02:30, which is also 02:30 on the wall clock
+    expect(roundTrip("2026-10-25T02:30")).toBe("2026-10-25T02:30");
+    // The only one that changes: 02:30 did not exist, so the form shows the 03:30 that was saved
+    expect(roundTrip("2026-03-29T02:30")).toBe("2026-03-29T03:30");
   });
 });
 

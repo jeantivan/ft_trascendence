@@ -84,6 +84,29 @@ export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
   return new Date(midnightAsUtc - offset);
 }
 
+// The UTC instant of that wall-clock time in the club.
+// dateTime: "YYYY-MM-DDTHH:MM", as createEventSchema leaves it
+export function clubDateTimeToUtc(dateTime: string, timezone: string): Date {
+  // That time as if the club were in UTC. The "Z" makes Date.parse read it as UTC,
+  // like timegm; without it, it would use the server's zone, like mktime
+  const dateTimeAsUtc = Date.parse(`${dateTime}Z`);
+  // First guess: minus the offset at that moment
+  const firstOffset = clubWallClockAsUtc(new Date(dateTimeAsUtc), timezone) - dateTimeAsUtc;
+  const firstGuess = dateTimeAsUtc - firstOffset;
+  // Checked again at the guess: a clock change in between changes the offset.
+  // A time that does not exist (02:30 on the spring night) ends one hour later, and
+  // one that happens twice (02:30 on the autumn night) takes the second (#327)
+  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
+  return new Date(dateTimeAsUtc - offset);
+}
+
+// The club's wall-clock time at that instant, as "YYYY-MM-DDTHH:MM" for the edit form.
+// The mirror of clubDateTimeToUtc: there a "Z" is added and read as UTC; here the wall
+// clock written as UTC is printed and cut before the seconds (the form has no seconds)
+export function clubDateTimeOf(instant: Date, timezone: string): string {
+  return new Date(clubWallClockAsUtc(instant, timezone)).toISOString().slice(0, 16);
+}
+
 // The calendar day that many days after (or before, if negative) that day.
 // Calendar days, not 24 h: a day with a clock change lasts 23 or 25 hours.
 // Date.UTC moves day 0 or day 32 to the right month, like mktime with tm_mday
