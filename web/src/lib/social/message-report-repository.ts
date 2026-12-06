@@ -59,7 +59,11 @@ export type CreateReportResult =
 export type ReportDecision = "dismissed" | "resolved";
 
 export type DecideReportsResult =
-  | { ok: true; closedCount: number }
+  // reporterIds: who made the reports this call closed, to tell them the
+  // decision (#156). It can include someone who reported after the Admin opened
+  // the conversation. Without the reporters who deleted the account, so it can
+  // be shorter than closedCount. In no fixed order
+  | { ok: true; closedCount: number; reporterIds: string[] }
   // The message does not exist or never had a report
   | { ok: false; reason: "not-found" }
   // No pending report left: another Admin decided first (409, #238)
@@ -249,12 +253,15 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
       }
       // Conditional update (#238): only rows still pending. If two Admins decide
       // at once, the second waits for the first one's row locks, reads the
-      // rows again, finds none pending and gets already-decided
-      const { count } = await tx.messageReport.updateMany({
+      // rows again, finds none pending and gets already-decided.
+      // AndReturn: the same UPDATE gives back the rows it changed, so the
+      // reporters returned are exactly the reports closed, a late one included
+      const closed = await tx.messageReport.updateManyAndReturn({
         where: { messageId, status: "pending" },
         data: { status: decision, resolvedAt: now, resolvedById: adminId },
+        select: { reporterId: true },
       });
-      if (count === 0) {
+      if (closed.length === 0) {
         return { ok: false, reason: "already-decided" };
       }
       if (decision === "resolved") {
@@ -264,7 +271,14 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
           data: { deletedAt: now },
         });
       }
-      return { ok: true, closedCount: count };
+      // A deleted account (reporterId null) has no one to tell
+      const reporterIds: string[] = [];
+      for (const report of closed) {
+        if (report.reporterId !== null) {
+          reporterIds.push(report.reporterId);
+        }
+      }
+      return { ok: true, closedCount: closed.length, reporterIds };
     });
   }
 }
