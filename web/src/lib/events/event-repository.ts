@@ -108,7 +108,8 @@ export type ReviewSpotResult =
   // No Spot Request: the Athlete deleted their account after the list was loaded
   | { ok: false; reason: "no-request" }
   // The request is not in the state the decision starts from: another Manager
-  // or the Athlete got there first. The Server Action turns it into a 409
+  // or the Athlete got there first. The Server Action shows its message, which asks
+  // to reload the page: a Server Action has no HTTP status, so this is the 409 of #238
   | { ok: false; reason: "status-changed" };
 
 // Who deletes: only the Admin's deletion is audited (Marta, question e of #147:
@@ -347,20 +348,9 @@ export class PrismaEventRepository implements EventRepository {
           },
         });
         if (count === 1) {
-          // Saving the same data again tells nobody. The same ones cancelEvent tells,
-          // read the same way. Known limit (#238): the same as in cancelEvent
+          // Saving the same data again tells nobody. Known limit (#238): the same as in cancelEvent
           if (changed) {
-            const requests = await tx.spotRequest.findMany({
-              where: { eventId, status: { in: ["approved", "pending"] } },
-              select: { userId: true },
-            });
-            for (const request of requests) {
-              await this.deps.notify(tx, {
-                userId: request.userId,
-                type: EVENT_UPDATED,
-                payload: { orgId, eventId },
-              });
-            }
+            await this.notifyEventAthletes(tx, orgId, eventId, EVENT_UPDATED);
           }
           return { ok: true };
         }
@@ -414,22 +404,13 @@ export class PrismaEventRepository implements EventRepository {
       });
       if (count === 1) {
         // The UPDATE keeps the Event row locked until the commit, and every write to
-        // spot_requests locks its Event first: this list cannot change before the commit
-        const requests = await tx.spotRequest.findMany({
-          where: { eventId, status: { in: ["approved", "pending"] } },
-          select: { userId: true },
-        });
+        // spot_requests locks its Event first: the list notifyEventAthletes reads cannot
+        // change before the commit.
         // Known limit (#238): an Athlete who deletes their account between notify's read
         // of their users row and its insert makes the insert fail on the foreign key
         // (P2003). No deadlock: this only reads the Spot Requests and holds no lock the
         // deletion waits for. Nothing is saved and the Manager cancels again
-        for (const request of requests) {
-          await this.deps.notify(tx, {
-            userId: request.userId,
-            type: EVENT_CANCELLED,
-            payload: { orgId, eventId },
-          });
-        }
+        await this.notifyEventAthletes(tx, orgId, eventId, EVENT_CANCELLED);
         return { ok: true, changed: true };
       }
       // Nothing changed: read why, in the fixed order
@@ -466,23 +447,12 @@ export class PrismaEventRepository implements EventRepository {
       // <= now, as in cancelEvent) its deletion changes nothing for the Athletes, and the
       // cancel already told them
       if (event.cancelledAt === null && event.startsAt > now) {
-        // Read before the deletion: the Spot Requests go with the Event
-        const requests = await tx.spotRequest.findMany({
-          where: { eventId, status: { in: ["approved", "pending"] } },
-          select: { userId: true },
-        });
-        // Before the DELETE, which locks the Spot Requests it deletes. After it, an Athlete
-        // deleting their account would hold their users row and wait for their Spot
-        // Request, while the insert of notify waits for that users row: a deadlock.
-        // Known limit (#238): if the account deletion gets to the users row first, the
-        // insert fails on the foreign key (P2003). Nothing is saved and the Manager deletes again
-        for (const request of requests) {
-          await this.deps.notify(tx, {
-            userId: request.userId,
-            type: EVENT_DELETED,
-            payload: { orgId, eventId },
-          });
-        }
+        // Before the DELETE: the Spot Requests go with the Event, and the DELETE locks them.
+        // After it, an Athlete deleting their account would hold their users row and wait
+        // for their Spot Request, while the insert of notify waits for that users row: a
+        // deadlock. Known limit (#238): if the account deletion gets to the users row first,
+        // the insert fails on the foreign key (P2003). Nothing is saved and the Manager deletes again
+        await this.notifyEventAthletes(tx, orgId, eventId, EVENT_DELETED);
       }
       // delete and not deleteMany: the lock above found the row. Postgres deletes its chat
       // and Spot Requests too (onDelete: Cascade) and sets event_id to null in its
@@ -501,6 +471,24 @@ export class PrismaEventRepository implements EventRepository {
       }
       return { ok: true };
     });
+  }
+
+  // Tells every Athlete whose Spot Request of the Event is approved or pending, inside
+  // the caller's transaction: if one notify fails, the change is undone too (#327).
+  // Shared by updateEvent, cancelEvent and deleteEvent, which tell the same people
+  private async notifyEventAthletes(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    eventId: string,
+    type: string,
+  ): Promise<void> {
+    const requests = await tx.spotRequest.findMany({
+      where: { eventId, status: { in: ["approved", "pending"] } },
+      select: { userId: true },
+    });
+    for (const request of requests) {
+      await this.deps.notify(tx, { userId: request.userId, type, payload: { orgId, eventId } });
+    }
   }
 
   // The first step of every Spot Request operation and of updateEvent, inside its
