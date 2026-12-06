@@ -4,6 +4,7 @@ import {
   createEventAction,
   deleteEventAction,
   requestSpotAction,
+  reviewSpotAction,
   updateEventAction,
   withdrawSpotAction,
 } from "@/lib/events/actions";
@@ -18,6 +19,9 @@ const cancelEvent = vi.hoisted(() => vi.fn());
 const deleteEvent = vi.hoisted(() => vi.fn());
 const requestSpot = vi.hoisted(() => vi.fn());
 const withdrawSpot = vi.hoisted(() => vi.fn());
+const approveSpot = vi.hoisted(() => vi.fn());
+const rejectSpot = vi.hoisted(() => vi.fn());
+const expelFromEvent = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
@@ -37,6 +41,9 @@ vi.mock("@/lib/events/event-repository", () => ({
     deleteEvent,
     requestSpot,
     withdrawSpot,
+    approveSpot,
+    rejectSpot,
+    expelFromEvent,
     findEventOrg,
   },
 }));
@@ -47,6 +54,8 @@ const MANAGER = { id: "manager-from-session", email: "m@b.c", nick: "Uno", roleG
 // The platform's Admin: enters any club as "admin", only in the rows that allow it
 const ADMIN = { id: "admin-from-session", email: "a@b.c", nick: "Dos", roleGlobal: "admin" as const };
 const ATHLETE = { id: "athlete-from-session", email: "t@b.c", nick: "Tres", roleGlobal: "user" as const };
+// The Athlete the Manager picks in the form: a valid id, unlike the session's ids
+const ATHLETE_ID = "33333333-3333-4333-8333-333333333333";
 // startsAt on the club's wall clock, as the form sends it
 const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
 
@@ -66,6 +75,9 @@ beforeEach(() => {
   deleteEvent.mockResolvedValue({ ok: true });
   requestSpot.mockResolvedValue({ ok: true, changed: true });
   withdrawSpot.mockResolvedValue({ ok: true, changed: true });
+  approveSpot.mockResolvedValue({ ok: true, changed: true });
+  rejectSpot.mockResolvedValue({ ok: true, changed: true });
+  expelFromEvent.mockResolvedValue({ ok: true, changed: true });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -80,6 +92,7 @@ const ACTIONS: [string, () => Promise<unknown>][] = [
   ["deleteEventAction", () => deleteEventAction({ eventId: EVENT_ID })],
   ["requestSpotAction", () => requestSpotAction({ eventId: EVENT_ID })],
   ["withdrawSpotAction", () => withdrawSpotAction({ eventId: EVENT_ID })],
+  ["reviewSpotAction", () => reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -93,6 +106,9 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(deleteEvent).not.toHaveBeenCalled();
     expect(requestSpot).not.toHaveBeenCalled();
     expect(withdrawSpot).not.toHaveBeenCalled();
+    expect(approveSpot).not.toHaveBeenCalled();
+    expect(rejectSpot).not.toHaveBeenCalled();
+    expect(expelFromEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -382,6 +398,83 @@ describe("withdrawSpotAction", () => {
     withdrawSpot.mockResolvedValue({ ok: true, changed: false });
 
     const result = await withdrawSpotAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: true });
+  });
+});
+
+// The Manager of the outer beforeEach decides on another user's request
+describe("reviewSpotAction", () => {
+  it("approves the request of the Athlete picked in the form, in the Event's club", async () => {
+    const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["spotRequest.review"], expect.anything());
+    expect(approveSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE_ID, expect.any(Date));
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(result).toEqual({ ok: true });
+  });
+
+  // Each verb, only its own operation: a rejection never approves or expels
+  it.each([
+    ["approve", approveSpot],
+    ["reject", rejectSpot],
+    ["expel", expelFromEvent],
+  ] as const)("%s calls only its own repository operation", async (action, operation) => {
+    await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action });
+
+    expect(operation).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE_ID, expect.any(Date));
+    for (const other of [approveSpot, rejectSpot, expelFromEvent]) {
+      if (other !== operation) {
+        expect(other).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  // Only a call made by hand gets here: the Manager's buttons send the ids from the
+  // page. Any text will do, so the test does not depend on Zod's wording
+  it("returns a message for an invalid athleteId and writes nothing", async () => {
+    const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: "not-an-id", action: "approve" });
+
+    expect(result).toEqual({ ok: false, error: expect.any(String) });
+    expect(approveSpot).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // Two Managers decide on the same request, or the Athlete withdraws it meanwhile:
+  // the repository's conditional update stops the second one (#238)
+  it("turns status-changed into its message and refreshes nothing", async () => {
+    approveSpot.mockResolvedValue({ ok: false, reason: "status-changed" });
+
+    const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
+
+    expect(result).toEqual({ ok: false, error: "Otra persona ha cambiado esta solicitud: recarga la página" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("404: an Event that does not exist gives notFound() and decides nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    const run = reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
+    await expect(run).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(approveSpot).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    approveSpot.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    const run = reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
+    await expect(run).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // A double click: the request was already approved, nothing to tell the Manager
+  it("answers ok without a message when nothing changed", async () => {
+    approveSpot.mockResolvedValue({ ok: true, changed: false });
+
+    const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
 
     expect(result).toEqual({ ok: true });
   });

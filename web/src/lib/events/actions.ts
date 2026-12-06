@@ -8,13 +8,15 @@ import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { clubDateTimeToUtc } from "@/lib/time/club-time";
-import { eventRepository, type DeleteEventActor } from "./event-repository";
+import { eventRepository, type DeleteEventActor, type ReviewSpotResult } from "./event-repository";
 import {
   createEventSchema,
+  reviewSpotSchema,
   updateEventSchema,
   type CancelEventInput,
   type CreateEventInput,
   type RequestSpotInput,
+  type ReviewSpotInput,
   type UpdateEventInput,
   type WithdrawSpotInput,
 } from "./schemas";
@@ -27,7 +29,8 @@ type MessageReason =
   | "cancelled"
   | "started"
   | "rejected"
-  | "no-request";
+  | "no-request"
+  | "status-changed";
 
 const REASON_MESSAGES: Record<MessageReason, string> = {
   "starts-in-the-past": "No está permitido introducir horas ni fechas pasadas",
@@ -36,6 +39,7 @@ const REASON_MESSAGES: Record<MessageReason, string> = {
   "started": "Este Event ya ha empezado",
   "rejected": "Tu solicitud de plaza para este Event fue rechazada",
   "no-request": "Esa solicitud de plaza ya no existe",
+  "status-changed": "Otra persona ha cambiado esta solicitud: recarga la página",
 };
 
 // not-found has no text: the same 404 as an id that does not exist. Not exported:
@@ -184,6 +188,45 @@ export async function withdrawSpotAction(input: WithdrawSpotInput): Promise<With
   const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
   const { resource, user } = await requireOrgResource(event, ORG_ROLES["spotRequest.request"]);
   const result = await eventRepository.withdrawSpot(resource.orgId, resource.id, user.id, new Date());
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { ok: true };
+}
+
+// The same shape as the others: the Manager's buttons handle every action alike
+export type ReviewSpotActionResult = { ok: true } | { ok: false; error: string };
+
+// One action for the three verbs, as reviewSpotSchema has one action field.
+// The Athlete comes from the form here: the Manager decides on another user
+export async function reviewSpotAction(input: ReviewSpotInput): Promise<ReviewSpotActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource } = await requireOrgResource(event, ORG_ROLES["spotRequest.review"]);
+  // A schema here, unlike in cancel or request: athleteId comes from the form.
+  // idSchema checks it and lower-cases it
+  const parsed = reviewSpotSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+  }
+  const { athleteId, action } = parsed.data;
+  const now = new Date();
+  // No value yet: tsc fails if a case could leave it unassigned
+  let result: ReviewSpotResult;
+  // A switch and not an object of methods: a method taken out of eventRepository
+  // loses its this, as in findOrgResource above
+  switch (action) {
+    case "approve":
+      result = await eventRepository.approveSpot(resource.orgId, resource.id, athleteId, now);
+      break;
+    case "reject":
+      result = await eventRepository.rejectSpot(resource.orgId, resource.id, athleteId, now);
+      break;
+    case "expel":
+      result = await eventRepository.expelFromEvent(resource.orgId, resource.id, athleteId, now);
+      break;
+  }
   if (!result.ok) {
     return { ok: false, error: reasonMessage(result.reason) };
   }
