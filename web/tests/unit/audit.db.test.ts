@@ -2,7 +2,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
-import { listAccessesToUser, purgeOldAuditRows, recordAudit } from "@/lib/gdpr/audit";
+import { listAccessesToUser, purgeOldAuditRows, recordAudit, recordAudits } from "@/lib/gdpr/audit";
 import { deleteWithFreshOtp } from "../support/delete-account-helper";
 
 // These tests write and delete rows, so they only run against a database whose name ends in _test
@@ -55,6 +55,23 @@ describe.skipIf(!isTestDatabase)("recordAudit", { timeout: 30_000 }, () => {
     ).rejects.toThrow("forced rollback");
 
     expect(await rows()).toHaveLength(0);
+  });
+
+  it("writes multiple rows in a single batch with recordAudits and skips empty batches", async () => {
+    await db.$transaction(async (tx) => {
+      await recordAudits(tx, []);
+      await recordAudits(tx, [
+        { actorId: ACTOR_ID, subjectId: SUBJECT_ID, actorRole: "manager", action: "read", resource: "session_log", resourceId: "log-1" },
+        { actorId: ACTOR_ID, subjectId: SUBJECT_ID, actorRole: "manager", action: "read", resource: "session_log", resourceId: "log-2" },
+      ]);
+    });
+
+    const found = await db.auditLog.findMany({
+      where: { actorId: ACTOR_ID },
+      orderBy: { id: "asc" },
+    });
+    expect(found).toHaveLength(2);
+    expect(found.map((r) => r.resourceId)).toEqual(["log-1", "log-2"]);
   });
 });
 

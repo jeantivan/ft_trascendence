@@ -17,6 +17,10 @@ export const TRAINING_SESSION_DELETED = "training_session_deleted";
 export const CUSTOMIZED_SESSION_CREATED = "customized_session_created";
 export const CUSTOMIZED_SESSION_UPDATED = "customized_session_updated";
 export const CUSTOMIZED_SESSION_DELETED = "customized_session_deleted";
+export const SESSION_LOG_CREATED = "session_log_created";
+export const SESSION_LOG_UPDATED = "session_log_updated";
+export const SESSION_LOG_DELETED = "session_log_deleted";
+export const VOLUME_ALERT = "volume_alert";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -44,6 +48,10 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [CUSTOMIZED_SESSION_CREATED]: { text: "Tienes una nueva sesión personalizada", mandatory: false },
   [CUSTOMIZED_SESSION_UPDATED]: { text: "Una de tus sesiones personalizadas ha cambiado", mandatory: false },
   [CUSTOMIZED_SESSION_DELETED]: { text: "Se ha eliminado una de tus sesiones personalizadas", mandatory: false },
+  [SESSION_LOG_CREATED]: { text: "Se ha registrado una sesión de entrenamiento", mandatory: false },
+  [SESSION_LOG_UPDATED]: { text: "Se ha actualizado el registro de una sesión", mandatory: false },
+  [SESSION_LOG_DELETED]: { text: "Se ha eliminado el registro de una sesión", mandatory: false },
+  [VOLUME_ALERT]: { text: "Alerta de volumen semanal (>10 %)", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(
