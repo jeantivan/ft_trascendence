@@ -114,3 +114,28 @@ export function addCalendarDays(date: CalendarDay, days: number): CalendarDay {
   const moved = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
 }
+
+// The Monday CalendarDay that starts the club's natural week containing instant
+export function clubWeekMonday(instant: Date, timezone: string): CalendarDay {
+  if (Number.isNaN(instant.getTime())) {
+    throw new TypeError("Invalid date");
+  }
+  const today = clubDateOf(instant, timezone);
+  return addCalendarDays(today, 1 - today.weekday);
+}
+
+// UTC [start, end) bounds for weekCount natural club weeks ending with instant's week
+export function clubWeeksWindow(
+  instant: Date,
+  timezone: string,
+  weekCount: number,
+): { start: Date; end: Date } {
+  if (!Number.isInteger(weekCount) || weekCount < 1) {
+    throw new TypeError("weekCount must be a positive integer");
+  }
+  const monday = clubWeekMonday(instant, timezone);
+  return {
+    start: clubMidnightToUtc(addCalendarDays(monday, -(weekCount - 1) * 7), timezone),
+    end: clubMidnightToUtc(addCalendarDays(monday, 7), timezone),
+  };
+}

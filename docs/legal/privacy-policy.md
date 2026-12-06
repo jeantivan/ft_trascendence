@@ -84,7 +84,7 @@ Los usuarios sin club solo ven la lista de clubes (nombre y número de miembros)
 
 Cualquier usuario con sesión iniciada puede denunciar un contenido que ya puede ver (mensajes del chat de un Event en el que participa, mensajes privados con sus Contacts o perfiles a los que tiene acceso). Quien no tiene cuenta, o quiere enviar una notificación legal, puede escribir a abuse@stridesync.fit.
 
-Cuando hay una denuncia sobre un mensaje (de DM o del chat de un Event), el Admin puede ver la **conversación afectada por la denuncia** (el hilo completo donde se produjo, para valorar el contexto), tanto los mensajes de quien denuncia como los del resto de participantes de esa conversación, y ninguna otra. Esta consulta queda registrada en el registro de auditoría (sección 7).
+Cuando hay una denuncia sobre un mensaje (de DM o del chat de un Event), el Admin puede ver la **conversación afectada por la denuncia** (el hilo completo donde se produjo, para valorar el contexto), tanto los mensajes de quien denuncia como los del resto de participantes de esa conversación, y ninguna otra. Esta consulta queda registrada en el registro de auditoría (sección 7). Si quien denunció borra su cuenta, la denuncia se conserva sin su identidad (sección 8).
 
 **Una persona revisa cada denuncia.** No usamos filtros ni algoritmos automáticos para detectar, retirar o bloquear contenido o cuentas, así que ninguna decisión de moderación se toma de forma exclusivamente automatizada (art. 22). El Admin decide si desestima la denuncia, retira el contenido o sanciona la cuenta.
 
@@ -125,6 +125,8 @@ Tu nombre se desvincula de estos datos, pero no es una anonimización garantizad
 | Events, plantillas de entrenamiento e invitaciones que creaste como Manager, sin autor | Que otros Athletes del club sigan usándolos | Interés legítimo (art. 6.1.f). No contienen tu identidad tras la desvinculación | Mientras el club los mantenga |
 | Feedback que escribiste como Manager, sin tu nombre | Que el Athlete conserve su historial | Ejecución del contrato con el Athlete (art. 6.1.b) | Mientras el Athlete mantenga su cuenta |
 | Registro de auditoría (solo identificadores) | Seguridad y defensa ante reclamaciones | Interés legítimo (art. 6.1.f) y art. 17.3.e | 12 meses |
+| Denuncias que hiciste, sin tu identidad | Que el Admin pueda seguir valorando la denuncia y su decisión | Interés legítimo (art. 6.1.f) | Lo mismo que el mensaje o la conversación denunciados: se borra con ellos |
+| Decisiones sobre denuncias tomadas por un Admin que borra su cuenta, sin su nombre | Que la decisión se mantenga | Interés legítimo (art. 6.1.f) | Lo mismo que la denuncia a la que corresponde |
 
 ### Si eres el único Manager de un club
 

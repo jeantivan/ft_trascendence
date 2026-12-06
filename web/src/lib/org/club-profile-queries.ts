@@ -1,7 +1,8 @@
 import type { MembershipRole, PrismaClient } from "@/generated/prisma/client";
 import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
-import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import { clubWeeksWindow } from "@/lib/time/club-time";
+import { compareManagersFirst } from "./member-order";
 import { normalizeId } from "./schemas";
 
 export interface ClubProfileMemberItem {
@@ -56,24 +57,10 @@ export async function listClubProfileMembers(
       role: row.role,
       joinedAt: row.joinedAt,
     }))
-    .sort((a, b) => (a.role === b.role ? 0 : a.role === "manager" ? -1 : 1));
+    .sort(compareManagersFirst);
 }
 
 const SIX_WEEKS_COUNT = 6;
-
-// Window of 6 natural club weeks (Monday 00:00 -> Monday 00:00 in organization.timezone),
-// ending at the end of the week that contains instant
-function lastSixWeeksBounds(instant: Date, timezone: string): { start: Date; end: Date } {
-  if (Number.isNaN(instant.getTime())) {
-    throw new TypeError("Invalid date");
-  }
-  const today = clubDateOf(instant, timezone);
-  const toMonday = 1 - today.weekday;
-  return {
-    start: clubMidnightToUtc(addCalendarDays(today, toMonday - (SIX_WEEKS_COUNT - 1) * 7), timezone),
-    end: clubMidnightToUtc(addCalendarDays(today, toMonday + 7), timezone),
-  };
-}
 
 async function fetchClubProfileStats(
   orgId: string,
@@ -84,7 +71,7 @@ async function fetchClubProfileStats(
 ): Promise<ClubProfileStats> {
   let bounds: { start: Date; end: Date };
   try {
-    bounds = lastSixWeeksBounds(now, timezone);
+    bounds = clubWeeksWindow(now, timezone, SIX_WEEKS_COUNT);
   } catch (error) {
     if (error instanceof RangeError) {
       throw new Error(`Organization ${orgId} has an invalid timezone`, { cause: error });

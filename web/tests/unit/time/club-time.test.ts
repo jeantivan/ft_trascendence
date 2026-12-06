@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, clubDateOf, clubDateTimeOf, clubDateTimeToUtc, clubMidnightToUtc } from "@/lib/time/club-time";
+import {
+  addCalendarDays,
+  clubDateOf,
+  clubDateTimeOf,
+  clubDateTimeToUtc,
+  clubMidnightToUtc,
+  clubWeekMonday,
+  clubWeeksWindow,
+} from "@/lib/time/club-time";
 
 describe("clubDateOf", () => {
   it("gives the club's calendar date, not the UTC one", () => {
@@ -103,5 +111,27 @@ describe("invalid time zone", () => {
     // A club with organization.timezone written wrong must not go unnoticed (#145)
     expect(() => clubDateOf(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
     expect(() => clubMidnightToUtc({ year: 2026, month: 10, day: 26 }, "Madrid")).toThrow(RangeError);
+    expect(() => clubWeekMonday(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
+  });
+});
+
+describe("clubWeekMonday and clubWeeksWindow", () => {
+  it("finds the Monday of the club week and rejects invalid dates", () => {
+    // 23:30 UTC on Sunday 25 Oct is already Monday 26 Oct in Europe/Madrid
+    expect(clubWeekMonday(new Date("2026-10-25T23:30:00Z"), "Europe/Madrid")).toEqual({
+      year: 2026,
+      month: 10,
+      day: 26,
+    });
+    expect(() => clubWeekMonday(new Date("invalid"), "Europe/Madrid")).toThrow(TypeError);
+  });
+
+  it("computes a 6-week [start, end) window across a DST transition", () => {
+    // Friday 2026-12-04 in Europe/Madrid: Monday 2026-11-30; 6 weeks start Monday 2026-10-26 (CET)
+    expect(clubWeeksWindow(new Date("2026-12-04T12:00:00Z"), "Europe/Madrid", 6)).toEqual({
+      start: new Date("2026-10-25T23:00:00Z"),
+      end: new Date("2026-12-06T23:00:00Z"),
+    });
+    expect(() => clubWeeksWindow(new Date("2026-12-04T12:00:00Z"), "Europe/Madrid", 0)).toThrow(TypeError);
   });
 });

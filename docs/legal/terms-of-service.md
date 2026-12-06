@@ -76,6 +76,8 @@ El tratamiento de tus datos personales se rige por la [Política de Privacidad](
 | Events, plantillas de entrenamiento e invitaciones que creaste como Manager, sin autor | Que otros Athletes del club sigan usándolos | Interés legítimo (art. 6.1.f). No contienen tu identidad tras la desvinculación | Mientras el club los mantenga |
 | Feedback que escribiste como Manager, sin tu nombre | Que el Athlete conserve su historial | Ejecución del contrato con el Athlete (art. 6.1.b) | Mientras el Athlete mantenga su cuenta |
 | Registro de auditoría (solo identificadores) | Seguridad y defensa ante reclamaciones | Interés legítimo (art. 6.1.f) y art. 17.3.e | 12 meses |
+| Denuncias que hiciste, sin tu identidad | Que el Admin pueda seguir valorando la denuncia y su decisión | Interés legítimo (art. 6.1.f) | Lo mismo que el mensaje o la conversación denunciados: se borra con ellos |
+| Decisiones sobre denuncias tomadas por un Admin que borra su cuenta, sin su nombre | Que la decisión se mantenga | Interés legítimo (art. 6.1.f) | Lo mismo que la denuncia a la que corresponde |
 
 ## 7. Conducta y denuncias
 
