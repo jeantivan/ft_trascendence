@@ -5,6 +5,7 @@ import {
   deleteEventAction,
   requestSpotAction,
   updateEventAction,
+  withdrawSpotAction,
 } from "@/lib/events/actions";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
@@ -16,6 +17,7 @@ const updateEvent = vi.hoisted(() => vi.fn());
 const cancelEvent = vi.hoisted(() => vi.fn());
 const deleteEvent = vi.hoisted(() => vi.fn());
 const requestSpot = vi.hoisted(() => vi.fn());
+const withdrawSpot = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
@@ -28,7 +30,15 @@ vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
 vi.mock("@/lib/events/event-repository", () => ({
-  eventRepository: { createEvent, updateEvent, cancelEvent, deleteEvent, requestSpot, findEventOrg },
+  eventRepository: {
+    createEvent,
+    updateEvent,
+    cancelEvent,
+    deleteEvent,
+    requestSpot,
+    withdrawSpot,
+    findEventOrg,
+  },
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -55,6 +65,7 @@ beforeEach(() => {
   cancelEvent.mockResolvedValue({ ok: true, changed: true });
   deleteEvent.mockResolvedValue({ ok: true });
   requestSpot.mockResolvedValue({ ok: true, changed: true });
+  withdrawSpot.mockResolvedValue({ ok: true, changed: true });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -68,6 +79,7 @@ const ACTIONS: [string, () => Promise<unknown>][] = [
   ["cancelEventAction", () => cancelEventAction({ eventId: EVENT_ID })],
   ["deleteEventAction", () => deleteEventAction({ eventId: EVENT_ID })],
   ["requestSpotAction", () => requestSpotAction({ eventId: EVENT_ID })],
+  ["withdrawSpotAction", () => withdrawSpotAction({ eventId: EVENT_ID })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -80,6 +92,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(cancelEvent).not.toHaveBeenCalled();
     expect(deleteEvent).not.toHaveBeenCalled();
     expect(requestSpot).not.toHaveBeenCalled();
+    expect(withdrawSpot).not.toHaveBeenCalled();
   });
 });
 
@@ -317,6 +330,58 @@ describe("requestSpotAction", () => {
     requestSpot.mockResolvedValue({ ok: true, changed: false });
 
     const result = await requestSpotAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: true });
+  });
+});
+
+describe("withdrawSpotAction", () => {
+  beforeEach(() => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
+  });
+
+  // As in requestSpotAction: spotRequest.request covers asking and withdrawing
+  it("withdraws the spot of the Athlete of the session, in the Event's club", async () => {
+    const result = await withdrawSpotAction({ eventId: EVENT_ID });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["spotRequest.request"], expect.anything());
+    expect(withdrawSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id, expect.any(Date));
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(result).toEqual({ ok: true });
+  });
+
+  // The UI shows no "withdraw" without a request, but a Server Action can be called directly
+  it("turns no-request into its message and refreshes nothing", async () => {
+    withdrawSpot.mockResolvedValue({ ok: false, reason: "no-request" });
+
+    const result = await withdrawSpotAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: false, error: "Esa solicitud de plaza ya no existe" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("404: an Event that does not exist gives notFound() and withdraws nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(withdrawSpotAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(withdrawSpot).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    withdrawSpot.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(withdrawSpotAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // A double click: the request was already withdrawn, nothing to tell the Athlete
+  it("answers ok without a message when the spot was already withdrawn", async () => {
+    withdrawSpot.mockResolvedValue({ ok: true, changed: false });
+
+    const result = await withdrawSpotAction({ eventId: EVENT_ID });
 
     expect(result).toEqual({ ok: true });
   });

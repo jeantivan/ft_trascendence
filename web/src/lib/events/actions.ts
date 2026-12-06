@@ -16,11 +16,18 @@ import {
   type CreateEventInput,
   type RequestSpotInput,
   type UpdateEventInput,
+  type WithdrawSpotInput,
 } from "./schemas";
 
 // The reasons that reach the form as a text, agreed with the team (#347). Record
 // needs every key: a reason without its text does not compile
-type MessageReason = "starts-in-the-past" | "invalid-session" | "cancelled" | "started" | "rejected";
+type MessageReason =
+  | "starts-in-the-past"
+  | "invalid-session"
+  | "cancelled"
+  | "started"
+  | "rejected"
+  | "no-request";
 
 const REASON_MESSAGES: Record<MessageReason, string> = {
   "starts-in-the-past": "No está permitido introducir horas ni fechas pasadas",
@@ -28,6 +35,7 @@ const REASON_MESSAGES: Record<MessageReason, string> = {
   "cancelled": "Este Event está cancelado",
   "started": "Este Event ya ha empezado",
   "rejected": "Tu solicitud de plaza para este Event fue rechazada",
+  "no-request": "Esa solicitud de plaza ya no existe",
 };
 
 // not-found has no text: the same 404 as an id that does not exist. Not exported:
@@ -159,6 +167,23 @@ export async function requestSpotAction(input: RequestSpotInput): Promise<Reques
   const { resource, user } = await requireOrgResource(event, ORG_ROLES["spotRequest.request"]);
   // The Athlete is the session's user: the input has no athleteId to fake
   const result = await eventRepository.requestSpot(resource.orgId, resource.id, user.id, new Date());
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { ok: true };
+}
+
+// As in request: withdrawing twice (a double click) shows nothing different
+export type WithdrawSpotActionResult = { ok: true } | { ok: false; error: string };
+
+// As in request: the same spotRequest.request key, the Athlete from the session
+// and no withdrawSpotSchema
+export async function withdrawSpotAction(input: WithdrawSpotInput): Promise<WithdrawSpotActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource, user } = await requireOrgResource(event, ORG_ROLES["spotRequest.request"]);
+  const result = await eventRepository.withdrawSpot(resource.orgId, resource.id, user.id, new Date());
   if (!result.ok) {
     return { ok: false, error: reasonMessage(result.reason) };
   }
