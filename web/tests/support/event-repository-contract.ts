@@ -1470,6 +1470,31 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       ]);
     });
 
+    // Creating an Event and withdrawing a spot tell nobody (spec of #327): a new Event
+    // has no requests yet, and the one who withdraws is the Athlete
+    it("createEvent tells nobody", async () => {
+      const { repo, createClub, addManager, addAthlete, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      await addManager(orgId);
+      await addAthlete(orgId);
+
+      await repo.createEvent(orgId, managerId, eventData(), NOW);
+
+      expect(sent()).toEqual([]);
+    });
+
+    // From approved too: that path also takes the Athlete out of the chat
+    it.each(["pending", "approved"] as const)("withdrawSpot from %s tells nobody", async (from) => {
+      const { repo, sent, orgId, eventId, athleteId } = await withRequestIn(from);
+      // Only what the withdrawal sends: asking for the spot already told the Manager
+      const before = sent().length;
+
+      await repo.withdrawSpot(orgId, eventId, athleteId, NOW);
+
+      expect(sent().slice(before)).toEqual([]);
+    });
+
     // The Manager's three decisions: the rows with something to tell the Athlete
     it.each(SPOT_OPERATIONS.filter((operation) => operation.tellsAthlete !== null))(
       "$name tells the Athlete, and nobody else",
