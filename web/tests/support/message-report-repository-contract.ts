@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { MessageReportStatus } from "@/generated/prisma/enums";
-import type { MessageReportRepository, ReportedChat } from "@/lib/social/message-report-repository";
+import type {
+  DecideReportsResult,
+  MessageReportRepository,
+  ReportedChat,
+} from "@/lib/social/message-report-repository";
 
 // A message id that no message has
 const UNKNOWN_MESSAGE_ID = BigInt(999_999_999);
@@ -45,6 +49,11 @@ const WITHDRAWN_AT = new Date("2030-01-01T11:00:00.000Z");
 // Moments after NOW, for a conversation with several messages or reports in order
 const LATER = new Date("2030-01-01T10:05:00.000Z");
 const LATEST = new Date("2030-01-01T10:10:00.000Z");
+
+// The reporters a decision returns, sorted: their order is not part of the contract
+function closedReporters(result: DecideReportsResult): string[] {
+  return result.ok ? [...result.reporterIds].sort() : [];
+}
 
 // Rules every MessageReportRepository must follow (#156)
 export function runMessageReportRepositoryContract(
@@ -115,11 +124,12 @@ export function runMessageReportRepositoryContract(
 
       it("dismissed closes every pending report and leaves the message as it is", async () => {
         const fixture = createFixture();
-        const { messageId, admin } = await reportedTwice(fixture);
+        const { reporter, second, messageId, admin } = await reportedTwice(fixture);
 
         const result = await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
 
-        expect(result).toEqual({ ok: true, closedCount: 2 });
+        expect(result).toMatchObject({ ok: true, closedCount: 2 });
+        expect(closedReporters(result)).toEqual([reporter, second].sort());
         for (const report of await fixture.readReports(messageId)) {
           expect(report).toMatchObject({ status: "dismissed", resolvedAt: DECIDED_AT, resolvedById: admin });
         }
@@ -128,11 +138,12 @@ export function runMessageReportRepositoryContract(
 
       it("resolved closes every pending report and withdraws the message", async () => {
         const fixture = createFixture();
-        const { messageId, admin } = await reportedTwice(fixture);
+        const { reporter, second, messageId, admin } = await reportedTwice(fixture);
 
         const result = await fixture.repo.decideReports(messageId, admin, "resolved", DECIDED_AT);
 
-        expect(result).toEqual({ ok: true, closedCount: 2 });
+        expect(result).toMatchObject({ ok: true, closedCount: 2 });
+        expect(closedReporters(result)).toEqual([reporter, second].sort());
         for (const report of await fixture.readReports(messageId)) {
           expect(report).toMatchObject({ status: "resolved", resolvedAt: DECIDED_AT, resolvedById: admin });
         }
@@ -147,6 +158,23 @@ export function runMessageReportRepositoryContract(
         await fixture.repo.decideReports(messageId, admin, "resolved", DECIDED_AT);
 
         expect(await fixture.readMessageDeletedAt(messageId)).toEqual(WITHDRAWN_AT);
+      });
+
+      // Rebeca's case on #340: the Admin's view showed two reporters, a third one
+      // reported before the decision. The decision closes it too and returns its
+      // reporter, so #105 can tell all three
+      it("a report made after the Admin opened the conversation is closed and its reporter returned", async () => {
+        const fixture = createFixture();
+        const { reporter, second, messageId, admin } = await reportedTwice(fixture);
+        const view = await fixture.repo.getReportedConversation(messageId);
+        const late = await fixture.createUser("tardia");
+        await fixture.repo.createReport(messageId, late, "other", LATER);
+
+        const result = await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
+
+        expect(view?.reports).toHaveLength(2);
+        expect(result).toMatchObject({ ok: true, closedCount: 3 });
+        expect(closedReporters(result)).toEqual([reporter, second, late].sort());
       });
 
       it("a second decision is already-decided and changes nothing", async () => {

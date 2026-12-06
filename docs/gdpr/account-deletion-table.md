@@ -13,7 +13,6 @@ Fuentes: spec final de #8 (último comentario, "Solicitar Borrado de Cuenta", "M
 | **Spec** | Lo dice literalmente la spec de #8 |
 | **Derivado** | No está escrito, pero es consecuencia directa de una regla de la spec. Confirmar |
 | **Decidido** | No estaba en la spec; lo ha decidido la responsable de #8 |
-| **Pendiente** | Propuesta en un ticket, aún sin confirmar por la responsable de #8 |
 
 ## Tabla
 
@@ -33,8 +32,8 @@ Fuentes: spec final de #8 (último comentario, "Solicitar Borrado de Cuenta", "M
 | `messages` en DM | Se conservan con `author_id = null` para el otro Contact, hasta que esa persona borre la conversación. Si esa persona también borra su cuenta, se borran | Spec | SetNull |
 | `messages` en chats de Event | Se conservan con `author_id = null` | Spec | SetNull |
 | `conversation_participants` del usuario | Se borra la fila del usuario (`Cascade`). `removed_at` quita la escritura, no la lectura: la conversación DM se conserva mientras quede algún participante con cuenta (incluidas filas con `removed_at`) y se borra cuando ya no quede ninguno | Decidido (Jacobo, #34) | Cascade |
-| `message_reports` hechas (`reporter_id` = usuario) | **Se conservan** con `reporter_id = null`: la denuncia sigue contando para el Admin | Pendiente (#156) | SetNull |
-| `message_reports` decididas (`resolved_by` = usuario) | **Se conservan** con `resolved_by = null`: la decisión se mantiene | Pendiente (#156) | SetNull |
+| `message_reports` hechas (`reporter_id` = usuario) | **Se conservan** con `reporter_id = null`: la denuncia sigue contando para el Admin, que ve "cuenta eliminada". Se borra con el mensaje o la conversación denunciados | Decidido (Marta, #156) | SetNull |
+| `message_reports` decididas (`resolved_by` = usuario) | **Se conservan** con `resolved_by = null`: la decisión se mantiene | Decidido (Marta, #156) | SetNull |
 | `spot_requests` del usuario | Se borran | Derivado | Cascade |
 | `notifications` del usuario | Se borran | Derivado | Cascade |
 | `events.created_by` | El Event **se conserva**, con `created_by = null` | Decidido | SetNull |

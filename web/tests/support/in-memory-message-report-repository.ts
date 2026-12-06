@@ -238,12 +238,17 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
       return { ok: false, reason: "not-found" };
     }
     let closedCount = 0;
+    const reporterIds: string[] = [];
     for (const report of ofMessage) {
       if (report.status === "pending") {
         report.status = decision;
         report.resolvedAt = now;
         report.resolvedById = adminId;
         closedCount++;
+        // A deleted account has no one to tell
+        if (report.reporterId !== null) {
+          reporterIds.push(report.reporterId);
+        }
       }
     }
     if (closedCount === 0) {
@@ -254,6 +259,6 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     if (decision === "resolved" && message && message.deletedAt === null) {
       message.deletedAt = now;
     }
-    return { ok: true, closedCount };
+    return { ok: true, closedCount, reporterIds };
   }
 }

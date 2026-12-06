@@ -169,8 +169,18 @@ describe("PrismaMessageReportRepository", () => {
     expect(await prisma.messageReport.count({ where: { messageId } })).toBe(1);
   });
 
+  it("a decision does not return a reporter who deleted the account, but still closes the report", async () => {
+    const { reporter, messageId } = await reportedMessage();
+    const admin = await createUser("admin");
+    await prisma.user.delete({ where: { id: reporter } });
+
+    const result = await repository.decideReports(messageId, admin, "dismissed", NOW);
+
+    expect(result).toEqual({ ok: true, closedCount: 1, reporterIds: [] });
+  });
+
   it("two Admins deciding at the same time: one decides, the other gets already-decided (#238)", async () => {
-    const { messageId } = await reportedMessage();
+    const { reporter, messageId } = await reportedMessage();
     const first = await createUser("admin-1");
     const second = await createUser("admin-2");
 
@@ -179,7 +189,7 @@ describe("PrismaMessageReportRepository", () => {
       repository.decideReports(messageId, second, "resolved", NOW),
     ]);
 
-    expect(results).toContainEqual({ ok: true, closedCount: 1 });
+    expect(results).toContainEqual({ ok: true, closedCount: 1, reporterIds: [reporter] });
     expect(results).toContainEqual({ ok: false, reason: "already-decided" });
   });
 });
