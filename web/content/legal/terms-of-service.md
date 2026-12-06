@@ -8,7 +8,7 @@
 
 Estos términos regulan el uso de **StrideSync** (en adelante, "la plataforma"), un servicio para organizar entrenamientos de running en club: grupos por nivel y objetivo, entrenamientos planificados por entrenadores y eventos presenciales.
 
-- **Responsable del servicio:** TRANSCENDENCE RUNNING HUB HOLDING SL, CIF B42424242
+- **Responsable del servicio:** StrideSync, CIF B42424242
 - **Domicilio:** Calle De La Trancendencia, 42. 28042 Madrid, España
 - **Representante:** Marvin Gaye, NIF 42424242A
 - **Teléfono:** +34 642 42 42 42
@@ -16,7 +16,7 @@ Estos términos regulan el uso de **StrideSync** (en adelante, "la plataforma"),
 
 Al crear una cuenta aceptas estos términos. Si no estás de acuerdo, no uses la plataforma. Antes de crear la cuenta podrás leerlos, guardarlos y aceptarlos de forma expresa.
 
-**Edad mínima:** 16 años. Debe coincidir con la sección 12 de la Política de Privacidad.
+**Edad mínima:** 16 años.
 
 **Precio:** el servicio es **gratuito** para todos los usuarios, incluidos los Managers. Nadie cobra por usar la plataforma: ni la plataforma ni los Managers.
 
@@ -67,15 +67,17 @@ El tratamiento de tus datos personales se rige por la [Política de Privacidad](
 
 - **Sigue siendo tuyo.** Conservas los derechos sobre lo que escribes o subes (mensajes, nick, foto, plantillas).
 - **Licencia limitada.** Nos concedes una licencia no exclusiva, gratuita y limitada a lo necesario para prestar y proteger el servicio: almacenar, mostrar a quien corresponda según tu configuración de privacidad, transmitir, hacer copias de seguridad y moderar. Dura mientras el contenido esté en la plataforma. No usamos tu contenido para otros fines.
-- **Tras borrar tu cuenta.** Se aplica lo que describe la sección 8 de la Política de Privacidad. La tabla de lo que se conserva es esta (copiada de esa política; si cambia allí, se actualiza aquí):
+- **Tras borrar tu cuenta.** Se aplica lo que describe la sección 8 de la Política de Privacidad. La tabla de lo que se conserva es esta:
 
 | Dato | Finalidad | Fundamento | Plazo |
 |---|---|---|---|
 | Mensajes en chats de Events, sin autor | Que las demás personas mantengan la conversación | Interés legítimo (art. 6.1.f) | Mientras exista el chat del Event; se borran con él |
-| Mensajes privados (DMs), sin autor | Que la otra persona mantenga el hilo de la conversación | Interés legítimo (art. 6.1.f) | Hasta que la otra persona borre la conversación o su cuenta |
+| Mensajes privados (DMs), sin autor | Que la otra persona mantenga el hilo de la conversación | Interés legítimo (art. 6.1.f) | Hasta que la otra persona borre la conversación. Si también borra su cuenta, se borra la conversación |
 | Events, plantillas de entrenamiento e invitaciones que creaste como Manager, sin autor | Que otros Athletes del club sigan usándolos | Interés legítimo (art. 6.1.f). No contienen tu identidad tras la desvinculación | Mientras el club los mantenga |
 | Feedback que escribiste como Manager, sin tu nombre | Que el Athlete conserve su historial | Ejecución del contrato con el Athlete (art. 6.1.b) | Mientras el Athlete mantenga su cuenta |
 | Registro de auditoría (solo identificadores) | Seguridad y defensa ante reclamaciones | Interés legítimo (art. 6.1.f) y art. 17.3.e | 12 meses |
+| Denuncias que hiciste, sin tu identidad | Que el Admin pueda seguir valorando la denuncia y su decisión | Interés legítimo (art. 6.1.f) | Lo mismo que el mensaje o la conversación denunciados: se borra con ellos |
+| Decisiones sobre denuncias tomadas por un Admin que borra su cuenta, sin su nombre | Que la decisión se mantenga | Interés legítimo (art. 6.1.f) | Lo mismo que la denuncia a la que corresponde |
 
 ## 7. Conducta y denuncias
 
@@ -139,7 +141,7 @@ Te avisamos por email con al menos 30 días de antelación, igual que con la Pol
 
 ## 11. Ley aplicable y jurisdicción
 
-Se respetan las normas imperativas y el foro que corresponda al consumidor. Estos términos se rigen por la ley española y, para cualquier controversia, las partes se someten a los juzgados y tribunales de Madrid, sin perjuicio del foro que corresponda al consumidor. Debe coincidir con la autoridad de control indicada en la Política de Privacidad.
+Se respetan las normas imperativas y el foro que corresponda al consumidor. Estos términos se rigen por la ley española y, para cualquier controversia, las partes se someten a los juzgados y tribunales de Madrid, sin perjuicio del foro que corresponda al consumidor.
 
 ## 12. Contacto
 
