@@ -23,6 +23,7 @@ export const EVENT_SPOT_REJECTED = "event_spot_rejected";
 export const EVENT_SPOT_EXPELLED = "event_spot_expelled";
 export const EVENT_CANCELLED = "event_cancelled";
 export const EVENT_UPDATED = "event_updated";
+export const EVENT_DELETED = "event_deleted";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -56,6 +57,7 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [EVENT_SPOT_EXPELLED]: { text: "Ya no tienes plaza en un Event", mandatory: false },
   [EVENT_CANCELLED]: { text: "Se ha cancelado un Event en el que pediste plaza", mandatory: false },
   [EVENT_UPDATED]: { text: "Ha cambiado un Event en el que pediste plaza", mandatory: false },
+  [EVENT_DELETED]: { text: "Se ha eliminado un Event en el que pediste plaza", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

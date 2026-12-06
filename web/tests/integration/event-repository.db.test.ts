@@ -208,7 +208,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    const result = await repository.deleteEvent(orgId, eventId, { kind: "admin", adminId });
+    const result = await repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }, NOW);
 
     expect(result).toEqual({ ok: true });
     const rows = await prisma.auditLog.findMany({
@@ -229,10 +229,12 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    await repository.deleteEvent(orgId.toUpperCase(), eventId.toUpperCase(), {
-      kind: "admin",
-      adminId: adminId.toUpperCase(),
-    });
+    await repository.deleteEvent(
+      orgId.toUpperCase(),
+      eventId.toUpperCase(),
+      { kind: "admin", adminId: adminId.toUpperCase() },
+      NOW,
+    );
 
     await expect(
       prisma.auditLog.findMany({ where: { actorId: adminId }, select: { actorId: true, resourceId: true } }),
@@ -244,7 +246,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const managerId = await addMember(orgId, "manager");
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    await repository.deleteEvent(orgId, eventId, { kind: "manager" });
+    await repository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
 
     // Only the Admin is audited (Privacy Policy, section 7)
     await expect(
@@ -265,7 +267,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     });
 
     await expect(
-      repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }),
+      repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }, NOW),
     ).rejects.toThrow("audit write failed");
 
     // Inside the transaction the Event was already gone: the rollback brought it back
@@ -281,7 +283,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgA, managerA, DATA, NOW));
 
-    const result = await repository.deleteEvent(orgB, eventId, { kind: "admin", adminId });
+    const result = await repository.deleteEvent(orgB, eventId, { kind: "admin", adminId }, NOW);
 
     // A deletion that did not happen is not audited
     expect(result).toEqual({ ok: false, reason: "not-found" });
@@ -306,7 +308,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const chat = await prisma.conversation.findUniqueOrThrow({ where: { eventId } });
     await prisma.message.create({ data: { conversationId: chat.id, authorId: managerId, body: "hola" } });
 
-    await repository.deleteEvent(orgId, eventId, { kind: "manager" });
+    await repository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
 
     return { eventId, chatId: chat.id, feedbackId: feedback.id };
   }

@@ -5,6 +5,7 @@ import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import type {
   CancelEventResult,
   CreateEventResult,
+  DeleteEventActor,
   DeleteEventResult,
   EventData,
   EventDependencies,
@@ -16,6 +17,7 @@ import type {
 } from "@/lib/events/event-repository";
 import {
   EVENT_CANCELLED,
+  EVENT_DELETED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
@@ -246,14 +248,35 @@ export class InMemoryEventRepository implements EventRepository {
     return { ok: true, changed: true };
   }
 
-  // Without the actor of the interface: no audit rows here, so who deletes changes
-  // nothing. An implementation may leave out the parameters it does not use at the end
-  async deleteEvent(orgId: string, eventId: string): Promise<DeleteEventResult> {
+  // actor goes unused: no audit rows here, so who deletes changes nothing. It stays
+  // in the list because now comes after it
+  async deleteEvent(
+    orgId: string,
+    eventId: string,
+    actor: DeleteEventActor,
+    now: Date,
+  ): Promise<DeleteEventResult> {
     orgId = normalizeId(orgId);
     eventId = normalizeId(eventId);
     const event = this.findInClub(orgId, eventId);
     if (!event) {
       return { ok: false, reason: "not-found" };
+    }
+    // Only an Event still to come and not cancelled is told: the cancel already told
+    // them. Before the loop below, which deletes the Spot Requests
+    if (event.cancelledAt === null && event.startsAt > now) {
+      for (const request of this.spotRequests.values()) {
+        if (
+          request.eventId === eventId &&
+          (request.status === "approved" || request.status === "pending")
+        ) {
+          await this.deps.notify(NO_TX, {
+            userId: request.userId,
+            type: EVENT_DELETED,
+            payload: { orgId, eventId },
+          });
+        }
+      }
     }
     this.events.delete(eventId);
     // Its Spot Requests go with it, like onDelete: Cascade in the schema.

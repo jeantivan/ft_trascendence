@@ -31,6 +31,8 @@ const WITHDRAW_AT = new Date("2030-01-01T14:00:00.000Z");
 const EXPEL_AT = new Date("2030-01-01T16:00:00.000Z");
 // A second expulsion: a removedAt that changed to this moment would show it was written again
 const EXPEL_AGAIN_AT = new Date("2030-01-01T17:00:00.000Z");
+// A deletion after CANCEL_AT and before TOMORROW: a cancelled Event that has not started
+const DELETE_AT = new Date("2030-01-01T18:00:00.000Z");
 // The actor of the contract's deletions. The Admin is audited, and only Prisma
 // writes audit rows: its tests are in event-repository.db.test.ts
 const MANAGER: DeleteEventActor = { kind: "manager" };
@@ -785,7 +787,7 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const managerId = await addManager(orgId);
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
 
-      const result = await repo.deleteEvent(orgId, eventId, MANAGER);
+      const result = await repo.deleteEvent(orgId, eventId, MANAGER, NOW);
 
       expect(result).toEqual({ ok: true });
       await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.toBeNull();
@@ -799,7 +801,7 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       await repo.cancelEvent(orgId, eventId, CANCEL_AT);
 
       // Unlike edit and cancel: a cancelled Event can still be removed
-      await expect(repo.deleteEvent(orgId, eventId, MANAGER)).resolves.toEqual({ ok: true });
+      await expect(repo.deleteEvent(orgId, eventId, MANAGER, DELETE_AT)).resolves.toEqual({ ok: true });
       await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.toBeNull();
     });
 
@@ -807,15 +809,10 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const { repo, createClub, addManager } = createFixture();
       const orgId = await createClub();
       const managerId = await addManager(orgId);
-      // deleteEvent takes no now: the Event has started for the real clock, so a
-      // check against the current time inside deleteEvent would make this fail
-      const startsAt = new Date("2020-01-02T10:00:00.000Z");
-      const createdAt = new Date("2020-01-01T10:00:00.000Z");
-      const eventId = eventIdOf(
-        await repo.createEvent(orgId, managerId, eventData({ startsAt }), createdAt),
-      );
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
 
-      await expect(repo.deleteEvent(orgId, eventId, MANAGER)).resolves.toEqual({ ok: true });
+      // TOMORROW_LATE: the Event started at TOMORROW
+      await expect(repo.deleteEvent(orgId, eventId, MANAGER, TOMORROW_LATE)).resolves.toEqual({ ok: true });
       await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.toBeNull();
     });
 
@@ -823,7 +820,7 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const { repo, createClub } = createFixture();
       const orgId = await createClub();
 
-      await expect(repo.deleteEvent(orgId, UNKNOWN_ID, MANAGER)).resolves.toEqual({
+      await expect(repo.deleteEvent(orgId, UNKNOWN_ID, MANAGER, NOW)).resolves.toEqual({
         ok: false,
         reason: "not-found",
       });
@@ -836,7 +833,7 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const managerA = await addManager(orgA);
       const eventId = eventIdOf(await repo.createEvent(orgA, managerA, eventData(), NOW));
 
-      const result = await repo.deleteEvent(orgB, eventId, MANAGER);
+      const result = await repo.deleteEvent(orgB, eventId, MANAGER, NOW);
 
       expect(result).toEqual({ ok: false, reason: "not-found" });
       await expect(repo.getEventForMember(orgA, eventId, managerA)).resolves.not.toBeNull();
@@ -1420,7 +1417,7 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
         title: "Series en pista",
         cancelledAt: CANCEL_AT,
       });
-      await expect(repo.deleteEvent(org, event, MANAGER)).resolves.toEqual({ ok: true });
+      await expect(repo.deleteEvent(org, event, MANAGER, DELETE_AT)).resolves.toEqual({ ok: true });
       await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.toBeNull();
     });
 
@@ -1585,6 +1582,58 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
 
       expect(sent()).toEqual([
         { userId: athleteId, type: "event_updated", payload: { orgId, eventId } },
+      ]);
+    });
+
+    it("deleteEvent tells the approved and pending Athletes, and nobody else", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const approvedId = await addAthlete(orgId);
+      const pendingId = await addAthlete(orgId);
+      await addSpotRequest(eventId, approvedId, "approved");
+      await addSpotRequest(eventId, pendingId, "pending");
+      await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
+      await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+
+      await repo.deleteEvent(orgId, eventId, MANAGER, NOW);
+
+      // The Spot Requests are gone with the Event: the Athletes were read before
+      const payload = { orgId, eventId };
+      expect(sent()).toHaveLength(2);
+      expect(sent()).toContainEqual({ userId: approvedId, type: "event_deleted", payload });
+      expect(sent()).toContainEqual({ userId: pendingId, type: "event_deleted", payload });
+    });
+
+    it("deleting a started Event does not tell the Athletes", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      await addSpotRequest(eventId, await addAthlete(orgId), "approved");
+      await addSpotRequest(eventId, await addAthlete(orgId), "pending");
+
+      // TOMORROW_LATE: the Event started at TOMORROW
+      await repo.deleteEvent(orgId, eventId, MANAGER, TOMORROW_LATE);
+
+      expect(sent()).toEqual([]);
+    });
+
+    it("deleting a cancelled Event does not tell the Athletes again", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const athleteId = await addAthlete(orgId);
+      await addSpotRequest(eventId, athleteId, "approved");
+      await repo.cancelEvent(orgId, eventId, CANCEL_AT);
+
+      await repo.deleteEvent(orgId, eventId, MANAGER, DELETE_AT);
+
+      // The cancel already told them: only its notification is there
+      expect(sent()).toEqual([
+        { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
       ]);
     });
   });

@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import {
   EVENT_CANCELLED,
+  EVENT_DELETED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
@@ -145,9 +146,14 @@ export interface EventRepository {
   // still { ok: true, changed: false }
   cancelEvent(orgId: string, eventId: string, now: Date): Promise<CancelEventResult>;
 
-  // At any moment, started or cancelled too: no now. Its chat and Spot Requests
-  // go with it; its Feedback stays, without the Event
-  deleteEvent(orgId: string, eventId: string, actor: DeleteEventActor): Promise<DeleteEventResult>;
+  // At any moment, started or cancelled too: now never stops the deletion. Its chat
+  // and Spot Requests go with it; its Feedback stays, without the Event
+  deleteEvent(
+    orgId: string,
+    eventId: string,
+    actor: DeleteEventActor,
+    now: Date,
+  ): Promise<DeleteEventResult>;
 
   // The Athlete's Spot Request becomes pending. athleteId comes from the session
   requestSpot(
@@ -445,18 +451,43 @@ export class PrismaEventRepository implements EventRepository {
     orgId: string,
     eventId: string,
     actor: DeleteEventActor,
+    now: Date,
   ): Promise<DeleteEventResult> {
-    // The deletion and the Admin's audit row in one transaction: if the row
-    // cannot be written, the rollback brings the Event back and the error goes up
+    // The deletion, the notifications and the Admin's audit row in one transaction:
+    // if one fails, the rollback brings the Event back and the error goes up
     return this.db.$transaction(async (tx): Promise<DeleteEventResult> => {
-      // deleteMany and not delete: delete throws (P2025) when no row matches,
-      // deleteMany returns count. Postgres deletes its chat and Spot Requests too
-      // (onDelete: Cascade) and sets event_id to null in its Feedback (SetNull)
-      const { count } = await tx.event.deleteMany({ where: { id: eventId, orgId } });
-      if (count === 0) {
+      // The lock first: no Spot Request can change until the commit
+      const event = await this.lockEvent(tx, orgId, eventId);
+      if (event === null) {
         // A deletion that did not happen is not audited
         return { ok: false, reason: "not-found" };
       }
+      // Only an Event still to come and not cancelled is told: once it started (startsAt
+      // <= now, as in cancelEvent) its deletion changes nothing for the Athletes, and the
+      // cancel already told them
+      if (event.cancelledAt === null && event.startsAt > now) {
+        // Read before the deletion: the Spot Requests go with the Event
+        const requests = await tx.spotRequest.findMany({
+          where: { eventId, status: { in: ["approved", "pending"] } },
+          select: { userId: true },
+        });
+        // Before the DELETE, which locks the Spot Requests it deletes. After it, an Athlete
+        // deleting their account would hold their users row and wait for their Spot
+        // Request, while the insert of notify waits for that users row: a deadlock.
+        // Known limit (#238): if the account deletion gets to the users row first, the
+        // insert fails on the foreign key (P2003). Nothing is saved and the Manager deletes again
+        for (const request of requests) {
+          await this.deps.notify(tx, {
+            userId: request.userId,
+            type: EVENT_DELETED,
+            payload: { orgId, eventId },
+          });
+        }
+      }
+      // delete and not deleteMany: the lock above found the row. Postgres deletes its chat
+      // and Spot Requests too (onDelete: Cascade) and sets event_id to null in its
+      // Feedback (SetNull)
+      await tx.event.delete({ where: { id: eventId } });
       if (actor.kind === "admin") {
         await recordAdminAction(tx, {
           adminId: actor.adminId,
