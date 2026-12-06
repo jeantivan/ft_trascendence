@@ -82,7 +82,7 @@ export async function createEventAction(
   );
   // Nothing changed: nothing to refresh
   if (!result.ok) {
-    return { ok: false, error: REASON_MESSAGES[result.reason] };
+    return { ok: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   return result;
@@ -102,7 +102,8 @@ export async function updateEventAction(input: UpdateEventInput): Promise<Update
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
   }
-  // eventId goes on its own; data keeps only the Event's fields
+  // eventId goes on its own; data keeps only the Event's fields. idSchema lower-cases
+  // it, so it is the same as resource.id, which the other actions use
   const { eventId, ...data } = parsed.data;
   const organization = await organizationRepository.findById(resource.orgId);
   if (!organization) {
