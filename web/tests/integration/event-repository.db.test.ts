@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import { PrismaEventRepository } from "@/lib/events/event-repository";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
-import type { NotifyInput } from "@/lib/notifications/notify";
+import { notify, type NotifyInput } from "@/lib/notifications/notify";
 import {
   eventIdOf,
   runEventRepositoryContract,
@@ -380,6 +380,86 @@ describe("PrismaEventRepository.approveSpot", () => {
       );
       await prisma.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_reject_chat_participant()");
     }
+  });
+});
+
+// What the contract cannot see: a notify that fails halfway. Only Postgres has a
+// transaction to roll back
+describe("PrismaEventRepository when notify fails", () => {
+  // The real notify writes its row with the tx it gets, then the failure: if the
+  // row stays, it was written outside the action's transaction
+  const failingRepository = new PrismaEventRepository(prisma, {
+    notify: async (tx, input) => {
+      await notify(tx, input);
+      throw new Error("notify failed");
+    },
+  });
+
+  it("approveSpot leaves the request pending, nobody in the chat and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "pending");
+
+    await expect(failingRepository.approveSpot(orgId, eventId, athleteId, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.mySpotRequest).toBe("pending");
+    await expect(chatParticipant(eventId, athleteId)).resolves.toBeNull();
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("cancelEvent leaves the Event not cancelled and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    await expect(failingRepository.cancelEvent(orgId, eventId, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.cancelledAt).toBeNull();
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("updateEvent leaves the old data and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    // A new title: saving the same data tells nobody, and notify would never run
+    await expect(
+      failingRepository.updateEvent(orgId, eventId, { ...DATA, title: "Series en pista" }, NOW),
+    ).rejects.toThrow("notify failed");
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.title).toBe("Rodaje suave");
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("deleteEvent leaves the Event with its Spot Requests and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    await expect(
+      failingRepository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW),
+    ).rejects.toThrow("notify failed");
+
+    // A deleted Event would give a null view, and the cascade a missing Spot Request
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.mySpotRequest).toBe("approved");
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
   });
 });
 
