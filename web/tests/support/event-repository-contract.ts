@@ -144,6 +144,26 @@ export const SPOT_OPERATIONS: SpotOperation[] = [
   },
 ];
 
+// The four fields the Athletes are told about when one changes (#327), one row
+// each. edit returns the change from eventData(): a function and not a value, as
+// the Session row has to create its Session first, in the test's fixture
+interface FieldEdit {
+  field: keyof EventData;
+  edit(fixture: EventFixture, orgId: string): Promise<Partial<EventData>>;
+}
+
+const FIELD_EDITS: FieldEdit[] = [
+  { field: "title", edit: async () => ({ title: "Series en pista" }) },
+  { field: "location", edit: async () => ({ location: "Pista de Vallehermoso" }) },
+  { field: "startsAt", edit: async () => ({ startsAt: TOMORROW_LATE }) },
+  {
+    field: "sessionId",
+    edit: async (fixture, orgId) => ({
+      sessionId: await fixture.addSession(orgId, { origin: "template", athleteId: null }),
+    }),
+  },
+];
+
 // Rules every EventRepository must follow
 export function runEventRepositoryContract(name: string, createFixture: () => EventFixture) {
   describe(`EventRepository contract: ${name}`, () => {
@@ -1521,6 +1541,50 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
 
       expect(sent()).toEqual([
         { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
+      ]);
+    });
+
+    it.each(FIELD_EDITS)(
+      "updateEvent changing only the $field tells the approved and pending Athletes",
+      async ({ edit }) => {
+        const fixture = createFixture();
+        const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = fixture;
+        const orgId = await createClub();
+        const managerId = await addManager(orgId);
+        const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+        const approvedId = await addAthlete(orgId);
+        const pendingId = await addAthlete(orgId);
+        await addSpotRequest(eventId, approvedId, "approved");
+        await addSpotRequest(eventId, pendingId, "pending");
+        await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
+        await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+
+        // eventData() with only that field changed
+        await repo.updateEvent(orgId, eventId, eventData(await edit(fixture, orgId)), NOW);
+
+        const payload = { orgId, eventId };
+        expect(sent()).toHaveLength(2);
+        expect(sent()).toContainEqual({ userId: approvedId, type: "event_updated", payload });
+        expect(sent()).toContainEqual({ userId: pendingId, type: "event_updated", payload });
+      },
+    );
+
+    it("saving the same data again does not tell the Athletes", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const athleteId = await addAthlete(orgId);
+      await addSpotRequest(eventId, athleteId, "approved");
+      const edited = eventData({ title: "Series en pista" });
+      await repo.updateEvent(orgId, eventId, edited, NOW);
+
+      // A double click. startsAt in a new Date of the same moment, as a form sends
+      // it: two Date objects are never === even when they hold the same time
+      await repo.updateEvent(orgId, eventId, { ...edited, startsAt: new Date(TOMORROW.getTime()) }, NOW);
+
+      expect(sent()).toEqual([
+        { userId: athleteId, type: "event_updated", payload: { orgId, eventId } },
       ]);
     });
   });

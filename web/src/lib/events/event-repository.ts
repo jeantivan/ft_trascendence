@@ -6,6 +6,7 @@ import {
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
   EVENT_SPOT_REQUESTED,
+  EVENT_UPDATED,
 } from "@/lib/notifications/catalog";
 import { notify as realNotify } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
@@ -307,44 +308,78 @@ export class PrismaEventRepository implements EventRepository {
     } else if (data.sessionId !== null && !(await this.sessionIsValid(orgId, data.sessionId))) {
       dataReason = "invalid-session";
     }
-    if (dataReason === null) {
-      // The same compare-and-swap as cancelEvent: a cancel that lands between a
-      // check and the write can never let the edit through
-      const { count } = await this.db.event.updateMany({
-        where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
-        // Field by field and not data whole: an object may carry more fields than
-        // its type says, and cancelledAt must never change here
-        data: {
-          title: data.title,
-          location: data.location,
-          startsAt: data.startsAt,
-          sessionId: data.sessionId,
-        },
-      });
-      if (count === 1) {
-        return { ok: true };
+    // The write and its notifications in one transaction, as in cancelEvent (#327).
+    // The checks above only read and do not need the Event row: they stay outside
+    return this.db.$transaction(async (tx): Promise<UpdateEventResult> => {
+      if (dataReason === null) {
+        // Locked first, then read: of two saves at once, the second waits here for the
+        // first one's commit and compares with what it saved, so it tells nobody again.
+        // before is null when there is no such Event: the updateMany then writes nothing
+        await this.lockEvent(tx, orgId, eventId);
+        const before = await tx.event.findFirst({
+          where: { id: eventId, orgId },
+          select: { title: true, location: true, startsAt: true, sessionId: true },
+        });
+        // A Date is an object: !== would compare which object, getTime() the moment
+        const changed =
+          before !== null &&
+          (before.title !== data.title ||
+            before.location !== data.location ||
+            before.startsAt.getTime() !== data.startsAt.getTime() ||
+            before.sessionId !== data.sessionId);
+        // The same compare-and-swap as cancelEvent: a cancel that lands between a
+        // check and the write can never let the edit through
+        const { count } = await tx.event.updateMany({
+          where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
+          // Field by field and not data whole: an object may carry more fields than
+          // its type says, and cancelledAt must never change here
+          data: {
+            title: data.title,
+            location: data.location,
+            startsAt: data.startsAt,
+            sessionId: data.sessionId,
+          },
+        });
+        if (count === 1) {
+          // Saving the same data again tells nobody. The same ones cancelEvent tells,
+          // read the same way. Known limit (#238): the same as in cancelEvent
+          if (changed) {
+            const requests = await tx.spotRequest.findMany({
+              where: { eventId, status: { in: ["approved", "pending"] } },
+              select: { userId: true },
+            });
+            for (const request of requests) {
+              await this.deps.notify(tx, {
+                userId: request.userId,
+                type: EVENT_UPDATED,
+                payload: { orgId, eventId },
+              });
+            }
+          }
+          return { ok: true };
+        }
       }
-    }
-    // Nothing written: read why. The state of the Event comes before the new
-    // data in the fixed order. startsAt too: the updateMany may not have run
-    const event = await this.db.event.findFirst({
-      where: { id: eventId, orgId },
-      select: { cancelledAt: true, startsAt: true },
+      // Nothing written: read why. The state of the Event comes before the new
+      // data in the fixed order. startsAt too: the updateMany may not have run
+      const event = await tx.event.findFirst({
+        where: { id: eventId, orgId },
+        select: { cancelledAt: true, startsAt: true },
+      });
+      if (!event) {
+        return { ok: false, reason: "not-found" };
+      }
+      if (event.cancelledAt !== null) {
+        return { ok: false, reason: "cancelled" };
+      }
+      if (event.startsAt <= now) {
+        return { ok: false, reason: "started" };
+      }
+      if (dataReason !== null) {
+        return { ok: false, reason: dataReason };
+      }
+      // The updateMany wrote nothing, yet every check passes: it should never happen
+      throw new Error(`updateEvent wrote nothing for Event ${eventId} without a reason`);
     });
-    if (!event) {
-      return { ok: false, reason: "not-found" };
-    }
-    if (event.cancelledAt !== null) {
-      return { ok: false, reason: "cancelled" };
-    }
-    if (event.startsAt <= now) {
-      return { ok: false, reason: "started" };
-    }
-    if (dataReason !== null) {
-      return { ok: false, reason: dataReason };
-    }
-    // The updateMany wrote nothing, yet every check passes: it should never happen
-    throw new Error(`updateEvent wrote nothing for Event ${eventId} without a reason`);
   }
 
   // Whether a Session can be linked to an Event of that club: only a Template
@@ -437,10 +472,10 @@ export class PrismaEventRepository implements EventRepository {
     });
   }
 
-  // The first step of every Spot Request operation, inside its transaction. It locks
-  // the Event row until the commit, so the operations on one Event go one at a time,
-  // and it reads the row after the lock, so it sees what the one before saved: what
-  // was read before the lock may already be old.
+  // The first step of every Spot Request operation and of updateEvent, inside its
+  // transaction. It locks the Event row until the commit, so the operations on one
+  // Event go one at a time, and it reads the row after the lock, so it sees what the
+  // one before saved: what was read before the lock may already be old.
   // FOR NO KEY UPDATE and not FOR UPDATE: a Feedback pointing at the Event can still
   // be inserted. null: no such Event in this club.
   // Every write to spot_requests locks its Event first: here, or withdrawMemberSpots

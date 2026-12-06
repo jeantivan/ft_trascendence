@@ -20,6 +20,7 @@ import {
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
   EVENT_SPOT_REQUESTED,
+  EVENT_UPDATED,
 } from "@/lib/notifications/catalog";
 import { normalizeId } from "@/lib/org/schemas";
 import type { NewSession } from "./event-repository-contract";
@@ -157,12 +158,34 @@ export class InMemoryEventRepository implements EventRepository {
     if (data.sessionId !== null && !this.sessionIsValid(orgId, data.sessionId)) {
       return { ok: false, reason: "invalid-session" };
     }
+    // Compared before writing: afterwards the Event already holds the new data.
+    // A Date is an object: !== would compare which object, getTime() the moment
+    const changed =
+      event.title !== data.title ||
+      event.location !== data.location ||
+      event.startsAt.getTime() !== data.startsAt.getTime() ||
+      event.sessionId !== data.sessionId;
     // Field by field and not { ...data }: an object may carry more fields than
     // its type says, and cancelledAt must never change here
     event.title = data.title;
     event.location = data.location;
     event.startsAt = data.startsAt;
     event.sessionId = data.sessionId;
+    // Saving the same data again tells nobody. The same ones cancelEvent tells
+    if (changed) {
+      for (const request of this.spotRequests.values()) {
+        if (
+          request.eventId === eventId &&
+          (request.status === "approved" || request.status === "pending")
+        ) {
+          await this.deps.notify(NO_TX, {
+            userId: request.userId,
+            type: EVENT_UPDATED,
+            payload: { orgId, eventId },
+          });
+        }
+      }
+    }
     return { ok: true };
   }
 
