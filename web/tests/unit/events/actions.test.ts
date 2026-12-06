@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelEventAction, createEventAction, updateEventAction } from "@/lib/events/actions";
+import { cancelEventAction, createEventAction, deleteEventAction, updateEventAction } from "@/lib/events/actions";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
@@ -8,6 +8,7 @@ import { requireOrgRole } from "@/lib/permissions/require-org-role";
 const createEvent = vi.hoisted(() => vi.fn());
 const updateEvent = vi.hoisted(() => vi.fn());
 const cancelEvent = vi.hoisted(() => vi.fn());
+const deleteEvent = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
@@ -20,12 +21,14 @@ vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
 vi.mock("@/lib/events/event-repository", () => ({
-  eventRepository: { createEvent, updateEvent, cancelEvent, findEventOrg },
+  eventRepository: { createEvent, updateEvent, cancelEvent, deleteEvent, findEventOrg },
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
 const MANAGER = { id: "manager-from-session", email: "m@b.c", nick: "Uno", roleGlobal: "user" as const };
+// The platform's Admin: enters any club as "admin", only in the rows that allow it
+const ADMIN = { id: "admin-from-session", email: "a@b.c", nick: "Dos", roleGlobal: "admin" as const };
 // startsAt on the club's wall clock, as the form sends it
 const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
 
@@ -42,6 +45,7 @@ beforeEach(() => {
   findEventOrg.mockResolvedValue({ id: EVENT_ID, orgId: ORG_ID });
   updateEvent.mockResolvedValue({ ok: true });
   cancelEvent.mockResolvedValue({ ok: true, changed: true });
+  deleteEvent.mockResolvedValue({ ok: true });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -53,6 +57,7 @@ const ACTIONS: [string, () => Promise<unknown>][] = [
   ["createEventAction", () => createEventAction(ORG_ID, FORM)],
   ["updateEventAction", () => updateEventAction({ ...FORM, eventId: EVENT_ID })],
   ["cancelEventAction", () => cancelEventAction({ eventId: EVENT_ID })],
+  ["deleteEventAction", () => deleteEventAction({ eventId: EVENT_ID })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -63,6 +68,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(createEvent).not.toHaveBeenCalled();
     expect(updateEvent).not.toHaveBeenCalled();
     expect(cancelEvent).not.toHaveBeenCalled();
+    expect(deleteEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -209,5 +215,45 @@ describe("cancelEventAction", () => {
     const result = await cancelEventAction({ eventId: EVENT_ID });
 
     expect(result).toEqual({ ok: true });
+  });
+});
+
+describe("deleteEventAction", () => {
+  // Only the Admin's deletion is audited (#147), so a Manager carries no id
+  it("deletes the Event as a Manager of the Event's club", async () => {
+    const result = await deleteEventAction({ eventId: EVENT_ID });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.delete"], expect.anything());
+    expect(deleteEvent).toHaveBeenCalledWith(ORG_ID, EVENT_ID, { kind: "manager" }, expect.any(Date));
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    // So no cache keeps showing an Event that no longer exists
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(result).toEqual({ ok: true });
+  });
+
+  // The role read from the database says who deletes, never the browser
+  it("deletes the Event as the Admin, with the Admin's id for the audit", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
+
+    await deleteEventAction({ eventId: EVENT_ID });
+
+    const actor = { kind: "admin", adminId: ADMIN.id };
+    expect(deleteEvent).toHaveBeenCalledWith(ORG_ID, EVENT_ID, actor, expect.any(Date));
+  });
+
+  it("404: an Event that does not exist gives notFound() and deletes nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(deleteEvent).not.toHaveBeenCalled();
+  });
+
+  // Deleted by someone else between findEventOrg and the transaction: the same 404
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    deleteEvent.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

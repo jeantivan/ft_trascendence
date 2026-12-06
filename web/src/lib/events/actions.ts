@@ -8,7 +8,7 @@ import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { clubDateTimeToUtc } from "@/lib/time/club-time";
-import { eventRepository } from "./event-repository";
+import { eventRepository, type DeleteEventActor } from "./event-repository";
 import {
   createEventSchema,
   updateEventSchema,
@@ -118,6 +118,28 @@ export async function cancelEventAction(input: CancelEventInput): Promise<Cancel
   const { resource } = await requireOrgResource(event, ORG_ROLES["event.write"]);
   // resource.id, as Postgres returns it: always lowercase
   const result = await eventRepository.cancelEvent(resource.orgId, resource.id, new Date());
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { ok: true };
+}
+
+// The same shape as the others, though no reason has a text yet: the button
+// handles every action alike, and pending reports (ticket 06) will bring one
+export type DeleteEventActionResult = { ok: true } | { ok: false; error: string };
+
+// As in cancel: the club comes from the Event, and no schema (findOrgResource
+// already checks eventId). event.delete lets the Admin in too
+export async function deleteEventAction(input: { eventId: string }): Promise<DeleteEventActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource, user, role } = await requireOrgResource(event, ORG_ROLES["event.delete"]);
+  // Only the Admin's deletion is audited (#147), so only the Admin carries an id
+  const actor: DeleteEventActor = role === "admin" ? { kind: "admin", adminId: user.id } : { kind: "manager" };
+  const result = await eventRepository.deleteEvent(resource.orgId, resource.id, actor, new Date());
+  // reasonMessage and not notFound() alone: a new reason (pending reports, ticket 06)
+  // without its text will not compile here
   if (!result.ok) {
     return { ok: false, error: reasonMessage(result.reason) };
   }
