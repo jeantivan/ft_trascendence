@@ -3,7 +3,11 @@
 // Event row is locked there (lockEvent), so the announcements leave in the same order
 // as the changes and the last one always carries the current number.
 // Every member of the club may see the number, never the names (matrix #2): the
-// payload carries ids and the number only (ADR 0001).
+// payload carries ids and the number only. The number is an exception to ADR 0001
+// ("events only carry ids"), added in #336: a count every member may see, not personal data.
+// Known limit: deleting the account of an admitted Athlete removes their Spot Request
+// (Cascade) without going through here, so no announcement leaves. The number is right
+// again with the next announcement of that Event or when the page is reloaded.
 
 import type { Prisma } from "@/generated/prisma/client";
 import { EVENT_ATTENDEES_CHANNEL } from "@/lib/realtime/channels";
