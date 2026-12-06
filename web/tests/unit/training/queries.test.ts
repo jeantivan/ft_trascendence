@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    user: { findUnique: vi.fn() },
     membership: { findMany: vi.fn() },
     group: { findMany: vi.fn() },
     sessionLog: { findMany: vi.fn() },
@@ -221,6 +222,8 @@ describe("getTrainingPageData", () => {
         },
       ],
       defaultStartDate: "2026-11-24",
+      clubTimezone: "Europe/Madrid",
+      hasHealthConsent: false,
     });
   });
 
@@ -229,6 +232,9 @@ describe("getTrainingPageData", () => {
     vi.mocked(prisma.membership.findMany).mockResolvedValue([
       { orgId: CLUB_B.id, organization: { name: CLUB_B.name, timezone: "Europe/Madrid" } },
     ] as never);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      healthConsentAt: new Date("2026-10-01T10:00:00Z"),
+    } as never);
     vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
     listTemplates.mockResolvedValue([TEMPLATE]);
     getAthleteSchedule.mockResolvedValue([
@@ -275,6 +281,10 @@ describe("getTrainingPageData", () => {
     expect(prisma.sessionLog.findMany).toHaveBeenCalledWith({
       where: { athleteId: USER.id, sessionId: { in: ["sess-1", "sess-2"] } },
       select: { sessionId: true, completed: true },
+    });
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: USER.id },
+      select: { healthConsentAt: true },
     });
     expect(result).toEqual({
       status: "ready",
@@ -327,7 +337,31 @@ describe("getTrainingPageData", () => {
         },
       ],
       defaultStartDate: "2026-11-24",
+      clubTimezone: "Europe/Madrid",
+      hasHealthConsent: true,
     });
+  });
+
+  it("returns hasHealthConsent false for an athlete without healthConsentAt", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(USER);
+    vi.mocked(prisma.membership.findMany).mockResolvedValue([
+      { orgId: CLUB_B.id, organization: { name: CLUB_B.name, timezone: "America/Mexico_City" } },
+    ] as never);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      healthConsentAt: null,
+    } as never);
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: USER, role: "athlete" });
+    listTemplates.mockResolvedValue([]);
+    getAthleteSchedule.mockResolvedValue([]);
+    vi.mocked(prisma.sessionLog.findMany).mockResolvedValue([] as never);
+
+    const result = await getTrainingPageData(CLUB_B.id);
+
+    expect(result.status).toBe("ready");
+    if (result.status === "ready") {
+      expect(result.hasHealthConsent).toBe(false);
+      expect(result.clubTimezone).toBe("America/Mexico_City");
+    }
   });
 
   it("computes defaultStartDate in the club timezone rather than UTC", async () => {

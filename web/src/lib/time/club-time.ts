@@ -91,3 +91,13 @@ export function addCalendarDays(date: CalendarDay, days: number): CalendarDay {
   const moved = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
 }
+
+// Formats an instant (Date or ISO string) as YYYY-MM-DD in the club's timezone.
+export function formatClubCalendarDate(instant: Date | string, timezone: string): string {
+  const date = typeof instant === "string" ? new Date(instant) : instant;
+  const day = clubDateOf(date, timezone);
+  const year = String(day.year).padStart(4, "0");
+  const month = String(day.month).padStart(2, "0");
+  const dayNum = String(day.day).padStart(2, "0");
+  return `${year}-${month}-${dayNum}`;
+}

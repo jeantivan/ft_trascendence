@@ -1,5 +1,7 @@
 import type { SessionOrigin, SessionType } from "@/generated/prisma/client";
 import type { BadgeVariant } from "@/components/ui/Badge";
+import { formatClubCalendarDate } from "@/lib/time/club-time";
+import type { IncompletionReason } from "@/lib/training/schemas";
 import type {
   AthleteSessionStatus,
   ScheduleSessionItem,
@@ -39,6 +41,28 @@ export const ATHLETE_STATUS_META: Record<
   incomplete: { label: "No completada", variant: "warning" },
   pending: { label: "Pendiente", variant: "neutral" },
 };
+
+export const INCOMPLETION_REASON_LABELS: Record<IncompletionReason, string> = {
+  time_constraints: "Falta de tiempo",
+  schedule_conflict: "Conflicto de horario",
+  route_unavailable: "Ruta no disponible",
+  equipment_issue: "Problema de equipamiento",
+  other: "Otro motivo",
+};
+
+export const INCOMPLETION_REASON_OPTIONS: ReadonlyArray<{
+  value: IncompletionReason;
+  label: string;
+}> = (
+  Object.entries(INCOMPLETION_REASON_LABELS) as Array<[IncompletionReason, string]>
+).map(([value, label]) => ({ value, label }));
+
+export function formatDateInClubTimezone(
+  instant: Date | string,
+  timezone: string,
+): string {
+  return formatClubCalendarDate(instant, timezone);
+}
 
 export interface SessionTargetMetrics {
   targetDistanceM?: number | null;

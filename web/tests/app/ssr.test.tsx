@@ -130,6 +130,8 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
         },
       ],
       defaultStartDate: "2026-11-24",
+      clubTimezone: "Europe/Madrid",
+      hasHealthConsent: true,
     });
 
     const html = serverHtml(await TrainingPage({ searchParams: Promise.resolve({}) }));
