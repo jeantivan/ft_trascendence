@@ -3,18 +3,39 @@
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { organizationRepository } from "@/lib/org/organization-repository";
+import { findOrgResource } from "@/lib/permissions/find-org-resource";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { clubDateTimeToUtc } from "@/lib/time/club-time";
 import { eventRepository } from "./event-repository";
-import { createEventSchema, type CreateEventInput } from "./schemas";
+import {
+  createEventSchema,
+  updateEventSchema,
+  type CreateEventInput,
+  type UpdateEventInput,
+} from "./schemas";
 
-// The text the UI shows for each reason, agreed with the team (#347). Record needs
-// every key: a reason without its text does not compile
-const REASON_MESSAGES: Record<"starts-in-the-past" | "invalid-session", string> = {
+// The reasons that reach the form as a text, agreed with the team (#347). Record
+// needs every key: a reason without its text does not compile
+type MessageReason = "starts-in-the-past" | "invalid-session" | "cancelled" | "started";
+
+const REASON_MESSAGES: Record<MessageReason, string> = {
   "starts-in-the-past": "No está permitido introducir horas ni fechas pasadas",
   "invalid-session": "Elige una Template Session de un Group de tu club",
+  "cancelled": "Este Event está cancelado",
+  "started": "Este Event ya ha empezado",
 };
+
+// not-found has no text: the same 404 as an id that does not exist. Not exported:
+// a "use server" file may only export async functions
+function reasonMessage(reason: MessageReason | "not-found"): string {
+  if (reason === "not-found") {
+    notFound();
+  }
+  // notFound() is never: here reason can no longer be "not-found"
+  return REASON_MESSAGES[reason];
+}
 
 // What the form receives: a failure already as the text to show
 export type CreateEventActionResult = { ok: true; eventId: string } | { ok: false; error: string };
@@ -49,5 +70,39 @@ export async function createEventAction(
     return { ok: false, error: REASON_MESSAGES[result.reason] };
   }
   revalidatePath("/events");
+  return result;
+}
+
+// What the edit form receives, as in create
+export type UpdateEventActionResult = { ok: true } | { ok: false; error: string };
+
+// The club comes from the Event, never from the browser. A malformed or missing
+// eventId ends in the same 404 as an Event from another club
+export async function updateEventAction(input: UpdateEventInput): Promise<UpdateEventActionResult> {
+  // An arrow function, not the bare method: findEventOrg uses this.db, and a method
+  // passed on its own loses its object. The fake in the tests does not use this
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource } = await requireOrgResource(event, ORG_ROLES["event.write"]);
+  const parsed = updateEventSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+  }
+  // eventId goes on its own; data keeps only the Event's fields
+  const { eventId, ...data } = parsed.data;
+  const organization = await organizationRepository.findById(resource.orgId);
+  if (!organization) {
+    notFound();
+  }
+  const result = await eventRepository.updateEvent(
+    resource.orgId,
+    eventId,
+    { ...data, startsAt: clubDateTimeToUtc(data.startsAt, organization.timezone) },
+    new Date(),
+  );
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${eventId}`);
   return result;
 }

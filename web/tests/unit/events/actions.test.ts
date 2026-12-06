@@ -1,20 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createEventAction } from "@/lib/events/actions";
+import { createEventAction, updateEventAction } from "@/lib/events/actions";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
 // Fake repositories: these tests check what each action passes and what it does
 // with the answer. What the repository does is the contract suite's job
 const createEvent = vi.hoisted(() => vi.fn());
+const updateEvent = vi.hoisted(() => vi.fn());
+const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
+const notFound = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("next/navigation", () => ({ notFound }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
-vi.mock("@/lib/events/event-repository", () => ({ eventRepository: { createEvent } }));
+vi.mock("@/lib/events/event-repository", () => ({
+  eventRepository: { createEvent, updateEvent, findEventOrg },
+}));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -22,19 +28,28 @@ const MANAGER = { id: "manager-from-session", email: "m@b.c", nick: "Uno", roleG
 // startsAt on the club's wall clock, as the form sends it
 const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
 
-// requireOrgRole ends by throwing a Next signal (forbidden()); this error stands for it
+// The permission helpers end by throwing a Next signal (forbidden(), notFound());
+// these errors stand for them
 class ForbiddenSignal extends Error {}
+class NotFoundSignal extends Error {}
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireOrgRole).mockResolvedValue({ user: MANAGER, role: "manager" });
   findOrganization.mockResolvedValue({ timezone: "Europe/Madrid" });
   createEvent.mockResolvedValue({ ok: true, eventId: EVENT_ID });
+  findEventOrg.mockResolvedValue({ id: EVENT_ID, orgId: ORG_ID });
+  updateEvent.mockResolvedValue({ ok: true });
+  // notFound() is not async: it throws on the spot
+  notFound.mockImplementation(() => {
+    throw new NotFoundSignal();
+  });
 });
 
 // Every action: each new one adds its row and gets these tests too
 const ACTIONS: [string, () => Promise<unknown>][] = [
   ["createEventAction", () => createEventAction(ORG_ID, FORM)],
+  ["updateEventAction", () => updateEventAction({ ...FORM, eventId: EVENT_ID })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -43,6 +58,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
 
     await expect(run()).rejects.toBeInstanceOf(ForbiddenSignal);
     expect(createEvent).not.toHaveBeenCalled();
+    expect(updateEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -82,5 +98,64 @@ describe("createEventAction", () => {
 
     expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
     expect(createEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateEventAction", () => {
+  // No orgId parameter: the club comes from the Event, never from the browser
+  it("updates the Event as a Manager of the Event's club, at the club's time", async () => {
+    const result = await updateEventAction({ ...FORM, eventId: EVENT_ID });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    // The third argument is the function that reads the role; any is fine here
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.write"], expect.anything());
+    const startsAt = new Date("2026-12-20T17:30:00Z");
+    // Without eventId inside the data: it goes on its own
+    expect(updateEvent).toHaveBeenCalledWith(
+      ORG_ID,
+      EVENT_ID,
+      { title: "Series en pista", location: "Pista", startsAt, sessionId: null },
+      expect.any(Date),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(result).toEqual({ ok: true });
+  });
+
+  it("404: an Event that does not exist gives notFound() and writes nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(updateEventAction({ ...FORM, eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(updateEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cancelled", "Este Event está cancelado"],
+    ["started", "Este Event ya ha empezado"],
+    ["starts-in-the-past", "No está permitido introducir horas ni fechas pasadas"],
+    ["invalid-session", "Elige una Template Session de un Group de tu club"],
+  ])("turns %s into its message and refreshes nothing", async (reason, error) => {
+    updateEvent.mockResolvedValue({ ok: false, reason });
+
+    const result = await updateEventAction({ ...FORM, eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: false, error });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404 as a missing Event
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    updateEvent.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(updateEventAction({ ...FORM, eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // As in create: the schema's message for the form, and nothing written
+  it("returns the schema's message for invalid data and writes nothing", async () => {
+    const result = await updateEventAction({ ...FORM, eventId: EVENT_ID, title: "   " });
+
+    expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
+    expect(updateEvent).not.toHaveBeenCalled();
   });
 });
