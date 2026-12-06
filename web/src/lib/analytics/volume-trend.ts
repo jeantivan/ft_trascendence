@@ -4,7 +4,7 @@
 
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import { addCalendarDays, clubMidnightToUtc, clubWeekMonday } from "@/lib/time/club-time";
 
 export type VolumeTrend = {
   currentWeekMeters: number;
@@ -23,15 +23,14 @@ type ClubWeeks = {
 };
 
 function clubWeekBounds(instant: Date, timezone: string): ClubWeeks {
-  const today = clubDateOf(instant, timezone);
+  const monday = clubWeekMonday(instant, timezone);
   // Days are counted on the calendar, not in hours: a week with a clock change
   // lasts 167 or 169 hours
-  const mondayAt = (daysFromToday: number) => clubMidnightToUtc(addCalendarDays(today, daysFromToday), timezone);
-  const toMonday = 1 - today.weekday;
+  const mondayAt = (daysFromMonday: number) => clubMidnightToUtc(addCalendarDays(monday, daysFromMonday), timezone);
   return {
-    previousStart: mondayAt(toMonday - 7),
-    currentStart: mondayAt(toMonday),
-    nextStart: mondayAt(toMonday + 7),
+    previousStart: mondayAt(-7),
+    currentStart: mondayAt(0),
+    nextStart: mondayAt(7),
   };
 }
 
