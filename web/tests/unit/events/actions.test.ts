@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createEventAction, updateEventAction } from "@/lib/events/actions";
+import { cancelEventAction, createEventAction, updateEventAction } from "@/lib/events/actions";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
@@ -7,6 +7,7 @@ import { requireOrgRole } from "@/lib/permissions/require-org-role";
 // with the answer. What the repository does is the contract suite's job
 const createEvent = vi.hoisted(() => vi.fn());
 const updateEvent = vi.hoisted(() => vi.fn());
+const cancelEvent = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
@@ -19,7 +20,7 @@ vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
 vi.mock("@/lib/events/event-repository", () => ({
-  eventRepository: { createEvent, updateEvent, findEventOrg },
+  eventRepository: { createEvent, updateEvent, cancelEvent, findEventOrg },
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -40,6 +41,7 @@ beforeEach(() => {
   createEvent.mockResolvedValue({ ok: true, eventId: EVENT_ID });
   findEventOrg.mockResolvedValue({ id: EVENT_ID, orgId: ORG_ID });
   updateEvent.mockResolvedValue({ ok: true });
+  cancelEvent.mockResolvedValue({ ok: true, changed: true });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -50,6 +52,7 @@ beforeEach(() => {
 const ACTIONS: [string, () => Promise<unknown>][] = [
   ["createEventAction", () => createEventAction(ORG_ID, FORM)],
   ["updateEventAction", () => updateEventAction({ ...FORM, eventId: EVENT_ID })],
+  ["cancelEventAction", () => cancelEventAction({ eventId: EVENT_ID })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -59,6 +62,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     await expect(run()).rejects.toBeInstanceOf(ForbiddenSignal);
     expect(createEvent).not.toHaveBeenCalled();
     expect(updateEvent).not.toHaveBeenCalled();
+    expect(cancelEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -157,5 +161,53 @@ describe("updateEventAction", () => {
 
     expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
     expect(updateEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("cancelEventAction", () => {
+  // Only the eventId: the club comes from the Event, as in update
+  it("cancels the Event as a Manager of the Event's club", async () => {
+    const result = await cancelEventAction({ eventId: EVENT_ID });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.write"], expect.anything());
+    expect(cancelEvent).toHaveBeenCalledWith(ORG_ID, EVENT_ID, expect.any(Date));
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    // Without changed: the button shows nothing different for a second cancel
+    expect(result).toEqual({ ok: true });
+  });
+
+  it("404: an Event that does not exist gives notFound() and writes nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(cancelEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(cancelEvent).not.toHaveBeenCalled();
+  });
+
+  it("turns started into its message and refreshes nothing", async () => {
+    cancelEvent.mockResolvedValue({ ok: false, reason: "started" });
+
+    const result = await cancelEventAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: false, error: "Este Event ya ha empezado" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404 as a missing Event
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    cancelEvent.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(cancelEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // A double click, or another Manager was first (#238): no error to show
+  it("answers ok without a message when the Event was already cancelled", async () => {
+    cancelEvent.mockResolvedValue({ ok: true, changed: false });
+
+    const result = await cancelEventAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: true });
   });
 });

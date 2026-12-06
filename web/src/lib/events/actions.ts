@@ -12,6 +12,7 @@ import { eventRepository } from "./event-repository";
 import {
   createEventSchema,
   updateEventSchema,
+  type CancelEventInput,
   type CreateEventInput,
   type UpdateEventInput,
 } from "./schemas";
@@ -105,4 +106,22 @@ export async function updateEventAction(input: UpdateEventInput): Promise<Update
   revalidatePath("/events");
   revalidatePath(`/events/${eventId}`);
   return result;
+}
+
+// Without changed: a second cancel (a double click) shows nothing different
+export type CancelEventActionResult = { ok: true } | { ok: false; error: string };
+
+// As in update: the club comes from the Event. No cancelEventSchema: its only
+// field is eventId, and findOrgResource already checks it with the same z.guid()
+export async function cancelEventAction(input: CancelEventInput): Promise<CancelEventActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource } = await requireOrgResource(event, ORG_ROLES["event.write"]);
+  // resource.id, as Postgres returns it: always lowercase
+  const result = await eventRepository.cancelEvent(resource.orgId, resource.id, new Date());
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { ok: true };
 }
