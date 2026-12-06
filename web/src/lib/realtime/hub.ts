@@ -1,6 +1,6 @@
 // Works as the hub between Postgres listener and the SSE streams (ADR 0001)
-// In-memory only: it does not talk to Postgres or HTTP, and it does not
-// filter recipients (route.ts does, with isRecipient)
+// In-memory only: it does not talk to Postgres or HTTP. The listener looks up who
+// may get each event and hands that answer over with it; route.ts checks it per stream
 
 
 import {EventEmitter} from "node:events";
@@ -8,6 +8,8 @@ import {EventEmitter} from "node:events";
 // payload carries only ids (ADR 0001): clients fetch the content from an endpoint
 // that checks permissions. Never put RPE or Feedback here.
 export type RealtimeEvent = {channel: string, payload: Record<string, string | number> };
+// Whether a user may get the event, already looked up for this one event (recipients.ts)
+export type CanReceive = (userId: string) => boolean;
 const EVENT_NAME = "event";
 
 // In development Next.js reloads modules on every change. Keeping the emitter
@@ -20,12 +22,12 @@ globalForHub.eventHub = emitter;
 emitter.setMaxListeners(0);
 
 // Called by Postgres listener.
-export function dispatch(event: RealtimeEvent) {
-  emitter.emit(EVENT_NAME, event);
+export function dispatch(event: RealtimeEvent, canReceive: CanReceive) {
+  emitter.emit(EVENT_NAME, event, canReceive);
 }
 
 // Returns an unsubscribe function: call it when the stream closes, or the listener leaks.
-export function subscribe(listener: (event: RealtimeEvent) => void) {
+export function subscribe(listener: (event: RealtimeEvent, canReceive: CanReceive) => void) {
   emitter.on(EVENT_NAME, listener);
   return () => {
     emitter.off(EVENT_NAME, listener);
