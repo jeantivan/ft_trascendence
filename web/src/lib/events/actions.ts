@@ -14,18 +14,20 @@ import {
   updateEventSchema,
   type CancelEventInput,
   type CreateEventInput,
+  type RequestSpotInput,
   type UpdateEventInput,
 } from "./schemas";
 
 // The reasons that reach the form as a text, agreed with the team (#347). Record
 // needs every key: a reason without its text does not compile
-type MessageReason = "starts-in-the-past" | "invalid-session" | "cancelled" | "started";
+type MessageReason = "starts-in-the-past" | "invalid-session" | "cancelled" | "started" | "rejected";
 
 const REASON_MESSAGES: Record<MessageReason, string> = {
   "starts-in-the-past": "No está permitido introducir horas ni fechas pasadas",
   "invalid-session": "Elige una Template Session de un Group de tu club",
   "cancelled": "Este Event está cancelado",
   "started": "Este Event ya ha empezado",
+  "rejected": "Tu solicitud de plaza para este Event fue rechazada",
 };
 
 // not-found has no text: the same 404 as an id that does not exist. Not exported:
@@ -140,6 +142,23 @@ export async function deleteEventAction(input: { eventId: string }): Promise<Del
   const result = await eventRepository.deleteEvent(resource.orgId, resource.id, actor, new Date());
   // reasonMessage and not notFound() alone: a new reason (pending reports, ticket 06)
   // without its text will not compile here
+  if (!result.ok) {
+    return { ok: false, error: reasonMessage(result.reason) };
+  }
+  revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { ok: true };
+}
+
+// As in cancel: a repeated request (a double click) shows nothing different
+export type RequestSpotActionResult = { ok: true } | { ok: false; error: string };
+
+// No requestSpotSchema, as in cancel: findOrgResource already checks eventId
+export async function requestSpotAction(input: RequestSpotInput): Promise<RequestSpotActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource, user } = await requireOrgResource(event, ORG_ROLES["spotRequest.request"]);
+  // The Athlete is the session's user: the input has no athleteId to fake
+  const result = await eventRepository.requestSpot(resource.orgId, resource.id, user.id, new Date());
   if (!result.ok) {
     return { ok: false, error: reasonMessage(result.reason) };
   }

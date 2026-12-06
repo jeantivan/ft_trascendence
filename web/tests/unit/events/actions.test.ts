@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelEventAction, createEventAction, deleteEventAction, updateEventAction } from "@/lib/events/actions";
+import {
+  cancelEventAction,
+  createEventAction,
+  deleteEventAction,
+  requestSpotAction,
+  updateEventAction,
+} from "@/lib/events/actions";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
@@ -9,6 +15,7 @@ const createEvent = vi.hoisted(() => vi.fn());
 const updateEvent = vi.hoisted(() => vi.fn());
 const cancelEvent = vi.hoisted(() => vi.fn());
 const deleteEvent = vi.hoisted(() => vi.fn());
+const requestSpot = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
@@ -21,7 +28,7 @@ vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
 vi.mock("@/lib/events/event-repository", () => ({
-  eventRepository: { createEvent, updateEvent, cancelEvent, deleteEvent, findEventOrg },
+  eventRepository: { createEvent, updateEvent, cancelEvent, deleteEvent, requestSpot, findEventOrg },
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -29,6 +36,7 @@ const EVENT_ID = "22222222-2222-4222-8222-222222222222";
 const MANAGER = { id: "manager-from-session", email: "m@b.c", nick: "Uno", roleGlobal: "user" as const };
 // The platform's Admin: enters any club as "admin", only in the rows that allow it
 const ADMIN = { id: "admin-from-session", email: "a@b.c", nick: "Dos", roleGlobal: "admin" as const };
+const ATHLETE = { id: "athlete-from-session", email: "t@b.c", nick: "Tres", roleGlobal: "user" as const };
 // startsAt on the club's wall clock, as the form sends it
 const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
 
@@ -46,6 +54,7 @@ beforeEach(() => {
   updateEvent.mockResolvedValue({ ok: true });
   cancelEvent.mockResolvedValue({ ok: true, changed: true });
   deleteEvent.mockResolvedValue({ ok: true });
+  requestSpot.mockResolvedValue({ ok: true, changed: true });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -58,6 +67,7 @@ const ACTIONS: [string, () => Promise<unknown>][] = [
   ["updateEventAction", () => updateEventAction({ ...FORM, eventId: EVENT_ID })],
   ["cancelEventAction", () => cancelEventAction({ eventId: EVENT_ID })],
   ["deleteEventAction", () => deleteEventAction({ eventId: EVENT_ID })],
+  ["requestSpotAction", () => requestSpotAction({ eventId: EVENT_ID })],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -69,6 +79,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(updateEvent).not.toHaveBeenCalled();
     expect(cancelEvent).not.toHaveBeenCalled();
     expect(deleteEvent).not.toHaveBeenCalled();
+    expect(requestSpot).not.toHaveBeenCalled();
   });
 });
 
@@ -255,5 +266,58 @@ describe("deleteEventAction", () => {
 
     await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("requestSpotAction", () => {
+  // Runs after the outer beforeEach: the session is an Athlete's in this block
+  beforeEach(() => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
+  });
+
+  // The Athlete comes from the session, never from the form
+  it("asks for a spot as the Athlete of the session, in the Event's club", async () => {
+    const result = await requestSpotAction({ eventId: EVENT_ID });
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["spotRequest.request"], expect.anything());
+    expect(requestSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id, expect.any(Date));
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(result).toEqual({ ok: true });
+  });
+
+  // A rejection is for good for that Event (CONTEXT.md): asking again changes nothing
+  it("turns rejected into its message and refreshes nothing", async () => {
+    requestSpot.mockResolvedValue({ ok: false, reason: "rejected" });
+
+    const result = await requestSpotAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: false, error: "Tu solicitud de plaza para este Event fue rechazada" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("404: an Event that does not exist gives notFound() and asks for nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(requestSpotAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(requestSpot).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    requestSpot.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(requestSpotAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // A double click: the request was already pending, nothing to tell the Athlete
+  it("answers ok without a message when the spot was already asked for", async () => {
+    requestSpot.mockResolvedValue({ ok: true, changed: false });
+
+    const result = await requestSpotAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({ ok: true });
   });
 });
