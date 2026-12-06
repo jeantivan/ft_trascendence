@@ -1,0 +1,86 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createEventAction } from "@/lib/events/actions";
+import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import { requireOrgRole } from "@/lib/permissions/require-org-role";
+
+// Fake repositories: these tests check what each action passes and what it does
+// with the answer. What the repository does is the contract suite's job
+const createEvent = vi.hoisted(() => vi.fn());
+const findOrganization = vi.hoisted(() => vi.fn());
+const revalidatePath = vi.hoisted(() => vi.fn());
+
+vi.mock("next/cache", () => ({ revalidatePath }));
+vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
+vi.mock("@/lib/org/organization-repository", () => ({
+  organizationRepository: { findById: findOrganization },
+}));
+vi.mock("@/lib/events/event-repository", () => ({ eventRepository: { createEvent } }));
+
+const ORG_ID = "11111111-1111-4111-8111-111111111111";
+const EVENT_ID = "22222222-2222-4222-8222-222222222222";
+const MANAGER = { id: "manager-from-session", email: "m@b.c", nick: "Uno", roleGlobal: "user" as const };
+// startsAt on the club's wall clock, as the form sends it
+const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
+
+// requireOrgRole ends by throwing a Next signal (forbidden()); this error stands for it
+class ForbiddenSignal extends Error {}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(requireOrgRole).mockResolvedValue({ user: MANAGER, role: "manager" });
+  findOrganization.mockResolvedValue({ timezone: "Europe/Madrid" });
+  createEvent.mockResolvedValue({ ok: true, eventId: EVENT_ID });
+});
+
+// Every action: each new one adds its row and gets these tests too
+const ACTIONS: [string, () => Promise<unknown>][] = [
+  ["createEventAction", () => createEventAction(ORG_ID, FORM)],
+];
+
+describe.each(ACTIONS)("%s", (_name, run) => {
+  it("403: a member without the role is rejected and nothing is written (Flow 8)", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new ForbiddenSignal());
+
+    await expect(run()).rejects.toBeInstanceOf(ForbiddenSignal);
+    expect(createEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("createEventAction", () => {
+  it("creates the Event at the club's time, as the Manager of the session", async () => {
+    const result = await createEventAction(ORG_ID, FORM);
+
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.write"]);
+    // 18:30 in Madrid in December (UTC+1) is 17:30 UTC
+    const startsAt = new Date("2026-12-20T17:30:00Z");
+    expect(createEvent).toHaveBeenCalledWith(
+      ORG_ID,
+      MANAGER.id,
+      { title: "Series en pista", location: "Pista", startsAt, sessionId: null },
+      expect.any(Date),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/events");
+    expect(result).toEqual({ ok: true, eventId: EVENT_ID });
+  });
+
+  // The texts were agreed with the team: a new reason must come with its own
+  it.each([
+    ["starts-in-the-past", "No está permitido introducir horas ni fechas pasadas"],
+    ["invalid-session", "Elige una Template Session de un Group de tu club"],
+  ])("turns %s into its message and refreshes nothing", async (reason, error) => {
+    createEvent.mockResolvedValue({ ok: false, reason });
+
+    const result = await createEventAction(ORG_ID, FORM);
+
+    expect(result).toEqual({ ok: false, error });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // The schema's message, so the form can show it, instead of Next's error page
+  it("returns the schema's message for invalid data and writes nothing", async () => {
+    const result = await createEventAction(ORG_ID, { ...FORM, title: "   " });
+
+    expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
+    expect(createEvent).not.toHaveBeenCalled();
+  });
+});

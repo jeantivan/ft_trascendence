@@ -905,3 +905,6 @@ export class PrismaEventRepository implements EventRepository {
     });
   }
 }
+
+// The one the Server Actions use: Prisma and the real notify, as in the constructor
+export const eventRepository: EventRepository = new PrismaEventRepository();
