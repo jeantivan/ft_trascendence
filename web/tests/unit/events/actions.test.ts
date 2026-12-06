@@ -126,7 +126,7 @@ describe("createEventAction", () => {
       expect.any(Date),
     );
     expect(revalidatePath).toHaveBeenCalledWith("/events");
-    expect(result).toEqual({ ok: true, eventId: EVENT_ID });
+    expect(result).toEqual({ success: true, eventId: EVENT_ID });
   });
 
   // The texts were agreed with the team: a new reason must come with its own
@@ -138,7 +138,7 @@ describe("createEventAction", () => {
 
     const result = await createEventAction(ORG_ID, FORM);
 
-    expect(result).toEqual({ ok: false, error });
+    expect(result).toEqual({ success: false, error });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -146,7 +146,7 @@ describe("createEventAction", () => {
   it("returns the schema's message for invalid data and writes nothing", async () => {
     const result = await createEventAction(ORG_ID, { ...FORM, title: "   " });
 
-    expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
+    expect(result).toEqual({ success: false, error: "El título no puede estar vacío" });
     expect(createEvent).not.toHaveBeenCalled();
   });
 });
@@ -169,7 +169,7 @@ describe("updateEventAction", () => {
     );
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   it("404: an Event that does not exist gives notFound() and writes nothing", async () => {
@@ -189,7 +189,7 @@ describe("updateEventAction", () => {
 
     const result = await updateEventAction({ ...FORM, eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: false, error });
+    expect(result).toEqual({ success: false, error });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -205,7 +205,7 @@ describe("updateEventAction", () => {
   it("returns the schema's message for invalid data and writes nothing", async () => {
     const result = await updateEventAction({ ...FORM, eventId: EVENT_ID, title: "   " });
 
-    expect(result).toEqual({ ok: false, error: "El título no puede estar vacío" });
+    expect(result).toEqual({ success: false, error: "El título no puede estar vacío" });
     expect(updateEvent).not.toHaveBeenCalled();
   });
 });
@@ -221,7 +221,7 @@ describe("cancelEventAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
     // Without changed: the button shows nothing different for a second cancel
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   it("404: an Event that does not exist gives notFound() and writes nothing", async () => {
@@ -236,7 +236,7 @@ describe("cancelEventAction", () => {
 
     const result = await cancelEventAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: false, error: "Este Event ya ha empezado" });
+    expect(result).toEqual({ success: false, error: "Este Event ya ha empezado" });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -254,7 +254,7 @@ describe("cancelEventAction", () => {
 
     const result = await cancelEventAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 });
 
@@ -269,7 +269,7 @@ describe("deleteEventAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     // So no cache keeps showing an Event that no longer exists
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   // The role read from the database says who deletes, never the browser
@@ -313,7 +313,7 @@ describe("requestSpotAction", () => {
     expect(requestSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id, expect.any(Date));
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   // A rejection is for good for that Event (CONTEXT.md): asking again changes nothing
@@ -322,7 +322,7 @@ describe("requestSpotAction", () => {
 
     const result = await requestSpotAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: false, error: "Tu solicitud de plaza para este Event fue rechazada" });
+    expect(result).toEqual({ success: false, error: "Tu solicitud de plaza para este Event fue rechazada" });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -347,7 +347,7 @@ describe("requestSpotAction", () => {
 
     const result = await requestSpotAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 });
 
@@ -365,7 +365,7 @@ describe("withdrawSpotAction", () => {
     expect(withdrawSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id, expect.any(Date));
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   // The UI shows no "withdraw" without a request, but a Server Action can be called directly
@@ -374,7 +374,7 @@ describe("withdrawSpotAction", () => {
 
     const result = await withdrawSpotAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: false, error: "Esa solicitud de plaza ya no existe" });
+    expect(result).toEqual({ success: false, error: "Esa solicitud de plaza ya no existe" });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -399,7 +399,7 @@ describe("withdrawSpotAction", () => {
 
     const result = await withdrawSpotAction({ eventId: EVENT_ID });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 });
 
@@ -413,7 +413,7 @@ describe("reviewSpotAction", () => {
     expect(approveSpot).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE_ID, expect.any(Date));
     expect(revalidatePath).toHaveBeenCalledWith("/events");
     expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 
   // Each verb, only its own operation: a rejection never approves or expels
@@ -437,7 +437,7 @@ describe("reviewSpotAction", () => {
   it("returns a message for an invalid athleteId and writes nothing", async () => {
     const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: "not-an-id", action: "approve" });
 
-    expect(result).toEqual({ ok: false, error: expect.any(String) });
+    expect(result).toEqual({ success: false, error: expect.any(String) });
     expect(approveSpot).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
   });
@@ -449,7 +449,7 @@ describe("reviewSpotAction", () => {
 
     const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
 
-    expect(result).toEqual({ ok: false, error: "Otra persona ha cambiado esta solicitud: recarga la página" });
+    expect(result).toEqual({ success: false, error: "Otra persona ha cambiado esta solicitud: recarga la página" });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -476,6 +476,6 @@ describe("reviewSpotAction", () => {
 
     const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ success: true });
   });
 });

@@ -53,7 +53,7 @@ function reasonMessage(reason: MessageReason | "not-found"): string {
 }
 
 // What the form receives: a failure already as the text to show
-export type CreateEventActionResult = { ok: true; eventId: string } | { ok: false; error: string };
+export type CreateEventActionResult = { success: true; eventId: string } | { success: false; error: string };
 
 // Creating is the only action whose orgId comes from the browser: there is no
 // Event yet to take the club from. requireOrgRole checks it against the database
@@ -67,7 +67,7 @@ export async function createEventAction(
   const parsed = createEventSchema.safeParse(input);
   if (!parsed.success) {
     // The first problem, with the schema's text, as in auth/register.ts
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
   }
   const data = parsed.data;
   const organization = await organizationRepository.findById(orgId);
@@ -82,14 +82,14 @@ export async function createEventAction(
   );
   // Nothing changed: nothing to refresh
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
-  return result;
+  return { success: true, eventId: result.eventId };
 }
 
 // What the edit form receives, as in create
-export type UpdateEventActionResult = { ok: true } | { ok: false; error: string };
+export type UpdateEventActionResult = { success: true } | { success: false; error: string };
 
 // The club comes from the Event, never from the browser. A malformed or missing
 // eventId ends in the same 404 as an Event from another club
@@ -100,7 +100,7 @@ export async function updateEventAction(input: UpdateEventInput): Promise<Update
   const { resource } = await requireOrgResource(event, ORG_ROLES["event.write"]);
   const parsed = updateEventSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
   }
   // eventId goes on its own; data keeps only the Event's fields. idSchema lower-cases
   // it, so it is the same as resource.id, which the other actions use
@@ -116,15 +116,15 @@ export async function updateEventAction(input: UpdateEventInput): Promise<Update
     new Date(),
   );
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${eventId}`);
-  return result;
+  return { success: true };
 }
 
 // Without changed: a second cancel (a double click) shows nothing different
-export type CancelEventActionResult = { ok: true } | { ok: false; error: string };
+export type CancelEventActionResult = { success: true } | { success: false; error: string };
 
 // As in update: the club comes from the Event. No cancelEventSchema: its only
 // field is eventId, and findOrgResource already checks it with the same z.guid()
@@ -134,16 +134,16 @@ export async function cancelEventAction(input: CancelEventInput): Promise<Cancel
   // resource.id, as Postgres returns it: always lowercase
   const result = await eventRepository.cancelEvent(resource.orgId, resource.id, new Date());
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${resource.id}`);
-  return { ok: true };
+  return { success: true };
 }
 
 // The same shape as the others, though no reason has a text yet: the button
 // handles every action alike, and pending reports (ticket 06) will bring one
-export type DeleteEventActionResult = { ok: true } | { ok: false; error: string };
+export type DeleteEventActionResult = { success: true } | { success: false; error: string };
 
 // As in cancel: the club comes from the Event, and no schema (findOrgResource
 // already checks eventId). event.delete lets the Admin in too
@@ -156,15 +156,15 @@ export async function deleteEventAction(input: { eventId: string }): Promise<Del
   // reasonMessage and not notFound() alone: a new reason (pending reports, ticket 06)
   // without its text will not compile here
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${resource.id}`);
-  return { ok: true };
+  return { success: true };
 }
 
 // As in cancel: a repeated request (a double click) shows nothing different
-export type RequestSpotActionResult = { ok: true } | { ok: false; error: string };
+export type RequestSpotActionResult = { success: true } | { success: false; error: string };
 
 // No requestSpotSchema, as in cancel: findOrgResource already checks eventId
 export async function requestSpotAction(input: RequestSpotInput): Promise<RequestSpotActionResult> {
@@ -173,15 +173,15 @@ export async function requestSpotAction(input: RequestSpotInput): Promise<Reques
   // The Athlete is the session's user: the input has no athleteId to fake
   const result = await eventRepository.requestSpot(resource.orgId, resource.id, user.id, new Date());
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${resource.id}`);
-  return { ok: true };
+  return { success: true };
 }
 
 // As in request: withdrawing twice (a double click) shows nothing different
-export type WithdrawSpotActionResult = { ok: true } | { ok: false; error: string };
+export type WithdrawSpotActionResult = { success: true } | { success: false; error: string };
 
 // As in request: the same spotRequest.request key, the Athlete from the session
 // and no withdrawSpotSchema
@@ -190,15 +190,15 @@ export async function withdrawSpotAction(input: WithdrawSpotInput): Promise<With
   const { resource, user } = await requireOrgResource(event, ORG_ROLES["spotRequest.request"]);
   const result = await eventRepository.withdrawSpot(resource.orgId, resource.id, user.id, new Date());
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${resource.id}`);
-  return { ok: true };
+  return { success: true };
 }
 
 // The same shape as the others: the Manager's buttons handle every action alike
-export type ReviewSpotActionResult = { ok: true } | { ok: false; error: string };
+export type ReviewSpotActionResult = { success: true } | { success: false; error: string };
 
 // One action for the three verbs, as reviewSpotSchema has one action field.
 // The Athlete comes from the form here: the Manager decides on another user
@@ -209,7 +209,7 @@ export async function reviewSpotAction(input: ReviewSpotInput): Promise<ReviewSp
   // idSchema checks it and lower-cases it
   const parsed = reviewSpotSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
   }
   const { athleteId, action } = parsed.data;
   const now = new Date();
@@ -229,9 +229,9 @@ export async function reviewSpotAction(input: ReviewSpotInput): Promise<ReviewSp
       break;
   }
   if (!result.ok) {
-    return { ok: false, error: reasonMessage(result.reason) };
+    return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
   revalidatePath(`/events/${resource.id}`);
-  return { ok: true };
+  return { success: true };
 }
