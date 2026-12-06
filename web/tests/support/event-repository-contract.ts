@@ -6,6 +6,7 @@ import type {
   EventData,
   EventRepository,
 } from "@/lib/events/event-repository";
+import type { NotifyInput } from "@/lib/notifications/notify";
 
 // A valid id that no Session or Event has
 const UNKNOWN_ID = "33333333-3333-4333-8333-333333333333";
@@ -60,6 +61,8 @@ export interface EventFixture {
   // interface has no read for the chat: that is #126. removedAt set: they can
   // read the history but no longer write
   chatParticipant(eventId: string, userId: string): Promise<{ removedAt: Date | null } | null>;
+  // The notifications the repository has sent so far, read from a fake notify()
+  sent(): NotifyInput[];
 }
 
 export interface NewSession {
@@ -96,6 +99,8 @@ export interface SpotOperation {
   name: string;
   from: "pending" | "approved" | "withdrawn";
   to: SpotRequestStatus;
+  // What the Athlete is told when a Manager decides (#327). null: the Athlete is the one who acts
+  tellsAthlete: string | null;
   run(repo: EventRepository, orgId: string, eventId: string, athleteId: string, now: Date): Promise<unknown>;
 }
 
@@ -105,24 +110,28 @@ export const SPOT_OPERATIONS: SpotOperation[] = [
     name: "requestSpot",
     from: "withdrawn",
     to: "pending",
+    tellsAthlete: null,
     run: (repo, orgId, eventId, athleteId, now) => repo.requestSpot(orgId, eventId, athleteId, now),
   },
   {
     name: "withdrawSpot",
     from: "pending",
     to: "withdrawn",
+    tellsAthlete: null,
     run: (repo, orgId, eventId, athleteId, now) => repo.withdrawSpot(orgId, eventId, athleteId, now),
   },
   {
     name: "approveSpot",
     from: "pending",
     to: "approved",
+    tellsAthlete: "event_spot_approved",
     run: (repo, orgId, eventId, athleteId, now) => repo.approveSpot(orgId, eventId, athleteId, now),
   },
   {
     name: "rejectSpot",
     from: "pending",
     to: "rejected",
+    tellsAthlete: "event_spot_rejected",
     run: (repo, orgId, eventId, athleteId, now) => repo.rejectSpot(orgId, eventId, athleteId, now),
   },
   {
@@ -130,6 +139,7 @@ export const SPOT_OPERATIONS: SpotOperation[] = [
     name: "expelFromEvent",
     from: "approved",
     to: "rejected",
+    tellsAthlete: "event_spot_expelled",
     run: (repo, orgId, eventId, athleteId, now) => repo.expelFromEvent(orgId, eventId, athleteId, now),
   },
 ];
@@ -1405,5 +1415,74 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const view = await repo.getEventForMember(orgId, eventId, athleteId);
       expect(view?.mySpotRequest).toBe(to);
     });
+
+    // The notifications (#327): checked through what the fake notify received. The
+    // type is written as the spec says, not imported from the catalog
+    it("requestSpot tells the Managers of the club, and only them, that someone asked for a spot", async () => {
+      const { repo, createClub, addManager, addAthlete, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const otherManagerId = await addManager(orgId);
+      // A Manager of another club gets nothing
+      await addManager(await createClub());
+      const athleteId = await addAthlete(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+
+      await repo.requestSpot(orgId, eventId, athleteId, NOW);
+
+      // Ids only in the payload. The order of the Managers is not part of the rule
+      const payload = { orgId, eventId };
+      expect(sent()).toHaveLength(2);
+      expect(sent()).toContainEqual({ userId: managerId, type: "event_spot_requested", payload });
+      expect(sent()).toContainEqual({ userId: otherManagerId, type: "event_spot_requested", payload });
+    });
+
+    it("requestSpot again on a pending request does not tell the Managers twice", async () => {
+      const { repo, createClub, addManager, addAthlete, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const athleteId = await addAthlete(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      await repo.requestSpot(orgId, eventId, athleteId, NOW);
+
+      // A double click: changed false, so nobody is told again
+      await repo.requestSpot(orgId, eventId, athleteId, REQUEST_AGAIN_AT);
+
+      expect(sent()).toEqual([
+        { userId: managerId, type: "event_spot_requested", payload: { orgId, eventId } },
+      ]);
+    });
+
+    // The Manager's three decisions: the rows with something to tell the Athlete
+    it.each(SPOT_OPERATIONS.filter((operation) => operation.tellsAthlete !== null))(
+      "$name tells the Athlete, and nobody else",
+      async ({ run, from, tellsAthlete }) => {
+        const { repo, sent, orgId, eventId, athleteId } = await withRequestIn(from);
+        // Only what the operation sends: getting the request ready already told the Manager
+        const before = sent().length;
+
+        await run(repo, orgId, eventId, athleteId, NOW);
+
+        expect(sent().slice(before)).toEqual([
+          { userId: athleteId, type: tellsAthlete, payload: { orgId, eventId } },
+        ]);
+      },
+    );
+
+    it.each(SPOT_OPERATIONS.filter((operation) => operation.tellsAthlete !== null))(
+      "$name again does not tell the Athlete twice",
+      async ({ run, from, tellsAthlete }) => {
+        const { repo, sent, orgId, eventId, athleteId } = await withRequestIn(from);
+        const before = sent().length;
+
+        // A double click, or two Managers with the same decision: changed false the second time
+        await run(repo, orgId, eventId, athleteId, NOW);
+        await run(repo, orgId, eventId, athleteId, NOW);
+
+        expect(sent().slice(before)).toEqual([
+          { userId: athleteId, type: tellsAthlete, payload: { orgId, eventId } },
+        ]);
+      },
+    );
   });
 }

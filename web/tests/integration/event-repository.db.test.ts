@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import { PrismaEventRepository } from "@/lib/events/event-repository";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
+import type { NotifyInput } from "@/lib/notifications/notify";
 import {
   eventIdOf,
   runEventRepositoryContract,
@@ -34,7 +35,16 @@ const DATA = {
   startsAt: new Date("2030-01-02T10:00:00.000Z"),
   sessionId: null,
 };
-const repository = new PrismaEventRepository(prisma);
+// What the fake notify received. One repository for the whole file, so afterEach empties it
+const sentNotifications: NotifyInput[] = [];
+const repository = new PrismaEventRepository(prisma, {
+  // Records the call instead of writing to notifications. null: what the real one
+  // returns when it sends nothing; the repository does not look at it
+  notify: async (_tx, input) => {
+    sentNotifications.push(input);
+    return null;
+  },
+});
 let count = 0;
 
 async function createClub(): Promise<string> {
@@ -112,6 +122,7 @@ afterEach(async () => {
   // A mockImplementationOnce that no call used must not reach the next test:
   // mockReset drops it and goes back to the real recordAdminAction
   vi.mocked(recordAdminAction).mockReset();
+  sentNotifications.length = 0;
   // audit_log has no foreign key to users: its rows stay behind unless deleted by actor
   const users = await prisma.user.findMany({
     where: { email: { startsWith: PREFIX } },
@@ -138,6 +149,7 @@ runEventRepositoryContract("Prisma", () => ({
   addSession,
   addSpotRequest,
   chatParticipant,
+  sent: () => sentNotifications,
 }));
 
 // What the contract cannot see: the interface has no read for an Event's chat

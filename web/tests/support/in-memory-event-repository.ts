@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
 import type { SpotRequestStatus } from "@/generated/prisma/enums";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import type {
@@ -6,14 +7,25 @@ import type {
   CreateEventResult,
   DeleteEventResult,
   EventData,
+  EventDependencies,
   EventRepository,
   RequestSpotResult,
   ReviewSpotResult,
   UpdateEventResult,
   WithdrawSpotResult,
 } from "@/lib/events/event-repository";
+import {
+  EVENT_SPOT_APPROVED,
+  EVENT_SPOT_EXPELLED,
+  EVENT_SPOT_REJECTED,
+  EVENT_SPOT_REQUESTED,
+} from "@/lib/notifications/catalog";
 import { normalizeId } from "@/lib/org/schemas";
 import type { NewSession } from "./event-repository-contract";
+
+// notify asks for the transaction, and memory has none. Nothing checks this cast when
+// it runs: it works only because the tests' fake notify never looks at it
+const NO_TX = {} as Prisma.TransactionClient;
 
 // Postgres compares uuids case-insensitively and returns them in lower case; a Map and
 // === do not. So every method lower-cases the ids it receives first, as the club's
@@ -49,6 +61,18 @@ export class InMemoryEventRepository implements EventRepository {
   // Rows of each Event's chat by "eventId/userId", like conversation_participants
   // (one chat per Event). removedAt set: can read the history, no longer write
   private chatParticipants = new Map<string, { removedAt: Date | null }>();
+  // The Managers of each club, like the memberships rows with role manager
+  private managers: { orgId: string; userId: string }[] = [];
+
+  // The same dependencies as the Prisma one. Required: memory has no real notify to default to
+  constructor(private readonly deps: EventDependencies) {}
+
+  // For the tests only: in production a Manager is a member of the club with that role
+  addManager(orgId: string): string {
+    const id = randomUUID();
+    this.managers.push({ orgId: normalizeId(orgId), userId: id });
+    return id;
+  }
 
   // For the tests only: in production the users come from sign-up
   addUser(nick: string | null): string {
@@ -245,6 +269,16 @@ export class InMemoryEventRepository implements EventRepository {
       status: "pending",
       createdAt: now,
     });
+    // The club's Managers, as in the Prisma one
+    for (const manager of this.managers) {
+      if (manager.orgId === orgId) {
+        await this.deps.notify(NO_TX, {
+          userId: manager.userId,
+          type: EVENT_SPOT_REQUESTED,
+          payload: { orgId, eventId },
+        });
+      }
+    }
     return { ok: true, changed: true };
   }
 
@@ -330,6 +364,11 @@ export class InMemoryEventRepository implements EventRepository {
     request.status = "approved";
     // set and not get: a new row, or the old one made active again
     this.chatParticipants.set(key, { removedAt: null });
+    await this.deps.notify(NO_TX, {
+      userId: athleteId,
+      type: EVENT_SPOT_APPROVED,
+      payload: { orgId, eventId },
+    });
     return { ok: true, changed: true };
   }
 
@@ -369,6 +408,11 @@ export class InMemoryEventRepository implements EventRepository {
     }
     // A pending request was never in the chat: nothing to do there
     request.status = "rejected";
+    await this.deps.notify(NO_TX, {
+      userId: athleteId,
+      type: EVENT_SPOT_REJECTED,
+      payload: { orgId, eventId },
+    });
     return { ok: true, changed: true };
   }
 
@@ -412,6 +456,11 @@ export class InMemoryEventRepository implements EventRepository {
     if (participant !== undefined) {
       participant.removedAt = now;
     }
+    await this.deps.notify(NO_TX, {
+      userId: athleteId,
+      type: EVENT_SPOT_EXPELLED,
+      payload: { orgId, eventId },
+    });
     return { ok: true, changed: true };
   }
 

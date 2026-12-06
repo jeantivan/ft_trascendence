@@ -1,8 +1,21 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
+import {
+  EVENT_SPOT_APPROVED,
+  EVENT_SPOT_EXPELLED,
+  EVENT_SPOT_REJECTED,
+  EVENT_SPOT_REQUESTED,
+} from "@/lib/notifications/catalog";
+import { notify as realNotify } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
 import { prisma } from "@/lib/prisma";
 import type { EventManagerView, EventMemberView } from "./contracts";
+
+// What the repository calls besides the database (#327): the real functions in
+// production, fake ones in the tests, which record what they receive
+export interface EventDependencies {
+  notify: typeof realNotify;
+}
 
 // What the repository receives to create or edit an Event: already validated by
 // Zod and with startsAt already converted from the club's time zone (Fase 3)
@@ -245,7 +258,10 @@ function toMemberView({ _count, spotRequests, ...fields }: MemberRow): EventMemb
 // The production EventRepository, on Postgres
 export class PrismaEventRepository implements EventRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
-  constructor(private readonly db: PrismaClient = prisma) {}
+  constructor(
+    private readonly db: PrismaClient = prisma,
+    private readonly deps: EventDependencies = { notify: realNotify },
+  ) {}
 
   async createEvent(
     orgId: string,
@@ -475,6 +491,23 @@ export class PrismaEventRepository implements EventRepository {
           data: { status: "pending", createdAt: now },
         });
       }
+      // The club's Managers, told in the same transaction: if a notification fails, the
+      // request is undone too (#327).
+      // Known limit (#238): notify locks each Manager's users row (KEY SHARE, foreign key)
+      // after the Event's lock; deleting an account goes the other way (users, then the
+      // Events it created). A Manager deleting their account at that moment makes this
+      // throw, a deadlock (40P01) or a foreign key error: nothing is saved, the Athlete asks again
+      const managers = await tx.membership.findMany({
+        where: { orgId, role: "manager" },
+        select: { userId: true },
+      });
+      for (const manager of managers) {
+        await this.deps.notify(tx, {
+          userId: manager.userId,
+          type: EVENT_SPOT_REQUESTED,
+          payload: { orgId, eventId },
+        });
+      }
       return { ok: true, changed: true };
     });
   }
@@ -592,6 +625,13 @@ export class PrismaEventRepository implements EventRepository {
         create: { conversationId: chat.id, userId: athleteId, removedAt: null },
         update: { removedAt: null },
       });
+      // In the same transaction, as in requestSpot. No new lock: the upsert above
+      // already holds the Athlete's users row (foreign key)
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_APPROVED,
+        payload: { orgId, eventId },
+      });
       return { ok: true, changed: true };
     });
   }
@@ -635,6 +675,16 @@ export class PrismaEventRepository implements EventRepository {
       await tx.spotRequest.update({
         where: { eventId_userId: { eventId, userId: athleteId } },
         data: { status: "rejected" },
+      });
+      // Known limit (#238): here notify takes the first lock on the Athlete's users row
+      // (KEY SHARE, foreign key). If the Athlete deletes their account at the same moment,
+      // it can deadlock: notify waits for their users row, which the deletion holds, and
+      // the deletion's cascade waits for this Spot Request. Postgres aborts one of them
+      // (40P01) and the Manager tries again
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_REJECTED,
+        payload: { orgId, eventId },
       });
       return { ok: true, changed: true };
     });
@@ -686,6 +736,13 @@ export class PrismaEventRepository implements EventRepository {
       await tx.conversationParticipant.updateMany({
         where: { userId: athleteId, conversation: { eventId } },
         data: { removedAt: now },
+      });
+      // Known limit (#238): the same deadlock as in rejectSpot. Neither write above
+      // changes a user_id, so notify takes the first lock on the Athlete's users row
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_EXPELLED,
+        payload: { orgId, eventId },
       });
       return { ok: true, changed: true };
     });
