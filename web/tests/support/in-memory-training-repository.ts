@@ -1618,7 +1618,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
   async getSessionLogForManager(
     input: GetSessionLogForManagerInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData | null> {
     const normalizedOrgId = normalizeId(input.orgId);
     const normalizedSessionId = normalizeId(input.sessionId);
@@ -1657,7 +1657,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
     const stored = this.sessionLogs.get(`${session.id}:${targetAthleteId}`);
     const log = stored ? cloneSessionLog(stored) : null;
-    await afterRead?.(log ? [cloneSessionLog(log)] : [], IN_MEMORY_TX_TOKEN);
+    await afterRead(log ? [cloneSessionLog(log)] : [], IN_MEMORY_TX_TOKEN);
     return log;
   }
 
@@ -1721,7 +1721,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
 
   async listSessionLogsForSessionForManager(
     input: ListSessionLogsForSessionInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
     const normalizedOrgId = normalizeId(input.orgId);
     const normalizedSessionId = normalizeId(input.sessionId);
@@ -1751,13 +1751,13 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     }
     logs.sort(compareSessionLogs);
     const bounded = logs.slice(0, take);
-    await afterRead?.(bounded.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
+    await afterRead(bounded.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
     return bounded;
   }
 
   async listAthleteSessionLogsForManager(
     input: ListAthleteSessionLogsInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
     const normalizedOrgId = normalizeId(input.orgId);
     const normalizedAthleteId = normalizeId(input.athleteId);
@@ -1783,7 +1783,7 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     }
     logs.sort(compareSessionLogs);
     const bounded = logs.slice(0, take);
-    await afterRead?.(bounded.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
+    await afterRead(bounded.map(cloneSessionLog), IN_MEMORY_TX_TOKEN);
     return bounded;
   }
 

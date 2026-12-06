@@ -1714,7 +1714,7 @@ describe("TrainingService", () => {
         orgId: ORG_A,
         tx: IN_MEMORY_TX_TOKEN,
       });
-      expect(created.volumeAlertTriggered).toBe(true);
+      expect(created.volumeAlertCrossed).toBe(true);
       expect(created.volumeTrend).toEqual(nextVolumeTrend);
 
       const expectedPayload = {
@@ -1772,7 +1772,7 @@ describe("TrainingService", () => {
         }
       );
 
-      expect(created.volumeAlertTriggered).toBe(false);
+      expect(created.volumeAlertCrossed).toBe(false);
       expect(created.volumeTrend).toEqual(nextVolumeTrend);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_CREATED],
@@ -1812,7 +1812,7 @@ describe("TrainingService", () => {
         { distanceM: 11000 }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(updatedWithinLimit.volumeAlertTriggered).toBe(false);
+      expect(updatedWithinLimit.volumeAlertCrossed).toBe(false);
       expect(updatedWithinLimit.volumeTrend?.deltaPercent).toBe(10);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
@@ -1835,7 +1835,7 @@ describe("TrainingService", () => {
       );
       expect(volumeTrendCalls).toHaveLength(0);
       expect(updatedIncomplete.volumeTrend).toBeNull();
-      expect(updatedIncomplete.volumeAlertTriggered).toBe(false);
+      expect(updatedIncomplete.volumeAlertCrossed).toBe(false);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
@@ -1858,7 +1858,7 @@ describe("TrainingService", () => {
         { completed: true, extra: null }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(reCompleted.volumeAlertTriggered).toBe(true);
+      expect(reCompleted.volumeAlertCrossed).toBe(true);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
@@ -1898,13 +1898,13 @@ describe("TrainingService", () => {
         groupSession.id,
         { distanceM: 12000 }
       );
-      expect(decreased.volumeAlertTriggered).toBe(false);
+      expect(decreased.volumeAlertCrossed).toBe(false);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
       ]);
 
-      // Editing only RPE on an already >10% week returns volumeAlertTriggered: false and emits SESSION_LOG_UPDATED only
+      // Editing only RPE on an already >10% week returns volumeAlertCrossed: false and emits SESSION_LOG_UPDATED only
       notifiedCalls.length = 0;
       volumeTrendCalls.length = 0;
       const rpeOnlyEdit = await service.updateSessionLog(
@@ -1914,7 +1914,7 @@ describe("TrainingService", () => {
         { rpe: 9 }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(rpeOnlyEdit.volumeAlertTriggered).toBe(false);
+      expect(rpeOnlyEdit.volumeAlertCrossed).toBe(false);
       expect(rpeOnlyEdit.volumeTrend).toEqual(nextVolumeTrend);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
@@ -1959,7 +1959,7 @@ describe("TrainingService", () => {
         groupSession.id,
         { performedAt: "2026-12-16T10:00:00.000Z" }
       );
-      expect(crossedOnMove.volumeAlertTriggered).toBe(true);
+      expect(crossedOnMove.volumeAlertCrossed).toBe(true);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
@@ -1990,7 +1990,7 @@ describe("TrainingService", () => {
         groupSession.id,
         { performedAt: "2026-12-23T10:00:00.000Z" }
       );
-      expect(alreadyAlertedMove.volumeAlertTriggered).toBe(false);
+      expect(alreadyAlertedMove.volumeAlertCrossed).toBe(false);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
@@ -2053,7 +2053,7 @@ describe("TrainingService", () => {
         }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(freeAlert.volumeAlertTriggered).toBe(true);
+      expect(freeAlert.volumeAlertCrossed).toBe(true);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_CREATED],
         [MANAGER_2, SESSION_LOG_CREATED],

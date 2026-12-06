@@ -157,12 +157,22 @@ export const MAX_SESSION_LOG_LIST_LIMIT = 200;
 export interface SessionLogWriteResult {
   log: SessionLogData;
   volumeTrend: VolumeTrend | null;
-  volumeAlertTriggered: boolean;
+  /**
+   * True only when this save caused the club week to cross above the +10 % threshold
+   * (used to avoid emitting duplicate VOLUME_ALERT notifications).
+   * To check whether the week as a whole is above +10 %, use `volumeTrend?.volumeAlertTriggered`.
+   */
+  volumeAlertCrossed: boolean;
 }
 
 export interface FreeSessionWithLogWriteResult extends FreeSessionWithLogData {
   volumeTrend: VolumeTrend | null;
-  volumeAlertTriggered: boolean;
+  /**
+   * True only when this save caused the club week to cross above the +10 % threshold
+   * (used to avoid emitting duplicate VOLUME_ALERT notifications).
+   * To check whether the week as a whole is above +10 %, use `volumeTrend?.volumeAlertTriggered`.
+   */
+  volumeAlertCrossed: boolean;
 }
 
 export type VolumeTrendCalculator = (
@@ -498,7 +508,7 @@ export interface TrainingRepository {
   ): Promise<FreeSessionWithLogData>;
   getSessionLogForManager(
     input: GetSessionLogForManagerInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData | null>;
   getSessionLogForAthlete(
     input: GetSessionLogForAthleteInput
@@ -508,11 +518,11 @@ export interface TrainingRepository {
   ): Promise<SessionLogData | null>;
   listSessionLogsForSessionForManager(
     input: ListSessionLogsForSessionInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]>;
   listAthleteSessionLogsForManager(
     input: ListAthleteSessionLogsInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]>;
   listOwnSessionLogs(
     input: ListOwnSessionLogsInput

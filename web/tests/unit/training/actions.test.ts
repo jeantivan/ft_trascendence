@@ -76,9 +76,15 @@ vi.mock("@/lib/notifications/notify", () => ({
   notify: vi.fn(),
 }));
 
-vi.mock("@/lib/analytics/volume-trend", () => ({
-  calculateVolumeTrend: vi.fn(),
-}));
+vi.mock("@/lib/analytics/volume-trend", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/analytics/volume-trend")
+  >();
+  return {
+    ...actual,
+    calculateVolumeTrend: vi.fn(),
+  };
+});
 
 vi.mock("@/lib/gdpr/audit", () => ({
   recordAudits: vi.fn(),
@@ -1052,7 +1058,7 @@ describe("Training Server Actions", () => {
       expect(created.success).toBe(true);
       if (!created.success) return;
       expect(created.data.log.rpe).toBe(7);
-      expect(created.data.volumeAlertTriggered).toBe(false);
+      expect(created.data.volumeAlertCrossed).toBe(false);
       expect(notify).toHaveBeenCalledWith(expect.anything(), {
         userId: MANAGER_USER.id,
         type: SESSION_LOG_CREATED,
@@ -1100,7 +1106,7 @@ describe("Training Server Actions", () => {
       if (updated.success) {
         expect(updated.data.log.distanceM).toBe(12000);
         expect(updated.data.log.rpe).toBe(7);
-        expect(updated.data.volumeAlertTriggered).toBe(true);
+        expect(updated.data.volumeAlertCrossed).toBe(true);
         expect(updated.data.volumeTrend?.deltaPercent).toBe(20);
       }
       expect(notify).toHaveBeenCalledWith(expect.anything(), {
@@ -1222,7 +1228,7 @@ describe("Training Server Actions", () => {
       if (created.success) {
         expect(created.data.session.origin).toBe("free");
         expect(created.data.log.rpe).toBe(6);
-        expect(created.data.volumeAlertTriggered).toBe(true);
+        expect(created.data.volumeAlertCrossed).toBe(true);
         const expectedPayload = {
           orgId: ORG_A,
           sessionId: created.data.session.id,

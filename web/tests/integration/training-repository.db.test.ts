@@ -2039,7 +2039,7 @@ describe("Integration: PrismaTrainingRepository", () => {
         performedAt: "2026-10-21T10:00:00.000Z",
       }
     );
-    expect(exact10.volumeAlertTriggered).toBe(false);
+    expect(exact10.volumeAlertCrossed).toBe(false);
     expect(exact10.volumeTrend).toEqual({
       currentWeekMeters: 11000,
       previousWeekMeters: 10000,
@@ -2091,7 +2091,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       currentWeekSession.id,
       { distanceM: 12000, rpe: 9 }
     );
-    expect(updatedAlert.volumeAlertTriggered).toBe(true);
+    expect(updatedAlert.volumeAlertCrossed).toBe(true);
     expect(updatedAlert.volumeTrend).toEqual({
       currentWeekMeters: 12000,
       previousWeekMeters: 10000,
@@ -2165,7 +2165,7 @@ describe("Integration: PrismaTrainingRepository", () => {
         performedAt: "2026-10-21T10:00:00.000Z",
       }
     );
-    expect(firstRun.volumeAlertTriggered).toBe(true);
+    expect(firstRun.volumeAlertCrossed).toBe(true);
 
     // 1) Adding a second run (3 000 m -> 17 000 m) in the same already-alerted week does NOT re-trigger
     await prisma.notification.deleteMany({
@@ -2183,7 +2183,7 @@ describe("Integration: PrismaTrainingRepository", () => {
         performedAt: "2026-10-23T10:00:00.000Z",
       }
     );
-    expect(secondRun.volumeAlertTriggered).toBe(false);
+    expect(secondRun.volumeAlertCrossed).toBe(false);
     expect(secondRun.volumeTrend?.currentWeekMeters).toBe(17000);
     expect(
       (
@@ -2203,7 +2203,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       firstRun.session.id,
       { distanceM: 12000 }
     );
-    expect(decreased.volumeAlertTriggered).toBe(false);
+    expect(decreased.volumeAlertCrossed).toBe(false);
     expect(decreased.volumeTrend?.currentWeekMeters).toBe(15000);
     expect(
       (
@@ -2213,7 +2213,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       ).map((n) => [n.userId, n.type])
     ).toEqual([[manager1Id, SESSION_LOG_UPDATED]]);
 
-    // 3) Editing only RPE returns volumeAlertTriggered: false and emits SESSION_LOG_UPDATED only
+    // 3) Editing only RPE returns volumeAlertCrossed: false and emits SESSION_LOG_UPDATED only
     await prisma.notification.deleteMany({
       where: { userId: { in: [manager1Id, manager2Id, athleteId] } },
     });
@@ -2223,7 +2223,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       firstRun.session.id,
       { rpe: 8 }
     );
-    expect(rpeOnlyUpdate.volumeAlertTriggered).toBe(false);
+    expect(rpeOnlyUpdate.volumeAlertCrossed).toBe(false);
     expect(rpeOnlyUpdate.volumeTrend?.currentWeekMeters).toBe(15000);
     expect(
       (
@@ -2305,7 +2305,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       movablePrevWeekRun.session.id,
       { performedAt: "2026-10-22T10:00:00.000Z" }
     );
-    expect(movedWeek.volumeAlertTriggered).toBe(true);
+    expect(movedWeek.volumeAlertCrossed).toBe(true);
     expect(movedWeek.volumeTrend).toEqual({
       currentWeekMeters: 17000,
       previousWeekMeters: 10000,
@@ -2340,7 +2340,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       }
     );
     expect(markedIncomplete.volumeTrend).toBeNull();
-    expect(markedIncomplete.volumeAlertTriggered).toBe(false);
+    expect(markedIncomplete.volumeAlertCrossed).toBe(false);
     expect(
       (
         await prisma.notification.findMany({
@@ -2359,7 +2359,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       currentWeekSession.id,
       { completed: true, extra: null }
     );
-    expect(flippedCompleted.volumeAlertTriggered).toBe(true);
+    expect(flippedCompleted.volumeAlertCrossed).toBe(true);
     expect(
       (
         await prisma.notification.findMany({
@@ -2639,9 +2639,9 @@ describe("Integration: PrismaTrainingRepository", () => {
     });
 
     // Write A sees only 6 000 m (-40% -> no alert); Write B waited and sees 12 000 m (+20% -> alert!)
-    expect(results.resA.volumeAlertTriggered).toBe(false);
+    expect(results.resA.volumeAlertCrossed).toBe(false);
     expect(results.resA.volumeTrend?.currentWeekMeters).toBe(6000);
-    expect(results.resB.volumeAlertTriggered).toBe(true);
+    expect(results.resB.volumeAlertCrossed).toBe(true);
     expect(results.resB.volumeTrend).toEqual({
       currentWeekMeters: 12000,
       previousWeekMeters: 10000,
@@ -2782,7 +2782,7 @@ describe("Integration: PrismaTrainingRepository", () => {
     });
 
     // Because deleteSessionLog committed first, createSessionLog sees 6 000 m (NOT 12 000 m) -> no false Volume Alert!
-    expect(createResult.volumeAlertTriggered).toBe(false);
+    expect(createResult.volumeAlertCrossed).toBe(false);
     expect(createResult.volumeTrend?.currentWeekMeters).toBe(6000);
     expect(
       await prisma.notification.count({
@@ -2916,7 +2916,7 @@ describe("Integration: PrismaTrainingRepository", () => {
       return createOp;
     });
 
-    expect(createResult.volumeAlertTriggered).toBe(false);
+    expect(createResult.volumeAlertCrossed).toBe(false);
     expect(createResult.volumeTrend?.currentWeekMeters).toBe(6000);
     expect(
       await prisma.notification.count({

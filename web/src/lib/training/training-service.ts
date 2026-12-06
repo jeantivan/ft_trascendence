@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { isAboveVolumeAlertThreshold } from "@/lib/analytics/volume-trend";
 import type { AuditEntry } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
 import {
@@ -127,16 +128,6 @@ function parseSessionLogListLimit(limit?: number): number | undefined {
     throw new TrainingValidationError(message);
   }
   return result.data;
-}
-
-function isAboveVolumeAlertThreshold(
-  currentWeekMeters: number,
-  previousWeekMeters: number
-): boolean {
-  return (
-    previousWeekMeters > 0 &&
-    currentWeekMeters * 10 > previousWeekMeters * 11
-  );
 }
 
 function didCrossVolumeAlertThreshold(params: {
@@ -762,7 +753,7 @@ export class TrainingService {
     previous?: SessionLogPreviousVolumeState;
     beforeTrendForMovedWeek?: VolumeTrend | null;
     tx: Prisma.TransactionClient;
-  }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertTriggered: boolean }> {
+  }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertCrossed: boolean }> {
     const {
       orgId,
       log,
@@ -779,7 +770,7 @@ export class TrainingService {
     };
 
     let volumeTrend: VolumeTrend | null = null;
-    let volumeAlertTriggered = false;
+    let volumeAlertCrossed = false;
     if (log.completed && log.distanceM !== null && log.distanceM > 0) {
       const calculateTrend = this.requireVolumeTrendCalculator();
       volumeTrend = await calculateTrend(
@@ -788,7 +779,7 @@ export class TrainingService {
         orgId,
         tx
       );
-      volumeAlertTriggered = didCrossVolumeAlertThreshold({
+      volumeAlertCrossed = didCrossVolumeAlertThreshold({
         afterTrend: volumeTrend,
         log,
         previous,
@@ -806,7 +797,7 @@ export class TrainingService {
         });
       }
 
-      if (volumeAlertTriggered) {
+      if (volumeAlertCrossed) {
         await this.notifier(tx, {
           userId: log.athleteId,
           type: VOLUME_ALERT,
@@ -822,7 +813,7 @@ export class TrainingService {
       }
     }
 
-    return { volumeTrend, volumeAlertTriggered };
+    return { volumeTrend, volumeAlertCrossed };
   }
 
   private async notifySessionLogDeleted(
@@ -927,8 +918,8 @@ export class TrainingService {
     const data = parseResult.data;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const log = await this.repo.createSessionLog(
       {
@@ -956,7 +947,7 @@ export class TrainingService {
     return {
       log,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 
@@ -989,8 +980,8 @@ export class TrainingService {
     let beforeTrendForMovedWeek: VolumeTrend | null = null;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const log = await this.repo.updateSessionLog(
       normalizedOrgId,
@@ -1042,7 +1033,7 @@ export class TrainingService {
     return {
       log,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 
@@ -1104,8 +1095,8 @@ export class TrainingService {
     const data = parseResult.data;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const result = await this.repo.createFreeSessionWithLog(
       {
@@ -1141,7 +1132,7 @@ export class TrainingService {
     return {
       ...result,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 

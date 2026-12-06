@@ -2564,31 +2564,44 @@ export function runTrainingRepositoryContract(
       expect(mgrFree).toEqual(ath1FreeLog);
       expect(seenInCallback).toEqual([[ath1FreeLog.id]]);
 
-      const mgrCustomized = await repo.getSessionLogForManager({
-        orgId,
-        sessionId: customizedSession.id,
-      });
+      const noopAfterRead = async () => {};
+      const mgrCustomized = await repo.getSessionLogForManager(
+        {
+          orgId,
+          sessionId: customizedSession.id,
+        },
+        noopAfterRead
+      );
       expect(mgrCustomized).toEqual(ath1CustomizedLog);
 
       // Mismatched athleteId on free or customized session -> 404
       await expect(
-        repo.getSessionLogForManager({
-          orgId,
-          sessionId: customizedSession.id,
-          athleteId: secondAthleteId,
-        })
+        repo.getSessionLogForManager(
+          {
+            orgId,
+            sessionId: customizedSession.id,
+            athleteId: secondAthleteId,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.getSessionLogForManager({
-          orgId,
-          sessionId: freeSession.id,
-          athleteId: secondAthleteId,
-        })
+        repo.getSessionLogForManager(
+          {
+            orgId,
+            sessionId: freeSession.id,
+            athleteId: secondAthleteId,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
 
       // Template session without athleteId -> 400 validation error
       await expect(
-        repo.getSessionLogForManager({ orgId, sessionId: sharedGroupSession.id })
+        repo.getSessionLogForManager(
+          { orgId, sessionId: sharedGroupSession.id },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingValidationError);
 
       // Unlogged template session for active athlete -> null and afterRead([])
@@ -2604,17 +2617,23 @@ export function runTrainingRepositoryContract(
 
       // Non-athlete target (e.g. manager) or wrong org -> 404
       await expect(
-        repo.getSessionLogForManager({
-          orgId,
-          sessionId: sharedGroupSession.id,
-          athleteId: manager1Id,
-        })
+        repo.getSessionLogForManager(
+          {
+            orgId,
+            sessionId: sharedGroupSession.id,
+            athleteId: manager1Id,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.getSessionLogForManager({
-          orgId: otherOrgId,
-          sessionId: freeSession.id,
-        })
+        repo.getSessionLogForManager(
+          {
+            orgId: otherOrgId,
+            sessionId: freeSession.id,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
     });
 
@@ -2631,12 +2650,16 @@ export function runTrainingRepositoryContract(
         ath1CustomizedLog,
       } = await seedReadScenario();
 
+      const noopAfterRead = async () => {};
       expect(
         (
-          await repo.listSessionLogsForSessionForManager({
-            orgId,
-            sessionId: customizedSession.id,
-          })
+          await repo.listSessionLogsForSessionForManager(
+            {
+              orgId,
+              sessionId: customizedSession.id,
+            },
+            noopAfterRead
+          )
         ).map((l) => l.id)
       ).toEqual([ath1CustomizedLog.id]);
 
@@ -2680,11 +2703,14 @@ export function runTrainingRepositoryContract(
         [ath1CustomizedLog.id, ath1FreeLog.id, ath1SharedLog.id],
       ]);
 
-      const limitedForAthlete = await repo.listAthleteSessionLogsForManager({
-        orgId,
-        athleteId,
-        limit: 2,
-      });
+      const limitedForAthlete = await repo.listAthleteSessionLogsForManager(
+        {
+          orgId,
+          athleteId,
+          limit: 2,
+        },
+        noopAfterRead
+      );
       expect(limitedForAthlete.map((l) => l.id)).toEqual([
         ath1CustomizedLog.id,
         ath1FreeLog.id,
@@ -2814,40 +2840,62 @@ export function runTrainingRepositoryContract(
       ).toEqual([]);
 
       // Manager loses access to ex-member across single, session list, and athlete list
+      const noopAfterRead = async () => {};
       await expect(
-        repo.getSessionLogForManager({ orgId, sessionId: freeSession.id })
+        repo.getSessionLogForManager(
+          { orgId, sessionId: freeSession.id },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.getSessionLogForManager({ orgId, sessionId: customizedSession.id })
+        repo.getSessionLogForManager(
+          { orgId, sessionId: customizedSession.id },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.getSessionLogForManager({
-          orgId,
-          sessionId: sharedGroupSession.id,
-          athleteId,
-        })
+        repo.getSessionLogForManager(
+          {
+            orgId,
+            sessionId: sharedGroupSession.id,
+            athleteId,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.listSessionLogsForSessionForManager({
-          orgId,
-          sessionId: freeSession.id,
-        })
+        repo.listSessionLogsForSessionForManager(
+          {
+            orgId,
+            sessionId: freeSession.id,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.listSessionLogsForSessionForManager({
-          orgId,
-          sessionId: customizedSession.id,
-        })
+        repo.listSessionLogsForSessionForManager(
+          {
+            orgId,
+            sessionId: customizedSession.id,
+          },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
-        repo.listAthleteSessionLogsForManager({ orgId, athleteId })
+        repo.listAthleteSessionLogsForManager(
+          { orgId, athleteId },
+          noopAfterRead
+        )
       ).rejects.toThrow(TrainingNotFoundError);
 
       const remainingForSession =
-        await repo.listSessionLogsForSessionForManager({
-          orgId,
-          sessionId: sharedGroupSession.id,
-        });
+        await repo.listSessionLogsForSessionForManager(
+          {
+            orgId,
+            sessionId: sharedGroupSession.id,
+          },
+          noopAfterRead
+        );
       expect(remainingForSession.map((l) => l.id)).toEqual([ath2SharedLog.id]);
     });
 

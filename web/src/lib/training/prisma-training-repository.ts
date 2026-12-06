@@ -1921,7 +1921,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
 
   async getSessionLogForManager(
     input: GetSessionLogForManagerInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData | null> {
     const { orgId, sessionId, athleteId } = input;
     if (
@@ -1980,7 +1980,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
         },
       });
       const log = row ? toSessionLogData(row) : null;
-      await afterRead?.(log ? [log] : [], tx);
+      await afterRead(log ? [log] : [], tx);
       return log;
     });
   }
@@ -2080,7 +2080,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
 
   async listSessionLogsForSessionForManager(
     input: ListSessionLogsForSessionInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
     const { orgId, sessionId, limit } = input;
     if (!isDbId(orgId) || !isDbId(sessionId)) {
@@ -2126,14 +2126,14 @@ export class PrismaTrainingRepository implements TrainingRepository {
         take,
       });
       const logs = rows.map(toSessionLogData);
-      await afterRead?.(logs, tx);
+      await afterRead(logs, tx);
       return logs;
     });
   }
 
   async listAthleteSessionLogsForManager(
     input: ListAthleteSessionLogsInput,
-    afterRead?: SessionLogReadCallback
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
     const { orgId, athleteId, limit } = input;
     if (!isDbId(orgId) || !isDbId(athleteId)) {
@@ -2157,7 +2157,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
         take,
       });
       const logs = rows.map(toSessionLogData);
-      await afterRead?.(logs, tx);
+      await afterRead(logs, tx);
       return logs;
     });
   }
