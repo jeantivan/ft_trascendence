@@ -5,6 +5,7 @@ import { ClubGroupsSection } from "@/components/club/ClubGroupsSection";
 import { ClubHeader } from "@/components/club/ClubHeader";
 import { ClubInvitationsSection } from "@/components/club/ClubInvitationsSection";
 import { ClubMembersSection } from "@/components/club/ClubMembersSection";
+import { ClubProfileMembersSection } from "@/components/club/ClubProfileMembersSection";
 import { ClubRequestsSection } from "@/components/club/ClubRequestsSection";
 import { ClubSelector } from "@/components/club/ClubSelector";
 import { CreateClubForm } from "@/components/club/CreateClubForm";
@@ -15,6 +16,7 @@ import {
   getAdminClubWorkspace,
   getClubGroupPeople,
   getClubGroups,
+  getClubProfileMembers,
   getCatalog,
   getManagerClubData,
   getMyClubs,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/org/queries";
 import type { UserClub } from "@/lib/org/organization-repository";
 import { requireAuth } from "@/lib/permissions/require-auth";
+import { firstSearchParam } from "@/lib/search-params";
 
 async function renderDirectoryView({
   backHref,
@@ -65,12 +68,6 @@ function ClubSwitcher({ myClubs, currentOrgId }: { myClubs: UserClub[]; currentO
   );
 }
 
-function firstParam(value?: string | string[]): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const trimmed = raw?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
 // Admin (#222) sees every club, its Managers and club/Manager controls before checking personal
 // memberships. A member (#219) sees one of their clubs, picked with ?orgId=<id>, or the directory
 // when ?view=directory is requested (checked before the role, so the Manager gets it too); the
@@ -104,7 +101,7 @@ export default async function ClubPage({
   const myClubs = await getMyClubs();
   if (myClubs.length > 0) {
     const { orgId, view } = await searchParams;
-    const requestedOrgId = firstParam(orgId);
+    const requestedOrgId = firstSearchParam(orgId);
     const membership = myClubs.find((club) => club.orgId === requestedOrgId) ?? myClubs[0];
 
     if (view === "directory") {
@@ -153,15 +150,17 @@ export default async function ClubPage({
       );
     }
 
-    const [club, groups] = await Promise.all([
+    const [club, groups, members] = await Promise.all([
       getOrganizationPage(membership.orgId),
       getClubGroups(membership.orgId),
+      getClubProfileMembers(membership.orgId),
     ]);
     return (
       <div className="flex flex-col gap-6">
         <ClubSwitcher myClubs={myClubs} currentOrgId={membership.orgId} />
         <ClubHeader club={club} membership={membership} />
         <ClubGroupsSection groups={groups} />
+        <ClubProfileMembersSection orgId={membership.orgId} members={members} />
       </div>
     );
   }
