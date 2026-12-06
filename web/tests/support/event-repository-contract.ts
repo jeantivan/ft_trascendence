@@ -1484,5 +1484,44 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
         ]);
       },
     );
+
+    it("cancelEvent tells the approved and pending Athletes, and nobody else", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const approvedId = await addAthlete(orgId);
+      const pendingId = await addAthlete(orgId);
+      await addSpotRequest(eventId, approvedId, "approved");
+      await addSpotRequest(eventId, pendingId, "pending");
+      // Rejected (or expelled) and withdrawn were not going to come: nothing to tell them
+      await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
+      await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+
+      await repo.cancelEvent(orgId, eventId, CANCEL_AT);
+
+      // addSpotRequest sends nothing: all that sent() holds comes from the cancel
+      const payload = { orgId, eventId };
+      expect(sent()).toHaveLength(2);
+      expect(sent()).toContainEqual({ userId: approvedId, type: "event_cancelled", payload });
+      expect(sent()).toContainEqual({ userId: pendingId, type: "event_cancelled", payload });
+    });
+
+    it("cancelling twice does not tell the Athletes twice", async () => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, sent } = createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const athleteId = await addAthlete(orgId);
+      await addSpotRequest(eventId, athleteId, "approved");
+
+      // A double click, or two Managers: changed false the second time
+      await repo.cancelEvent(orgId, eventId, CANCEL_AT);
+      await repo.cancelEvent(orgId, eventId, CANCEL_AGAIN_AT);
+
+      expect(sent()).toEqual([
+        { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
+      ]);
+    });
   });
 }

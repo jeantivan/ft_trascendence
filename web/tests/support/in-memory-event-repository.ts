@@ -15,6 +15,7 @@ import type {
   WithdrawSpotResult,
 } from "@/lib/events/event-repository";
 import {
+  EVENT_CANCELLED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
@@ -205,6 +206,20 @@ export class InMemoryEventRepository implements EventRepository {
     }
     // event is a reference to the object in the Map: this changes the stored one
     event.cancelledAt = now;
+    // The ones who were coming or waiting for an answer: rejected and withdrawn
+    // were not going to come
+    for (const request of this.spotRequests.values()) {
+      if (
+        request.eventId === eventId &&
+        (request.status === "approved" || request.status === "pending")
+      ) {
+        await this.deps.notify(NO_TX, {
+          userId: request.userId,
+          type: EVENT_CANCELLED,
+          payload: { orgId, eventId },
+        });
+      }
+    }
     return { ok: true, changed: true };
   }
 

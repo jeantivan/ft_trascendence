@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import {
+  EVENT_CANCELLED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
   EVENT_SPOT_REJECTED,
@@ -363,26 +364,46 @@ export class PrismaEventRepository implements EventRepository {
     // Check and write in one UPDATE ... WHERE, like a compare-and-swap: of two
     // cancels at the same time (a double click) only one finds cancelledAt null,
     // so the second can never overwrite the first date. updateMany and not
-    // update: the where has fields that are not unique, and 0 rows is no error
-    const { count } = await this.db.event.updateMany({
-      where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
-      data: { cancelledAt: now },
+    // update: the where has fields that are not unique, and 0 rows is no error.
+    // In a transaction with the notifications: if one fails, the cancel is undone too (#327)
+    return this.db.$transaction(async (tx): Promise<CancelEventResult> => {
+      const { count } = await tx.event.updateMany({
+        where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
+        data: { cancelledAt: now },
+      });
+      if (count === 1) {
+        // The UPDATE keeps the Event row locked until the commit, and every write to
+        // spot_requests locks its Event first: this list cannot change before the commit
+        const requests = await tx.spotRequest.findMany({
+          where: { eventId, status: { in: ["approved", "pending"] } },
+          select: { userId: true },
+        });
+        // Known limit (#238): an Athlete who deletes their account between notify's read
+        // of their users row and its insert makes the insert fail on the foreign key
+        // (P2003). No deadlock: this only reads the Spot Requests and holds no lock the
+        // deletion waits for. Nothing is saved and the Manager cancels again
+        for (const request of requests) {
+          await this.deps.notify(tx, {
+            userId: request.userId,
+            type: EVENT_CANCELLED,
+            payload: { orgId, eventId },
+          });
+        }
+        return { ok: true, changed: true };
+      }
+      // Nothing changed: read why, in the fixed order
+      const event = await tx.event.findFirst({
+        where: { id: eventId, orgId },
+        select: { cancelledAt: true },
+      });
+      if (!event) {
+        return { ok: false, reason: "not-found" };
+      }
+      if (event.cancelledAt !== null) {
+        return { ok: true, changed: false };
+      }
+      return { ok: false, reason: "started" };
     });
-    if (count === 1) {
-      return { ok: true, changed: true };
-    }
-    // Nothing changed: read why, in the fixed order
-    const event = await this.db.event.findFirst({
-      where: { id: eventId, orgId },
-      select: { cancelledAt: true },
-    });
-    if (!event) {
-      return { ok: false, reason: "not-found" };
-    }
-    if (event.cancelledAt !== null) {
-      return { ok: true, changed: false };
-    }
-    return { ok: false, reason: "started" };
   }
 
   async deleteEvent(
