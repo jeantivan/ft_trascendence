@@ -70,18 +70,25 @@ function clubWallClockAsUtc(instant: Date, timezone: string): number {
   );
 }
 
+// The UTC instant when the club's wall clock shows that time, given as if it were
+// UTC (milliseconds): the inverse of clubWallClockAsUtc. Shared by the two below
+function clubWallClockToUtc(wallClockAsUtc: number, timezone: string): Date {
+  // First guess: minus the offset at that moment
+  const firstOffset = clubWallClockAsUtc(new Date(wallClockAsUtc), timezone) - wallClockAsUtc;
+  const firstGuess = wallClockAsUtc - firstOffset;
+  // Checked again at the guess: a clock change in between changes the offset.
+  // A time that does not exist (02:30 on the spring night) ends one hour later, and
+  // one that happens twice (02:30 on the autumn night) takes the second (#327)
+  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
+  return new Date(wallClockAsUtc - offset);
+}
+
 // The UTC instant of 00:00 in the club on that calendar day.
 // Not defined for zones where some day has no 00:00 (the clock jumps from 23:59
 // to 01:00, e.g. America/Santiago): not the case of Europe/Madrid. Untested there
 export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
   // 00:00 of that day as if the club were in UTC. Date.UTC counts months from 0
-  const midnightAsUtc = Date.UTC(date.year, date.month - 1, date.day);
-  // First guess: minus the offset at that moment
-  const firstOffset = clubWallClockAsUtc(new Date(midnightAsUtc), timezone) - midnightAsUtc;
-  const firstGuess = midnightAsUtc - firstOffset;
-  // Checked again at the guess: a clock change in between changes the offset
-  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
-  return new Date(midnightAsUtc - offset);
+  return clubWallClockToUtc(Date.UTC(date.year, date.month - 1, date.day), timezone);
 }
 
 // The UTC instant of that wall-clock time in the club.
@@ -89,15 +96,7 @@ export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
 export function clubDateTimeToUtc(dateTime: string, timezone: string): Date {
   // That time as if the club were in UTC. The "Z" makes Date.parse read it as UTC,
   // like timegm; without it, it would use the server's zone, like mktime
-  const dateTimeAsUtc = Date.parse(`${dateTime}Z`);
-  // First guess: minus the offset at that moment
-  const firstOffset = clubWallClockAsUtc(new Date(dateTimeAsUtc), timezone) - dateTimeAsUtc;
-  const firstGuess = dateTimeAsUtc - firstOffset;
-  // Checked again at the guess: a clock change in between changes the offset.
-  // A time that does not exist (02:30 on the spring night) ends one hour later, and
-  // one that happens twice (02:30 on the autumn night) takes the second (#327)
-  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
-  return new Date(dateTimeAsUtc - offset);
+  return clubWallClockToUtc(Date.parse(`${dateTime}Z`), timezone);
 }
 
 // The club's wall-clock time at that instant, as "YYYY-MM-DDTHH:MM" for the edit form.
