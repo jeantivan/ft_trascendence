@@ -51,6 +51,15 @@ describe("clubMidnightToUtc", () => {
       new Date("2026-04-04T13:00:00Z"),
     );
   });
+
+  it("gives the first time of the day when the day has no 00:00", () => {
+    // Santiago starts summer time at 04:00 UTC on Sunday 6 Sep 2026: the clock jumps from
+    // 23:59:59 on Saturday (UTC-4) to 01:00 on Sunday (UTC-3), so 00:00 never happens.
+    // Same rule as a time that does not exist: 01:00 on Sunday, not a time on Saturday
+    expect(clubMidnightToUtc({ year: 2026, month: 9, day: 6 }, "America/Santiago")).toEqual(
+      new Date("2026-09-06T04:00:00Z"),
+    );
+  });
 });
 
 describe("clubDateTimeToUtc", () => {
@@ -74,6 +83,18 @@ describe("clubDateTimeToUtc", () => {
     // Sunday 25 Oct 2026: at 03:00 summer time the clock goes back to 02:00, so 02:30 happens
     // twice: at 00:30 UTC (UTC+2) and at 01:30 UTC (UTC+1). Decided in #327: the second one
     expect(clubDateTimeToUtc("2026-10-25T02:30", "Europe/Madrid")).toEqual(new Date("2026-10-25T01:30:00Z"));
+  });
+
+  it("moves a time that does not exist one hour later also west of UTC", () => {
+    // Sunday 8 Mar 2026: at 02:00 (UTC-5) the clock jumps to 03:00 (UTC-4), so 02:30 never
+    // happens in New York. Same rule as in Madrid: it becomes 03:30 (UTC-4), that is 07:30 UTC
+    expect(clubDateTimeToUtc("2026-03-08T02:30", "America/New_York")).toEqual(new Date("2026-03-08T07:30:00Z"));
+  });
+
+  it("takes the second one when a time happens twice also west of UTC", () => {
+    // Sunday 1 Nov 2026: at 02:00 (UTC-4) the clock goes back to 01:00 (UTC-5), so 01:30 happens
+    // twice: at 05:30 UTC (UTC-4) and at 06:30 UTC (UTC-5). Same rule as in Madrid: the second one
+    expect(clubDateTimeToUtc("2026-11-01T01:30", "America/New_York")).toEqual(new Date("2026-11-01T06:30:00Z"));
   });
 });
 

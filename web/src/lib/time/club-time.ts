@@ -70,22 +70,35 @@ function clubWallClockAsUtc(instant: Date, timezone: string): number {
   );
 }
 
+// The zone's offset at that instant (milliseconds): +2 h in Madrid in summer, -5 h in New York in winter
+function clubOffsetAt(instant: number, timezone: string): number {
+  return clubWallClockAsUtc(new Date(instant), timezone) - instant;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // The UTC instant when the club's wall clock shows that time, given as if it were
-// UTC (milliseconds): the inverse of clubWallClockAsUtc. Shared by the two below
+// UTC (milliseconds): the inverse of clubWallClockAsUtc. Shared by the two below.
+// One day before and one day after are on each side of a clock change that night,
+// east or west of UTC (assumes at most one change in those two days). Same rule everywhere (#327):
+// - the offset after is right for any time after the change, and a time that happens
+//   twice (02:30 on the autumn night in Madrid) takes the second
+// - the offset before is right for any time before the change, and a time that does
+//   not exist (02:30 on the spring night in Madrid) moves forward as far as the clock jumps
 function clubWallClockToUtc(wallClockAsUtc: number, timezone: string): Date {
-  // First guess: minus the offset at that moment
-  const firstOffset = clubWallClockAsUtc(new Date(wallClockAsUtc), timezone) - wallClockAsUtc;
-  const firstGuess = wallClockAsUtc - firstOffset;
-  // Checked again at the guess: a clock change in between changes the offset.
-  // A time that does not exist (02:30 on the spring night) ends one hour later, and
-  // one that happens twice (02:30 on the autumn night) takes the second (#327)
-  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
-  return new Date(wallClockAsUtc - offset);
+  const offsetBefore = clubOffsetAt(wallClockAsUtc - DAY_MS, timezone);
+  const offsetAfter = clubOffsetAt(wallClockAsUtc + DAY_MS, timezone);
+  const withOffsetAfter = new Date(wallClockAsUtc - offsetAfter);
+  // Read back on the club's clock: the same time means the offset after is right
+  if (clubWallClockAsUtc(withOffsetAfter, timezone) === wallClockAsUtc) {
+    return withOffsetAfter;
+  }
+  return new Date(wallClockAsUtc - offsetBefore);
 }
 
 // The UTC instant of 00:00 in the club on that calendar day.
-// Not defined for zones where some day has no 00:00 (the clock jumps from 23:59
-// to 01:00, e.g. America/Santiago): not the case of Europe/Madrid. Untested there
+// In zones where some day has no 00:00 (the clock jumps from 23:59 to 01:00, e.g.
+// America/Santiago) it gives 01:00, by the rule above: not the case of Europe/Madrid
 export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
   // 00:00 of that day as if the club were in UTC. Date.UTC counts months from 0
   return clubWallClockToUtc(Date.UTC(date.year, date.month - 1, date.day), timezone);
