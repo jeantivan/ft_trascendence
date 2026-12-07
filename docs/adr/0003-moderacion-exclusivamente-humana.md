@@ -11,7 +11,7 @@ La moderación de contenido la hace **solo una persona: el Admin**. No hay filtr
 ## Consequences
 
 - **Toda denuncia consume tiempo humano.** No hay primera línea automática; el volumen de denuncias lo absorbe el Admin.
-- **Acceso acotado y registrado.** El Admin ve solo los mensajes afectados por la denuncia, de quien denuncia y de la persona denunciada, y cada consulta queda en `audit_log` (solo identificadores, nunca el texto).
+- **Acceso acotado y registrado.** El Admin ve solo la conversación afectada por la denuncia (el hilo completo, incluidos los mensajes de quien denuncia y del resto de participantes de esa conversación), y ninguna otra, y cada consulta queda en `audit_log` (solo identificadores, nunca el texto).
 - **Validación en el servidor.** Crear una denuncia exige comprobar que el usuario tiene acceso al recurso; no basta el rol del JWT ni `proxy.ts`.
 - **Cualquier automatización futura reabre esta decisión.** Si se añaden filtros o bloqueos automáticos hay que actualizar Terms y Privacy, y evaluar el art. 22.
 - **Las decisiones se comunican con motivos.** Retirada, restricción, bloqueo o cancelación se notifican con el tipo de decisión, el hecho, la cláusula aplicada y cómo recurrir (sección 8 de los Terms).
