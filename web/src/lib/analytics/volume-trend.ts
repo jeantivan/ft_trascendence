@@ -43,7 +43,7 @@ export function isAboveVolumeAlertThreshold(
   return previousWeekMeters > 0 && currentWeekMeters * 10 > previousWeekMeters * 11;
 }
 
-function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
+export function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
   if (previousWeekMeters === 0) {
     return { currentWeekMeters, previousWeekMeters, deltaPercent: null, volumeAlertTriggered: false };
   }
