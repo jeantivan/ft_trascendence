@@ -92,6 +92,24 @@ describe("buildSixWeekWindows", () => {
     expect(windows[0].weekStart).toBe("2026-08-31");
   });
 
+  it("handles exact Monday 00:00 and Sunday 23:59:59.999 reference dates and Southern Hemisphere DST", () => {
+    // Exact Monday 00:00 CET and Sunday 23:59:59.999 CET both resolve to the same club week 2026-11-02
+    const mondayStart = buildSixWeekWindows(new Date("2026-11-01T23:00:00.000Z"), "Europe/Madrid");
+    const sundayEnd = buildSixWeekWindows(new Date("2026-11-08T22:59:59.999Z"), "Europe/Madrid");
+    expect(mondayStart).toEqual(sundayEnd);
+    expect(mondayStart[5].weekStart).toBe("2026-11-02");
+
+    // America/Santiago jumps from Saturday 23:59:59 (-04) to Sunday 01:00 (-03) on 6 Sep 2026
+    // Week 2026-08-31 runs Mon 31 Aug 00:00 (-04, 04:00Z) to Mon 7 Sep 00:00 (-03, 03:00Z) = 167h
+    const santiago = buildSixWeekWindows(new Date("2026-09-09T12:00:00.000Z"), "America/Santiago");
+    expect(santiago[4]).toEqual({
+      weekStart: "2026-08-31",
+      start: new Date("2026-08-31T04:00:00.000Z"),
+      end: new Date("2026-09-07T03:00:00.000Z"),
+    });
+    expect(santiago[4].end.getTime() - santiago[4].start.getTime()).toBe(167 * 60 * 60 * 1000);
+  });
+
   it("rejects invalid dates and invalid timezones", () => {
     expect(() => buildSixWeekWindows(new Date("not-a-date"), "Europe/Madrid")).toThrow(TypeError);
     expect(() => buildSixWeekWindows(new Date("2026-11-04T12:00:00.000Z"), "Madrid")).toThrow(RangeError);
@@ -298,16 +316,24 @@ describe("computeWeeklyEvolution", () => {
     });
   });
 
-  it("does not alias currentWeek object to weeks[5]", () => {
+  it("does not alias currentWeek object to weeks[5] and ignores logs with invalid performedAt", () => {
     const result = computeWeeklyEvolution({
-      logs: [{ performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 5000, rpe: 6 }],
+      logs: [
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 5000, rpe: 6 },
+        { performedAt: new Date("invalid"), completed: true, distanceM: 9000, rpe: 9 },
+      ],
       referenceDate,
       timezone,
       includeRpe: true,
     });
 
     expect(result.currentWeek).not.toBe(result.weeks[5]);
-    expect(result.currentWeek).toEqual(result.weeks[5]);
+    expect(result.currentWeek).toEqual({
+      weekStart: "2026-11-02",
+      volumeMeters: 5000,
+      completedSessionsCount: 1,
+      averageRpe: 6,
+    });
   });
 });
 
@@ -423,6 +449,30 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
     ).rejects.toThrow(`Organization ${orgId} not found`);
 
     expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("defaults referenceDate to the current clock when omitted", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-11-04T12:00:00.000Z"));
+      const { db, findMany } = createFakeDb("Europe/Madrid", []);
+
+      const result = await getAthleteWeeklyEvolution({
+        athleteId,
+        orgId,
+        includeRpe: false,
+        db,
+      });
+
+      expect(result.currentWeek.weekStart).toBe("2026-11-02");
+      expect(findMany).toHaveBeenCalledTimes(1);
+      expect(findMany.mock.calls[0][0].where.performedAt).toEqual({
+        gte: new Date("2026-09-27T22:00:00.000Z"),
+        lt: new Date("2026-11-08T23:00:00.000Z"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("throws an organization timezone error without querying session logs when timezone is invalid", async () => {

@@ -127,6 +127,14 @@ export function addCalendarDays(date: CalendarDay, days: number): CalendarDay {
   return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
 }
 
+// Formats a CalendarDay as an ISO 8601 calendar date ("YYYY-MM-DD")
+export function formatCalendarDay(day: CalendarDay): string {
+  const year = String(day.year).padStart(4, "0");
+  const month = String(day.month).padStart(2, "0");
+  const d = String(day.day).padStart(2, "0");
+  return `${year}-${month}-${d}`;
+}
+
 // The Monday CalendarDay that starts the club's natural week containing instant
 export function clubWeekMonday(instant: Date, timezone: string): CalendarDay {
   if (Number.isNaN(instant.getTime())) {

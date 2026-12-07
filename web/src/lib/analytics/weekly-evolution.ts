@@ -3,6 +3,7 @@
 // (authorization and AuditLog live in #364).
 
 import type { Prisma } from "@/generated/prisma/client";
+import { withClubTimezone } from "@/lib/analytics/club-timezone";
 import { trendFromWeeks, type VolumeTrend } from "@/lib/analytics/volume-trend";
 import { prisma } from "@/lib/prisma";
 import {
@@ -10,6 +11,7 @@ import {
   type CalendarDay,
   clubMidnightToUtc,
   clubWeekMonday,
+  formatCalendarDay,
 } from "@/lib/time/club-time";
 
 export const WEEKLY_EVOLUTION_WEEKS = 6;
@@ -66,13 +68,6 @@ export type WeeklyEvolution = {
   // Volume trend comparing current week (weeks[5]) to previous week (weeks[4])
   volumeTrend: VolumeTrend;
 };
-
-function formatCalendarDay(day: CalendarDay): string {
-  const year = String(day.year).padStart(4, "0");
-  const month = String(day.month).padStart(2, "0");
-  const d = String(day.day).padStart(2, "0");
-  return `${year}-${month}-${d}`;
-}
 
 export function buildSixWeekWindows(referenceDate: Date, timezone: string): WeeklyWindow[] {
   const currentMonday = clubWeekMonday(referenceDate, timezone);
@@ -175,29 +170,9 @@ export async function getAthleteWeeklyEvolution(
 ): Promise<WeeklyEvolution> {
   const referenceDate = input.referenceDate ?? new Date();
   const db = input.db ?? prisma;
-
-  // Checked first so an invalid date is never misreported as an invalid club timezone
-  if (Number.isNaN(referenceDate.getTime())) {
-    throw new TypeError("Invalid date");
-  }
-
-  const organization = await db.organization.findUnique({
-    where: { id: input.orgId },
-    select: { timezone: true },
-  });
-  if (!organization) {
-    throw new Error(`Organization ${input.orgId} not found`);
-  }
-
-  let windows: WeeklyWindow[];
-  try {
-    windows = buildSixWeekWindows(referenceDate, organization.timezone);
-  } catch (error) {
-    if (error instanceof RangeError) {
-      throw new Error(`Organization ${input.orgId} has an invalid timezone`, { cause: error });
-    }
-    throw error;
-  }
+  const windows = await withClubTimezone(input.orgId, referenceDate, db, (timezone) =>
+    buildSixWeekWindows(referenceDate, timezone),
+  );
 
   const windowStart = windows[0].start;
   const windowEnd = windows[WEEKLY_EVOLUTION_WEEKS - 1].end;

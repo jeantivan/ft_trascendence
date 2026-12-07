@@ -7,6 +7,7 @@ import {
   clubMidnightToUtc,
   clubWeekMonday,
   clubWeeksWindow,
+  formatCalendarDay,
 } from "@/lib/time/club-time";
 
 describe("clubDateOf", () => {
@@ -124,6 +125,13 @@ describe("addCalendarDays", () => {
 
   it("goes back with negative days, also into a 29 February", () => {
     expect(addCalendarDays({ year: 2028, month: 3, day: 1 }, -1)).toEqual({ year: 2028, month: 2, day: 29 });
+  });
+});
+
+describe("formatCalendarDay", () => {
+  it("formats a CalendarDay as zero-padded ISO YYYY-MM-DD", () => {
+    expect(formatCalendarDay({ year: 2026, month: 1, day: 5 })).toBe("2026-01-05");
+    expect(formatCalendarDay({ year: 2026, month: 12, day: 28 })).toBe("2026-12-28");
   });
 });
 
