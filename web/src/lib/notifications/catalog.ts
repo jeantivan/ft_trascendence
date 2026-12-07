@@ -17,6 +17,13 @@ export const TRAINING_SESSION_DELETED = "training_session_deleted";
 export const CUSTOMIZED_SESSION_CREATED = "customized_session_created";
 export const CUSTOMIZED_SESSION_UPDATED = "customized_session_updated";
 export const CUSTOMIZED_SESSION_DELETED = "customized_session_deleted";
+export const EVENT_SPOT_REQUESTED = "event_spot_requested";
+export const EVENT_SPOT_APPROVED = "event_spot_approved";
+export const EVENT_SPOT_REJECTED = "event_spot_rejected";
+export const EVENT_SPOT_EXPELLED = "event_spot_expelled";
+export const EVENT_CANCELLED = "event_cancelled";
+export const EVENT_UPDATED = "event_updated";
+export const EVENT_DELETED = "event_deleted";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -44,6 +51,13 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [CUSTOMIZED_SESSION_CREATED]: { text: "Tienes una nueva sesión personalizada", mandatory: false },
   [CUSTOMIZED_SESSION_UPDATED]: { text: "Una de tus sesiones personalizadas ha cambiado", mandatory: false },
   [CUSTOMIZED_SESSION_DELETED]: { text: "Se ha eliminado una de tus sesiones personalizadas", mandatory: false },
+  [EVENT_SPOT_REQUESTED]: { text: "Alguien ha pedido plaza en un Event", mandatory: false },
+  [EVENT_SPOT_APPROVED]: { text: "Te han admitido en un Event", mandatory: false },
+  [EVENT_SPOT_REJECTED]: { text: "No te han admitido en un Event", mandatory: false },
+  [EVENT_SPOT_EXPELLED]: { text: "Ya no tienes plaza en un Event", mandatory: false },
+  [EVENT_CANCELLED]: { text: "Se ha cancelado un Event en el que pediste plaza", mandatory: false },
+  [EVENT_UPDATED]: { text: "Ha cambiado un Event en el que pediste plaza", mandatory: false },
+  [EVENT_DELETED]: { text: "Se ha eliminado un Event en el que pediste plaza", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

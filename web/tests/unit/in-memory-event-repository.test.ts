@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
+import type { NotifyInput } from "@/lib/notifications/notify";
 import { runEventRepositoryContract } from "../support/event-repository-contract";
 import { InMemoryEventRepository } from "../support/in-memory-event-repository";
 
-// In memory there are no foreign keys: a club or a Manager is just a new id.
-// An Athlete keeps their nick, for the Manager's list of Spot Requests
+// In memory there are no foreign keys: a club is just a new id. A Manager is a new
+// id the repository keeps, to know whom to notify. An Athlete keeps their nick, for
+// the Manager's list of Spot Requests
 runEventRepositoryContract("in memory", () => {
-  const repo = new InMemoryEventRepository();
+  // What the fake notify received: a new list per test, like the repository
+  const sent: NotifyInput[] = [];
+  const repo = new InMemoryEventRepository({
+    notify: async (_tx, input) => {
+      sent.push(input);
+      return null;
+    },
+  });
   return {
+    sent: () => sent,
     repo,
     createClub: async () => randomUUID(),
-    addManager: async () => randomUUID(),
+    addManager: async (orgId) => repo.addManager(orgId),
     addAthlete: async (_orgId, nick) => repo.addUser(nick ?? null),
     addSession: async (orgId, session) => repo.addSession(orgId, session),
     addSpotRequest: async (eventId, userId, status, createdAt) =>
