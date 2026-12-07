@@ -78,7 +78,7 @@ describe("SessionLogModal (#144)", () => {
           deltaPercent: 5,
           volumeAlertTriggered: false,
         },
-        volumeAlertTriggered: false,
+        volumeAlertCrossed: false,
       },
     });
     const onSaved = vi.fn();
@@ -223,7 +223,7 @@ describe("SessionLogModal (#144)", () => {
   it("habilita el motivo de no finalización y limpia RPE al marcar la sesión como No completada", async () => {
     vi.mocked(createSessionLogAction).mockResolvedValue({
       success: true,
-      data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+      data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
     });
 
     render(
@@ -267,7 +267,7 @@ describe("SessionLogModal (#144)", () => {
   it("permite guardar sin RPE cuando no hay consentimiento y también otorgarlo in-situ con Switch", async () => {
     vi.mocked(createSessionLogAction).mockResolvedValue({
       success: true,
-      data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+      data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
     });
     const onHealthConsentGranted = vi.fn();
 
@@ -388,7 +388,9 @@ describe("SessionLogModal (#144)", () => {
           deltaPercent: 20,
           volumeAlertTriggered: true,
         },
-        volumeAlertTriggered: true,
+        // Even when this specific save did not cross the threshold for notifications,
+        // the modal reads volumeTrend.volumeAlertTriggered so the Athlete still sees the banner.
+        volumeAlertCrossed: false,
       },
     });
 
@@ -462,7 +464,7 @@ describe("SessionLogModal (#144)", () => {
     });
     vi.mocked(updateSessionLogAction).mockResolvedValue({
       success: true,
-      data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+      data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
     });
 
     const onClose = vi.fn();
@@ -599,7 +601,7 @@ describe("SessionLogModal (#144)", () => {
     });
     vi.mocked(updateSessionLogAction).mockResolvedValue({
       success: true,
-      data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+      data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
     });
 
     const { rerender } = render(
@@ -898,7 +900,7 @@ describe("SessionLogModal (#144)", () => {
   it("bloquea el doble envío en el mismo frame en createFreeSessionWithLog, createSessionLog y updateSessionLog", async () => {
     let resolveFree!: (value: {
       success: true;
-      data: { session: never; log: never; volumeTrend: null; volumeAlertTriggered: false };
+      data: { session: never; log: never; volumeTrend: null; volumeAlertCrossed: false };
     }) => void;
     vi.mocked(createFreeSessionWithLogAction).mockImplementation(
       () =>
@@ -941,7 +943,7 @@ describe("SessionLogModal (#144)", () => {
           session: {} as never,
           log: {} as never,
           volumeTrend: null,
-          volumeAlertTriggered: false,
+          volumeAlertCrossed: false,
         },
       });
     });
@@ -949,7 +951,7 @@ describe("SessionLogModal (#144)", () => {
     // Doble submit en createSessionLogAction
     let resolveCreate!: (value: {
       success: true;
-      data: { log: never; volumeTrend: null; volumeAlertTriggered: false };
+      data: { log: never; volumeTrend: null; volumeAlertCrossed: false };
     }) => void;
     vi.mocked(createSessionLogAction).mockImplementation(
       () =>
@@ -981,7 +983,7 @@ describe("SessionLogModal (#144)", () => {
     await act(async () => {
       resolveCreate({
         success: true,
-        data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+        data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
       });
     });
 
@@ -1002,7 +1004,7 @@ describe("SessionLogModal (#144)", () => {
     });
     let resolveUpdate!: (value: {
       success: true;
-      data: { log: never; volumeTrend: null; volumeAlertTriggered: false };
+      data: { log: never; volumeTrend: null; volumeAlertCrossed: false };
     }) => void;
     vi.mocked(updateSessionLogAction).mockImplementation(
       () =>
@@ -1039,7 +1041,7 @@ describe("SessionLogModal (#144)", () => {
     await act(async () => {
       resolveUpdate({
         success: true,
-        data: { log: {} as never, volumeTrend: null, volumeAlertTriggered: false },
+        data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
       });
     });
   });

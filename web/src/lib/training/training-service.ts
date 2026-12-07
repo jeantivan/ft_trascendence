@@ -1,10 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import {
-  calculateVolumeTrend,
-  type VolumeTrend,
-} from "@/lib/analytics/volume-trend";
-import { recordAudit } from "@/lib/gdpr/audit";
+import { isAboveVolumeAlertThreshold } from "@/lib/analytics/volume-trend";
+import type { AuditEntry } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
 import {
   assignTrainingTemplateSchema,
@@ -25,6 +22,7 @@ import {
   CUSTOMIZED_SESSION_CREATED,
   CUSTOMIZED_SESSION_DELETED,
   CUSTOMIZED_SESSION_UPDATED,
+  MAX_SESSION_LOG_LIST_LIMIT,
   SESSION_LOG_CREATED,
   SESSION_LOG_DELETED,
   SESSION_LOG_UPDATED,
@@ -38,6 +36,7 @@ import {
   type FreeSessionWithLogWriteResult,
   type SessionLogAuditRecorder,
   type SessionLogData,
+  type SessionLogPreviousVolumeState,
   type SessionLogReadCallback,
   type SessionLogWriteResult,
   type TrainingNotify,
@@ -46,6 +45,7 @@ import {
   type TrainingSessionMutationTarget,
   type TrainingTemplateData,
   type TrainingTemplateManagerNotificationType,
+  type VolumeTrend,
   type VolumeTrendCalculator,
 } from "./types";
 import {
@@ -109,23 +109,94 @@ function buildTemplateValidationError(error: z.ZodError): TrainingValidationErro
   );
 }
 
+const sessionLogListLimitSchema = z
+  .number()
+  .int("El límite debe ser un número entero")
+  .min(1, "El límite debe ser al menos 1")
+  .max(
+    MAX_SESSION_LOG_LIST_LIMIT,
+    `El límite no puede superar ${MAX_SESSION_LOG_LIST_LIMIT}`
+  );
+
+function parseSessionLogListLimit(limit?: number): number | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  const result = sessionLogListLimitSchema.safeParse(limit);
+  if (!result.success) {
+    const message = result.error.issues[0]?.message ?? "Límite inválido";
+    throw new TrainingValidationError(message);
+  }
+  return result.data;
+}
+
+function didCrossVolumeAlertThreshold(params: {
+  afterTrend: VolumeTrend;
+  log: SessionLogData;
+  previous?: SessionLogPreviousVolumeState;
+  beforeTrendForMovedWeek?: VolumeTrend | null;
+}): boolean {
+  const { afterTrend, log, previous, beforeTrendForMovedWeek } = params;
+  if (!afterTrend.volumeAlertTriggered) {
+    return false;
+  }
+
+  const nextDistanceM = log.distanceM ?? 0;
+  if (previous === undefined) {
+    const beforeCurrentMeters = Math.max(
+      0,
+      afterTrend.currentWeekMeters - nextDistanceM
+    );
+    return !isAboveVolumeAlertThreshold(
+      beforeCurrentMeters,
+      afterTrend.previousWeekMeters
+    );
+  }
+
+  const volumeStateChanged =
+    previous.completed !== log.completed ||
+    previous.distanceM !== log.distanceM ||
+    previous.performedAt.getTime() !== log.performedAt.getTime();
+  if (!volumeStateChanged) {
+    return false;
+  }
+
+  if (beforeTrendForMovedWeek !== null && beforeTrendForMovedWeek !== undefined) {
+    return !beforeTrendForMovedWeek.volumeAlertTriggered;
+  }
+
+  const previousContribution =
+    previous.completed &&
+    previous.distanceM !== null &&
+    previous.distanceM > 0
+      ? previous.distanceM
+      : 0;
+  const beforeCurrentMeters = Math.max(
+    0,
+    afterTrend.currentWeekMeters - nextDistanceM + previousContribution
+  );
+  return !isAboveVolumeAlertThreshold(
+    beforeCurrentMeters,
+    afterTrend.previousWeekMeters
+  );
+}
+
 export interface TrainingServiceDependencies {
   calculateVolumeTrend?: VolumeTrendCalculator;
-  recordAudit?: SessionLogAuditRecorder;
+  recordAudits?: SessionLogAuditRecorder;
 }
 
 export class TrainingService {
-  private readonly calculateVolumeTrendFn: VolumeTrendCalculator;
-  private readonly recordAuditFn: SessionLogAuditRecorder;
+  private readonly calculateVolumeTrendFn?: VolumeTrendCalculator;
+  private readonly recordAuditsFn?: SessionLogAuditRecorder;
 
   constructor(
     private readonly repo: TrainingRepository,
     private readonly notifier?: TrainingNotify,
     deps?: TrainingServiceDependencies
   ) {
-    this.calculateVolumeTrendFn =
-      deps?.calculateVolumeTrend ?? calculateVolumeTrend;
-    this.recordAuditFn = deps?.recordAudit ?? recordAudit;
+    this.calculateVolumeTrendFn = deps?.calculateVolumeTrend;
+    this.recordAuditsFn = deps?.recordAudits;
   }
 
   // Re-checked here even when Server Actions call requireOrgRole, so the service enforces
@@ -666,14 +737,31 @@ export class TrainingService {
     );
   }
 
+  private requireVolumeTrendCalculator(): VolumeTrendCalculator {
+    if (!this.calculateVolumeTrendFn) {
+      throw new Error(
+        "TrainingService requires calculateVolumeTrend dependency for SessionLog volume evaluation"
+      );
+    }
+    return this.calculateVolumeTrendFn;
+  }
+
   private async handleSessionLogAfterWrite(params: {
     orgId: string;
     log: SessionLogData;
     mutationType: typeof SESSION_LOG_CREATED | typeof SESSION_LOG_UPDATED;
-    volumeChanged: boolean;
+    previous?: SessionLogPreviousVolumeState;
+    beforeTrendForMovedWeek?: VolumeTrend | null;
     tx: Prisma.TransactionClient;
-  }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertTriggered: boolean }> {
-    const { orgId, log, mutationType, volumeChanged, tx } = params;
+  }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertCrossed: boolean }> {
+    const {
+      orgId,
+      log,
+      mutationType,
+      previous,
+      beforeTrendForMovedWeek,
+      tx,
+    } = params;
     const payload = {
       orgId,
       sessionId: log.sessionId,
@@ -682,15 +770,22 @@ export class TrainingService {
     };
 
     let volumeTrend: VolumeTrend | null = null;
+    let volumeAlertCrossed = false;
     if (log.completed && log.distanceM !== null && log.distanceM > 0) {
-      volumeTrend = await this.calculateVolumeTrendFn(
+      const calculateTrend = this.requireVolumeTrendCalculator();
+      volumeTrend = await calculateTrend(
         log.athleteId,
         log.performedAt,
         orgId,
         tx
       );
+      volumeAlertCrossed = didCrossVolumeAlertThreshold({
+        afterTrend: volumeTrend,
+        log,
+        previous,
+        beforeTrendForMovedWeek,
+      });
     }
-    const volumeAlertTriggered = volumeTrend?.volumeAlertTriggered ?? false;
 
     if (this.notifier) {
       const managerIds = await this.repo.findManagerIds(orgId, tx);
@@ -702,7 +797,7 @@ export class TrainingService {
         });
       }
 
-      if (volumeAlertTriggered && volumeChanged) {
+      if (volumeAlertCrossed) {
         await this.notifier(tx, {
           userId: log.athleteId,
           type: VOLUME_ALERT,
@@ -718,7 +813,7 @@ export class TrainingService {
       }
     }
 
-    return { volumeTrend, volumeAlertTriggered };
+    return { volumeTrend, volumeAlertCrossed };
   }
 
   private async notifySessionLogDeleted(
@@ -760,6 +855,12 @@ export class TrainingService {
     logs: SessionLogData[],
     tx: Prisma.TransactionClient
   ): Promise<void> {
+    if (!this.recordAuditsFn) {
+      throw new Error(
+        "TrainingService requires recordAudits dependency to audit Manager SessionLog reads"
+      );
+    }
+
     // Re-verify Manager role inside the same transaction as the read and audit write.
     const currentRole = await this.repo.findRole(orgId, managerId, tx);
     if (currentRole === null) {
@@ -769,11 +870,12 @@ export class TrainingService {
       throw new TrainingForbiddenError();
     }
 
+    const entries: AuditEntry[] = [];
     for (const log of logs) {
       if (!hasSessionLogHealthData(log)) {
         continue;
       }
-      await this.recordAuditFn(tx, {
+      entries.push({
         actorId: managerId,
         actorRole: "manager",
         subjectId: log.athleteId,
@@ -781,6 +883,10 @@ export class TrainingService {
         resource: "session_log",
         resourceId: log.id,
       });
+    }
+
+    if (entries.length > 0) {
+      await this.recordAuditsFn(tx, entries);
     }
   }
 
@@ -812,8 +918,8 @@ export class TrainingService {
     const data = parseResult.data;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const log = await this.repo.createSessionLog(
       {
@@ -833,7 +939,6 @@ export class TrainingService {
           orgId: normalizedOrgId,
           log: createdLog,
           mutationType: SESSION_LOG_CREATED,
-          volumeChanged: true,
           tx,
         });
       }
@@ -842,7 +947,7 @@ export class TrainingService {
     return {
       log,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 
@@ -872,14 +977,11 @@ export class TrainingService {
     }
 
     const data = parseResult.data;
-    const volumeChanged =
-      data.completed !== undefined ||
-      data.distanceM !== undefined ||
-      data.performedAt !== undefined;
+    let beforeTrendForMovedWeek: VolumeTrend | null = null;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const log = await this.repo.updateSessionLog(
       normalizedOrgId,
@@ -900,21 +1002,38 @@ export class TrainingService {
           ? { grantHealthConsent: data.grantHealthConsent }
           : {}),
       },
-      async (updatedLog, tx) => {
+      async (updatedLog, tx, previous) => {
         volumeResult = await this.handleSessionLogAfterWrite({
           orgId: normalizedOrgId,
           log: updatedLog,
           mutationType: SESSION_LOG_UPDATED,
-          volumeChanged,
+          previous,
+          beforeTrendForMovedWeek,
           tx,
         });
+      },
+      async (next, previous, tx) => {
+        if (
+          next.completed &&
+          next.distanceM !== null &&
+          next.distanceM > 0 &&
+          next.performedAt.getTime() !== previous.performedAt.getTime()
+        ) {
+          const calculateTrend = this.requireVolumeTrendCalculator();
+          beforeTrendForMovedWeek = await calculateTrend(
+            next.athleteId,
+            next.performedAt,
+            normalizedOrgId,
+            tx
+          );
+        }
       }
     );
 
     return {
       log,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 
@@ -976,8 +1095,8 @@ export class TrainingService {
     const data = parseResult.data;
     let volumeResult: {
       volumeTrend: VolumeTrend | null;
-      volumeAlertTriggered: boolean;
-    } = { volumeTrend: null, volumeAlertTriggered: false };
+      volumeAlertCrossed: boolean;
+    } = { volumeTrend: null, volumeAlertCrossed: false };
 
     const result = await this.repo.createFreeSessionWithLog(
       {
@@ -1005,7 +1124,6 @@ export class TrainingService {
           orgId: normalizedOrgId,
           log: createdLog,
           mutationType: SESSION_LOG_CREATED,
-          volumeChanged: true,
           tx,
         });
       }
@@ -1014,7 +1132,7 @@ export class TrainingService {
     return {
       ...result,
       volumeTrend: volumeResult.volumeTrend,
-      volumeAlertTriggered: volumeResult.volumeAlertTriggered,
+      volumeAlertCrossed: volumeResult.volumeAlertCrossed,
     };
   }
 
@@ -1034,9 +1152,11 @@ export class TrainingService {
 
     if (role === "manager") {
       return this.repo.getSessionLogForManager(
-        normalizedOrgId,
-        normalizedSessionId,
-        normalizedTargetAthleteId,
+        {
+          orgId: normalizedOrgId,
+          sessionId: normalizedSessionId,
+          athleteId: normalizedTargetAthleteId,
+        },
         this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
       );
     }
@@ -1049,11 +1169,11 @@ export class TrainingService {
     }
 
     if (role === "athlete") {
-      return this.repo.getSessionLogForAthlete(
-        normalizedOrgId,
-        normalizedActorId,
-        normalizedSessionId
-      );
+      return this.repo.getSessionLogForAthlete({
+        orgId: normalizedOrgId,
+        athleteId: normalizedActorId,
+        sessionId: normalizedSessionId,
+      });
     }
 
     // Ex-member reading their own historical SessionLog (#2): allowed without writing audit_log,
@@ -1068,36 +1188,43 @@ export class TrainingService {
   async listSessionLogsForSession(
     actorId: string,
     orgId: string,
-    sessionId: string
+    sessionId: string,
+    limit?: number
   ): Promise<SessionLogData[]> {
     const normalizedOrgId = normalizeId(orgId);
     const normalizedActorId = normalizeId(actorId);
     const normalizedSessionId = normalizeId(sessionId);
+    const parsedLimit = parseSessionLogListLimit(limit);
     const role = await this.assertRole(normalizedOrgId, normalizedActorId);
 
     if (role === "manager") {
       return this.repo.listSessionLogsForSessionForManager(
-        normalizedOrgId,
-        normalizedSessionId,
+        {
+          orgId: normalizedOrgId,
+          sessionId: normalizedSessionId,
+          limit: parsedLimit,
+        },
         this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
       );
     }
 
-    const ownLog = await this.repo.getSessionLogForAthlete(
-      normalizedOrgId,
-      normalizedActorId,
-      normalizedSessionId
-    );
+    const ownLog = await this.repo.getSessionLogForAthlete({
+      orgId: normalizedOrgId,
+      athleteId: normalizedActorId,
+      sessionId: normalizedSessionId,
+    });
     return ownLog ? [ownLog] : [];
   }
 
   async listAthleteSessionLogs(
     actorId: string,
     orgId: string,
-    athleteId?: string
+    athleteId?: string,
+    limit?: number
   ): Promise<SessionLogData[]> {
     const normalizedOrgId = normalizeId(orgId);
     const normalizedActorId = normalizeId(actorId);
+    const parsedLimit = parseSessionLogListLimit(limit);
     const role = await this.assertRole(normalizedOrgId, normalizedActorId);
 
     if (role === "manager") {
@@ -1107,8 +1234,11 @@ export class TrainingService {
         );
       }
       return this.repo.listAthleteSessionLogsForManager(
-        normalizedOrgId,
-        normalizeId(athleteId),
+        {
+          orgId: normalizedOrgId,
+          athleteId: normalizeId(athleteId),
+          limit: parsedLimit,
+        },
         this.makeManagerReadAuditor(normalizedOrgId, normalizedActorId)
       );
     }
@@ -1118,7 +1248,11 @@ export class TrainingService {
     if (targetAthleteId !== normalizedActorId) {
       throw new TrainingNotFoundError();
     }
-    return this.repo.listOwnSessionLogs(normalizedActorId, normalizedOrgId);
+    return this.repo.listOwnSessionLogs({
+      athleteId: normalizedActorId,
+      orgId: normalizedOrgId,
+      limit: parsedLimit,
+    });
   }
 
   async getOwnSessionLog(
@@ -1129,11 +1263,11 @@ export class TrainingService {
     const normalizedActorId = normalizeId(actorId);
     const normalizedOrgId = normalizeId(orgId);
     const normalizedSessionId = normalizeId(sessionId);
-    const ownLog = await this.repo.getOwnSessionLog(
-      normalizedActorId,
-      normalizedOrgId,
-      normalizedSessionId
-    );
+    const ownLog = await this.repo.getOwnSessionLog({
+      orgId: normalizedOrgId,
+      athleteId: normalizedActorId,
+      sessionId: normalizedSessionId,
+    });
     if (!ownLog) {
       throw new TrainingNotFoundError();
     }
@@ -1142,10 +1276,16 @@ export class TrainingService {
 
   async listOwnSessionLogs(
     actorId: string,
-    orgId?: string
+    orgId?: string,
+    limit?: number
   ): Promise<SessionLogData[]> {
     const normalizedActorId = normalizeId(actorId);
     const normalizedOrgId = orgId !== undefined ? normalizeId(orgId) : undefined;
-    return this.repo.listOwnSessionLogs(normalizedActorId, normalizedOrgId);
+    const parsedLimit = parseSessionLogListLimit(limit);
+    return this.repo.listOwnSessionLogs({
+      athleteId: normalizedActorId,
+      orgId: normalizedOrgId,
+      limit: parsedLimit,
+    });
   }
 }

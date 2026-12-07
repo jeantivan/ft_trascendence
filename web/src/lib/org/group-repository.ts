@@ -61,7 +61,8 @@ export interface GroupRepository {
   // Manager or Admin. adminId is required, never implied: the Admin's id for the audit row (an
   // Admin need not be a member), or null for a Manager (no row). The Athletes' pending Contacts
   // with people they no longer share a Group with are cancelled in the same transaction (#154).
-  // Sessions keep their data with groupId NULL (decision 11 of #151).
+  // Sessions with a SessionLog or an active Event keep their data with groupId NULL (decision 11
+  // of #151); the rest are deleted (#310).
   deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void>;
   // Every Group of the club (Manager, Admin), by name
   listGroups(orgId: string): Promise<GroupDetail[]>;
@@ -139,6 +140,14 @@ export class PrismaGroupRepository implements GroupRepository {
       if (!group) throw new GroupNotFoundError();
       // The ids are read before deleting: the rows go with the Group (onDelete: Cascade)
       const athleteIds = group.members.map((member) => member.userId);
+      // Unlogged sessions go with the Group (#310). A session with a SessionLog (the Athletes'
+      // RPE and history) or with an Event not cancelled stays, and loses its group (SetNull)
+      // Known limit (#310): a customized copy (customizesSessionId) of a deleted session survives
+      // when it stays (logged, with an Event, or in another Group) and only loses the link to the
+      // original (SetNull). Its data is kept; the copy no longer says where it came from
+      await tx.trainingSession.deleteMany({
+        where: { groupId, logs: { none: {} }, events: { none: { cancelledAt: null } } },
+      });
       await tx.group.delete({ where: { id: groupId } });
       // After the deletion, so the Group no longer counts as shared (#154)
       await cancelPendingContactsForUsers(tx, athleteIds);

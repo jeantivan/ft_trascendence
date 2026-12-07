@@ -36,31 +36,52 @@ import {
   normalizeSessionLogExtra,
   type SessionLogExtra,
 } from "./schemas";
-import type {
-  AssignTrainingTemplateInput,
-  CreateCustomizedSessionInput,
-  CreateFreeSessionInput,
-  CreateFreeSessionWithLogInput,
-  CreateSessionLogInput,
-  CreateTrainingTemplateInput,
-  CustomizedSessionCreateCallback,
-  FreeSessionWithLogData,
-  SessionLogData,
-  SessionLogDeleteCallback,
-  SessionLogMutationCallback,
-  SessionLogReadCallback,
-  TrainingAssignCallback,
-  TrainingMutationCallback,
-  TrainingRepository,
-  TrainingSessionData,
-  TrainingSessionMutationCallback,
-  TrainingSessionMutationTarget,
-  TrainingTemplateData,
-  UpdateFreeSessionInput,
-  UpdateManagerSessionInput,
-  UpdateSessionLogInput,
-  UpdateTrainingTemplateInput,
+import {
+  DEFAULT_SESSION_LOG_LIST_LIMIT,
+  MAX_SESSION_LOG_LIST_LIMIT,
+  type AssignTrainingTemplateInput,
+  type CreateCustomizedSessionInput,
+  type CreateFreeSessionInput,
+  type CreateFreeSessionWithLogInput,
+  type CreateSessionLogInput,
+  type CreateTrainingTemplateInput,
+  type CustomizedSessionCreateCallback,
+  type FreeSessionWithLogData,
+  type GetOwnSessionLogInput,
+  type GetSessionLogForAthleteInput,
+  type GetSessionLogForManagerInput,
+  type ListAthleteSessionLogsInput,
+  type ListOwnSessionLogsInput,
+  type ListSessionLogsForSessionInput,
+  type SessionLogBeforeUpdateCallback,
+  type SessionLogData,
+  type SessionLogDeleteCallback,
+  type SessionLogMutationCallback,
+  type SessionLogPreviousVolumeState,
+  type SessionLogReadCallback,
+  type SessionLogUpdateCallback,
+  type TrainingAssignCallback,
+  type TrainingMutationCallback,
+  type TrainingRepository,
+  type TrainingSessionData,
+  type TrainingSessionMutationCallback,
+  type TrainingSessionMutationTarget,
+  type TrainingTemplateData,
+  type UpdateFreeSessionInput,
+  type UpdateManagerSessionInput,
+  type UpdateSessionLogInput,
+  type UpdateTrainingTemplateInput,
 } from "./types";
+
+function normalizeSessionLogListLimit(limit?: number): number {
+  if (limit === undefined) {
+    return DEFAULT_SESSION_LOG_LIST_LIMIT;
+  }
+  if (!Number.isInteger(limit) || limit < 1) {
+    return 1;
+  }
+  return Math.min(limit, MAX_SESSION_LOG_LIST_LIMIT);
+}
 
 type PrismaTemplateWithSessions = {
   id: string;
@@ -1429,6 +1450,11 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const normalizedSessionId = normalizeId(sessionId);
 
     await this.db.$transaction(async (tx) => {
+      // Lock Athlete's User row FOR NO KEY UPDATE first (users -> sessions -> session_logs)
+      // so concurrent deleteFreeSession (cascading SessionLog) + create/updateSessionLog
+      // serialize and never produce false Volume Alerts.
+      await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
+
       const session = await resolveAthleteWritableFreeSession(
         tx,
         normalizedOrgId,
@@ -1605,7 +1631,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
     athleteId: string,
     sessionId: string,
     input: UpdateSessionLogInput,
-    afterWrite?: SessionLogMutationCallback
+    afterWrite?: SessionLogUpdateCallback,
+    beforeWrite?: SessionLogBeforeUpdateCallback
   ): Promise<SessionLogData> {
     if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
@@ -1641,10 +1668,18 @@ export class PrismaTrainingRepository implements TrainingRepository {
           id: string;
           completed: boolean;
           rpe: number | null;
+          distanceM: number | null;
+          performedAt: Date;
           extra: unknown;
         }>
       >`
-        SELECT id, completed, rpe, extra
+        SELECT
+          id,
+          completed,
+          rpe,
+          distance_m AS "distanceM",
+          performed_at AS "performedAt",
+          extra
         FROM session_logs
         WHERE session_id = ${session.id}::uuid
           AND athlete_id = ${normalizedAthleteId}::uuid
@@ -1658,6 +1693,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
       const nextCompleted =
         input.completed !== undefined ? input.completed : lockedLog.completed;
       const nextRpe = input.rpe !== undefined ? input.rpe : lockedLog.rpe;
+      const nextDistanceM =
+        input.distanceM !== undefined ? input.distanceM : lockedLog.distanceM;
       const nextExtra =
         normalizedExtra !== undefined
           ? normalizedExtra
@@ -1674,6 +1711,33 @@ export class PrismaTrainingRepository implements TrainingRepository {
         grantHealthConsent,
       });
 
+      const resolvedPerformedAt =
+        input.performedAt !== undefined
+          ? await resolvePerformedAt(
+              tx,
+              normalizedOrgId,
+              input.performedAt,
+              () => new Date()
+            )
+          : lockedLog.performedAt;
+
+      const previous: SessionLogPreviousVolumeState = {
+        completed: lockedLog.completed,
+        distanceM: lockedLog.distanceM,
+        performedAt: lockedLog.performedAt,
+      };
+
+      await beforeWrite?.(
+        {
+          athleteId: normalizedAthleteId,
+          completed: nextCompleted,
+          distanceM: nextDistanceM,
+          performedAt: resolvedPerformedAt,
+        },
+        previous,
+        tx
+      );
+
       const data: Prisma.SessionLogUpdateInput = {};
       if (input.completed !== undefined) {
         data.completed = input.completed;
@@ -1688,12 +1752,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
         data.durationS = input.durationS;
       }
       if (input.performedAt !== undefined) {
-        data.performedAt = await resolvePerformedAt(
-          tx,
-          normalizedOrgId,
-          input.performedAt,
-          () => new Date()
-        );
+        data.performedAt = resolvedPerformedAt;
       }
       if (normalizedExtra !== undefined) {
         data.extra =
@@ -1710,7 +1769,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       });
 
       const logData = toSessionLogData(updated);
-      await afterWrite?.(logData, tx);
+      await afterWrite?.(logData, tx, previous);
       return logData;
     });
   }
@@ -1861,11 +1920,10 @@ export class PrismaTrainingRepository implements TrainingRepository {
   }
 
   async getSessionLogForManager(
-    orgId: string,
-    sessionId: string,
-    athleteId?: string,
-    afterRead?: SessionLogReadCallback
+    input: GetSessionLogForManagerInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData | null> {
+    const { orgId, sessionId, athleteId } = input;
     if (
       !isDbId(orgId) ||
       !isDbId(sessionId) ||
@@ -1922,16 +1980,15 @@ export class PrismaTrainingRepository implements TrainingRepository {
         },
       });
       const log = row ? toSessionLogData(row) : null;
-      await afterRead?.(log ? [log] : [], tx);
+      await afterRead(log ? [log] : [], tx);
       return log;
     });
   }
 
   async getSessionLogForAthlete(
-    orgId: string,
-    athleteId: string,
-    sessionId: string
+    input: GetSessionLogForAthleteInput
   ): Promise<SessionLogData | null> {
+    const { orgId, athleteId, sessionId } = input;
     if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
     }
@@ -2005,10 +2062,9 @@ export class PrismaTrainingRepository implements TrainingRepository {
   }
 
   async getOwnSessionLog(
-    athleteId: string,
-    orgId: string,
-    sessionId: string
+    input: GetOwnSessionLogInput
   ): Promise<SessionLogData | null> {
+    const { orgId, athleteId, sessionId } = input;
     if (!isDbId(athleteId) || !isDbId(orgId) || !isDbId(sessionId)) {
       return null;
     }
@@ -2023,15 +2079,16 @@ export class PrismaTrainingRepository implements TrainingRepository {
   }
 
   async listSessionLogsForSessionForManager(
-    orgId: string,
-    sessionId: string,
-    afterRead?: SessionLogReadCallback
+    input: ListSessionLogsForSessionInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
+    const { orgId, sessionId, limit } = input;
     if (!isDbId(orgId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
     }
     const normalizedOrgId = normalizeId(orgId);
     const normalizedSessionId = normalizeId(sessionId);
+    const take = normalizeSessionLogListLimit(limit);
 
     return this.db.$transaction(async (tx) => {
       const session = await tx.trainingSession.findUnique({
@@ -2066,23 +2123,25 @@ export class PrismaTrainingRepository implements TrainingRepository {
           },
         },
         orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+        take,
       });
       const logs = rows.map(toSessionLogData);
-      await afterRead?.(logs, tx);
+      await afterRead(logs, tx);
       return logs;
     });
   }
 
   async listAthleteSessionLogsForManager(
-    orgId: string,
-    athleteId: string,
-    afterRead?: SessionLogReadCallback
+    input: ListAthleteSessionLogsInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]> {
+    const { orgId, athleteId, limit } = input;
     if (!isDbId(orgId) || !isDbId(athleteId)) {
       throw new TrainingNotFoundError();
     }
     const normalizedOrgId = normalizeId(orgId);
     const normalizedAthleteId = normalizeId(athleteId);
+    const take = normalizeSessionLogListLimit(limit);
 
     return this.db.$transaction(async (tx) => {
       if (!(await isActiveClubAthlete(tx, normalizedOrgId, normalizedAthleteId))) {
@@ -2095,26 +2154,29 @@ export class PrismaTrainingRepository implements TrainingRepository {
           session: { orgId: normalizedOrgId },
         },
         orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+        take,
       });
       const logs = rows.map(toSessionLogData);
-      await afterRead?.(logs, tx);
+      await afterRead(logs, tx);
       return logs;
     });
   }
 
   async listOwnSessionLogs(
-    athleteId: string,
-    orgId?: string
+    input: ListOwnSessionLogsInput
   ): Promise<SessionLogData[]> {
+    const { athleteId, orgId, limit } = input;
     if (!isDbId(athleteId) || (orgId !== undefined && !isDbId(orgId))) {
       return [];
     }
+    const take = normalizeSessionLogListLimit(limit);
     const rows = await this.db.sessionLog.findMany({
       where: {
         athleteId: normalizeId(athleteId),
         ...(orgId !== undefined ? { session: { orgId: normalizeId(orgId) } } : {}),
       },
       orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+      take,
     });
     return rows.map(toSessionLogData);
   }

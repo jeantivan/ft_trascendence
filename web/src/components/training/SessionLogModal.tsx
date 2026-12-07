@@ -496,7 +496,7 @@ export function SessionLogModal({
       onSaved({
         message: copy.savedNotice,
         volumeTrend: result.data.volumeTrend,
-        volumeAlertTriggered: result.data.volumeAlertTriggered,
+        volumeAlertTriggered: result.data.volumeTrend?.volumeAlertTriggered ?? false,
       });
       onClose();
     } catch (actionError) {

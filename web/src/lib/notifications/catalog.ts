@@ -21,6 +21,13 @@ export const SESSION_LOG_CREATED = "session_log_created";
 export const SESSION_LOG_UPDATED = "session_log_updated";
 export const SESSION_LOG_DELETED = "session_log_deleted";
 export const VOLUME_ALERT = "volume_alert";
+export const EVENT_SPOT_REQUESTED = "event_spot_requested";
+export const EVENT_SPOT_APPROVED = "event_spot_approved";
+export const EVENT_SPOT_REJECTED = "event_spot_rejected";
+export const EVENT_SPOT_EXPELLED = "event_spot_expelled";
+export const EVENT_CANCELLED = "event_cancelled";
+export const EVENT_UPDATED = "event_updated";
+export const EVENT_DELETED = "event_deleted";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -52,6 +59,13 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [SESSION_LOG_UPDATED]: { text: "Se ha actualizado el registro de una sesión", mandatory: false },
   [SESSION_LOG_DELETED]: { text: "Se ha eliminado el registro de una sesión", mandatory: false },
   [VOLUME_ALERT]: { text: "Alerta de volumen semanal (>10 %)", mandatory: false },
+  [EVENT_SPOT_REQUESTED]: { text: "Alguien ha pedido plaza en un Event", mandatory: false },
+  [EVENT_SPOT_APPROVED]: { text: "Te han admitido en un Event", mandatory: false },
+  [EVENT_SPOT_REJECTED]: { text: "No te han admitido en un Event", mandatory: false },
+  [EVENT_SPOT_EXPELLED]: { text: "Ya no tienes plaza en un Event", mandatory: false },
+  [EVENT_CANCELLED]: { text: "Se ha cancelado un Event en el que pediste plaza", mandatory: false },
+  [EVENT_UPDATED]: { text: "Ha cambiado un Event en el que pediste plaza", mandatory: false },
+  [EVENT_DELETED]: { text: "Se ha eliminado un Event en el que pediste plaza", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

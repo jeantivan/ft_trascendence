@@ -1405,7 +1405,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
           deltaPercent: 37.5,
           volumeAlertTriggered: true,
         },
-        volumeAlertTriggered: true,
+        volumeAlertCrossed: true,
       },
     });
     vi.mocked(createSessionLogAction).mockResolvedValue({
@@ -1413,7 +1413,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
       data: {
         log: {} as never,
         volumeTrend: null,
-        volumeAlertTriggered: false,
+        volumeAlertCrossed: false,
       },
     });
     vi.mocked(getSessionLogAction).mockResolvedValue({
@@ -1435,7 +1435,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
       data: {
         log: {} as never,
         volumeTrend: null,
-        volumeAlertTriggered: false,
+        volumeAlertCrossed: false,
       },
     });
     vi.mocked(deleteSessionLogAction).mockResolvedValue({
@@ -1588,7 +1588,9 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
           deltaPercent: 10.2,
           volumeAlertTriggered: true,
         },
-        volumeAlertTriggered: true,
+        // Second log in a week already >10% does not re-notify (volumeAlertCrossed: false),
+        // yet TrainingWorkspace still displays the banner from volumeTrend.volumeAlertTriggered.
+        volumeAlertCrossed: false,
       },
     });
     vi.mocked(createSessionLogAction).mockResolvedValueOnce({

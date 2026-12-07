@@ -41,7 +41,7 @@ describe("TrainingService", () => {
   let repo: InMemoryTrainingRepository;
   let service: TrainingService;
   let notifiedCalls: Array<{ tx: unknown; input: TrainingNotifyInput }>;
-  let auditCalls: Array<{ tx: unknown; entry: AuditEntry }>;
+  let auditBatches: Array<{ tx: unknown; entries: AuditEntry[] }>;
   let volumeTrendCalls: Array<{
     athleteId: string;
     date: Date;
@@ -64,7 +64,7 @@ describe("TrainingService", () => {
   beforeEach(() => {
     repo = new InMemoryTrainingRepository();
     notifiedCalls = [];
-    auditCalls = [];
+    auditBatches = [];
     volumeTrendCalls = [];
     nextVolumeTrend = {
       currentWeekMeters: 10000,
@@ -90,13 +90,13 @@ describe("TrainingService", () => {
         return { ...nextVolumeTrend };
       }
     );
-    mockAuditor = vi.fn(async (tx: unknown, entry: AuditEntry) => {
-      auditCalls.push({ tx, entry });
+    mockAuditor = vi.fn(async (tx: unknown, entries: readonly AuditEntry[]) => {
+      auditBatches.push({ tx, entries: [...entries] });
     });
 
     service = new TrainingService(repo, mockNotifier, {
       calculateVolumeTrend: mockVolumeTrendCalculator,
-      recordAudit: mockAuditor,
+      recordAudits: mockAuditor,
     });
 
     repo.addMember(ORG_A, MANAGER_1, "manager");
@@ -1326,7 +1326,7 @@ describe("TrainingService", () => {
       repo.setHealthConsent(ATHLETE_2, new Date("2026-11-01T00:00:00.000Z"));
     });
 
-    it("writes AuditLog only when a Manager reads logs with health data (RPE or cardiac metrics), never for Athlete or non-health logs", async () => {
+    async function seedAuditFixture() {
       const groupSession = repo.seedSession({
         orgId: ORG_A,
         origin: "template",
@@ -1377,60 +1377,88 @@ describe("TrainingService", () => {
           distanceM: 6000,
         }
       );
+      auditBatches.length = 0;
+      return {
+        groupSession,
+        freeWithRpe,
+        freeWithCardiacOnly,
+        groupNoHealth,
+        peerWithRpe,
+      };
+    }
 
-      // Athlete reading own logs (single, per-session, per-athlete, own-history) -> 0 AuditLog rows
+    it("never writes AuditLog when an Athlete reads own logs across single, session, athlete, and history queries", async () => {
+      const { groupSession, freeWithRpe, groupNoHealth } =
+        await seedAuditFixture();
+
       const ownSingle = await service.getSessionLog(
         ATHLETE_1,
         ORG_A,
         freeWithRpe.session.id
       );
       expect(ownSingle?.rpe).toBe(8);
+
       const ownForSession = await service.listSessionLogsForSession(
         ATHLETE_1,
         ORG_A,
         groupSession.id
       );
       expect(ownForSession.map((l) => l.id)).toEqual([groupNoHealth.log.id]);
+
       const ownList = await service.listAthleteSessionLogs(ATHLETE_1, ORG_A);
       expect(ownList).toHaveLength(3);
+
       const ownHistory = await service.listOwnSessionLogs(ATHLETE_1, ORG_A);
       expect(ownHistory).toHaveLength(3);
-      expect(auditCalls).toHaveLength(0);
+      expect(auditBatches).toHaveLength(0);
+    });
 
-      // Manager reading single log WITH RPE -> 1 AuditLog row in same tx without RPE value
+    it("writes AuditLog in the same tx when a Manager reads a single log with RPE or cardiac metrics, and skips non-health logs", async () => {
+      const {
+        groupSession,
+        freeWithRpe,
+        freeWithCardiacOnly,
+        groupNoHealth,
+      } = await seedAuditFixture();
+
+      // Single log with RPE -> 1 batch with 1 entry, no RPE value
       const mgrReadRpe = await service.getSessionLog(
         MANAGER_1,
         ORG_A,
         freeWithRpe.session.id
       );
       expect(mgrReadRpe?.id).toBe(freeWithRpe.log.id);
-      expect(auditCalls).toHaveLength(1);
-      expect(auditCalls[0]).toEqual({
+      expect(auditBatches).toHaveLength(1);
+      expect(auditBatches[0]).toEqual({
         tx: IN_MEMORY_TX_TOKEN,
-        entry: {
-          actorId: MANAGER_1,
-          actorRole: "manager",
-          subjectId: ATHLETE_1,
-          action: "read",
-          resource: "session_log",
-          resourceId: freeWithRpe.log.id,
-        },
+        entries: [
+          {
+            actorId: MANAGER_1,
+            actorRole: "manager",
+            subjectId: ATHLETE_1,
+            action: "read",
+            resource: "session_log",
+            resourceId: freeWithRpe.log.id,
+          },
+        ],
       });
-      expect(JSON.stringify(auditCalls[0].entry)).not.toContain("rpe");
+      expect(JSON.stringify(auditBatches[0].entries)).not.toContain("rpe");
 
-      // Manager reading single log WITH cardiac metrics only (rpe === null) -> 1 AuditLog row
-      auditCalls.length = 0;
+      // Single log with cardiac metrics only (rpe === null) -> 1 AuditLog entry
+      auditBatches.length = 0;
       const mgrReadCardiac = await service.getSessionLog(
         MANAGER_1,
         ORG_A,
         freeWithCardiacOnly.session.id
       );
       expect(mgrReadCardiac?.id).toBe(freeWithCardiacOnly.log.id);
-      expect(auditCalls).toHaveLength(1);
-      expect(auditCalls[0].entry.resourceId).toBe(freeWithCardiacOnly.log.id);
+      expect(auditBatches).toHaveLength(1);
+      expect(auditBatches[0].entries.map((e) => e.resourceId)).toEqual([
+        freeWithCardiacOnly.log.id,
+      ]);
 
-      // Manager reading single log WITHOUT health data -> 0 AuditLog rows
-      auditCalls.length = 0;
+      // Single log without health data -> 0 recordAudits calls
+      auditBatches.length = 0;
       const mgrReadNoHealth = await service.getSessionLog(
         MANAGER_1,
         ORG_A,
@@ -1438,49 +1466,108 @@ describe("TrainingService", () => {
         ATHLETE_1
       );
       expect(mgrReadNoHealth?.id).toBe(groupNoHealth.log.id);
-      expect(auditCalls).toHaveLength(0);
+      expect(auditBatches).toHaveLength(0);
+    });
 
-      // Manager reading group session or athlete logs without athleteId -> TrainingValidationError
-      await expect(
-        service.getSessionLog(MANAGER_1, ORG_A, groupSession.id)
-      ).rejects.toThrow(TrainingValidationError);
-      await expect(
-        service.listAthleteSessionLogs(MANAGER_1, ORG_A)
-      ).rejects.toThrow(TrainingValidationError);
+    it("batches multiple health-bearing logs into a single recordAudits call on Manager list reads", async () => {
+      const { groupSession, freeWithRpe, freeWithCardiacOnly, peerWithRpe } =
+        await seedAuditFixture();
 
-      // Manager listing all logs for groupSession (1 without health, 1 with RPE) -> only 1 AuditLog row
-      auditCalls.length = 0;
+      // Listing groupSession (1 without health, 1 with RPE) -> 1 batch with 1 entry
       const sessionLogs = await service.listSessionLogsForSession(
         MANAGER_1,
         ORG_A,
         groupSession.id
       );
       expect(sessionLogs).toHaveLength(2);
-      expect(auditCalls).toHaveLength(1);
-      expect(auditCalls[0].entry).toEqual({
-        actorId: MANAGER_1,
-        actorRole: "manager",
-        subjectId: ATHLETE_2,
-        action: "read",
-        resource: "session_log",
-        resourceId: peerWithRpe.log.id,
-      });
+      expect(auditBatches).toHaveLength(1);
+      expect(auditBatches[0].entries).toEqual([
+        {
+          actorId: MANAGER_1,
+          actorRole: "manager",
+          subjectId: ATHLETE_2,
+          action: "read",
+          resource: "session_log",
+          resourceId: peerWithRpe.log.id,
+        },
+      ]);
 
-      // Manager listing all logs of ATHLETE_1 (2 with health, 1 without) -> 2 AuditLog rows
-      auditCalls.length = 0;
+      // Listing ATHLETE_1 logs (2 with health, 1 without) -> 1 single batch call with 2 entries
+      auditBatches.length = 0;
       const athleteLogs = await service.listAthleteSessionLogs(
         MANAGER_1,
         ORG_A,
         ATHLETE_1
       );
       expect(athleteLogs).toHaveLength(3);
-      expect(auditCalls).toHaveLength(2);
-      expect(auditCalls.map((c) => c.entry.resourceId).sort()).toEqual(
+      expect(auditBatches).toHaveLength(1);
+      expect(auditBatches[0].entries.map((e) => e.resourceId).sort()).toEqual(
         [freeWithRpe.log.id, freeWithCardiacOnly.log.id].sort()
       );
     });
 
-    it("enforces matrix #2 permissions: ex-member reads own logs without audit, Manager loses access to ex-member, Athlete/Admin/outsider get 404", async () => {
+    it("validates missing athleteId on Manager reads and invalid limit arguments", async () => {
+      const { groupSession } = await seedAuditFixture();
+
+      await expect(
+        service.getSessionLog(MANAGER_1, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingValidationError);
+      await expect(
+        service.listAthleteSessionLogs(MANAGER_1, ORG_A)
+      ).rejects.toThrow(TrainingValidationError);
+      await expect(
+        service.listAthleteSessionLogs(MANAGER_1, ORG_A, ATHLETE_1, 0)
+      ).rejects.toThrow(TrainingValidationError);
+      await expect(
+        service.listSessionLogsForSession(MANAGER_1, ORG_A, groupSession.id, 999)
+      ).rejects.toThrow(TrainingValidationError);
+      await expect(
+        service.listOwnSessionLogs(ATHLETE_1, ORG_A, 1.5)
+      ).rejects.toThrow(TrainingValidationError);
+    });
+
+    it("returns 404 for peer Athletes, Admins, and outsiders without writing AuditLog", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-14T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+        distanceM: 9000,
+      });
+      await service.createSessionLog(ATHLETE_2, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 6,
+        distanceM: 9000,
+      });
+
+      await expect(
+        service.getSessionLog(ATHLETE_1, ORG_A, groupSession.id, ATHLETE_2)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.listAthleteSessionLogs(ATHLETE_1, ORG_A, ATHLETE_2)
+      ).rejects.toThrow(TrainingNotFoundError);
+
+      await expect(
+        service.getSessionLog(ADMIN_OUTSIDER, ORG_A, groupSession.id, ATHLETE_1)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.getSessionLog(ADMIN_OUTSIDER, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.listSessionLogsForSession(ADMIN_OUTSIDER, ORG_A, groupSession.id)
+      ).rejects.toThrow(TrainingNotFoundError);
+      await expect(
+        service.listAthleteSessionLogs(ADMIN_OUTSIDER, ORG_A, ATHLETE_1)
+      ).rejects.toThrow(TrainingNotFoundError);
+      expect(auditBatches).toHaveLength(0);
+    });
+
+    it("allows ex-members to read own historical logs without AuditLog while revoking Manager access", async () => {
       const groupSession = repo.seedSession({
         orgId: ORG_A,
         origin: "template",
@@ -1501,33 +1588,10 @@ describe("TrainingService", () => {
         { completed: true, rpe: 6, distanceM: 9000 }
       );
 
-      // Athlete trying to read peer's log -> 404
-      await expect(
-        service.getSessionLog(ATHLETE_1, ORG_A, groupSession.id, ATHLETE_2)
-      ).rejects.toThrow(TrainingNotFoundError);
-      await expect(
-        service.listAthleteSessionLogs(ATHLETE_1, ORG_A, ATHLETE_2)
-      ).rejects.toThrow(TrainingNotFoundError);
-
-      // Admin / non-member -> 404 on every club read, 0 AuditLog rows
-      await expect(
-        service.getSessionLog(ADMIN_OUTSIDER, ORG_A, groupSession.id, ATHLETE_1)
-      ).rejects.toThrow(TrainingNotFoundError);
-      await expect(
-        service.getSessionLog(ADMIN_OUTSIDER, ORG_A, groupSession.id)
-      ).rejects.toThrow(TrainingNotFoundError);
-      await expect(
-        service.listSessionLogsForSession(ADMIN_OUTSIDER, ORG_A, groupSession.id)
-      ).rejects.toThrow(TrainingNotFoundError);
-      await expect(
-        service.listAthleteSessionLogs(ADMIN_OUTSIDER, ORG_A, ATHLETE_1)
-      ).rejects.toThrow(TrainingNotFoundError);
-
       // ATHLETE_1 leaves the club (#2)
       repo.removeMember(ORG_A, ATHLETE_1);
 
-      // Ex-member can still read their own historical logs (getSessionLog, getOwnSessionLog, listOwnSessionLogs) without AuditLog
-      auditCalls.length = 0;
+      auditBatches.length = 0;
       const exOwn = await service.getSessionLog(
         ATHLETE_1,
         ORG_A,
@@ -1542,22 +1606,22 @@ describe("TrainingService", () => {
       expect(exOwnDirect.id).toBe(ath1Log.log.id);
       const exHistory = await service.listOwnSessionLogs(ATHLETE_1);
       expect(exHistory.map((l) => l.id)).toEqual([ath1Log.log.id]);
-      expect(auditCalls).toHaveLength(0);
+      expect(auditBatches).toHaveLength(0);
 
       // Ex-member cannot read another athlete's log -> 404
       await expect(
         service.getSessionLog(ATHLETE_1, ORG_A, groupSession.id, ATHLETE_2)
       ).rejects.toThrow(TrainingNotFoundError);
 
-      // Manager loses access to ex-member's logs (404 on single/athlete list, excluded from session list) and writes 0 AuditLog for ex-member
-      auditCalls.length = 0;
+      // Manager loses access to ex-member and writes 0 AuditLog for ex-member
+      auditBatches.length = 0;
       await expect(
         service.getSessionLog(MANAGER_1, ORG_A, groupSession.id, ATHLETE_1)
       ).rejects.toThrow(TrainingNotFoundError);
       await expect(
         service.listAthleteSessionLogs(MANAGER_1, ORG_A, ATHLETE_1)
       ).rejects.toThrow(TrainingNotFoundError);
-      expect(auditCalls).toHaveLength(0);
+      expect(auditBatches).toHaveLength(0);
 
       const activeOnlyLogs = await service.listSessionLogsForSession(
         MANAGER_1,
@@ -1565,13 +1629,29 @@ describe("TrainingService", () => {
         groupSession.id
       );
       expect(activeOnlyLogs.map((l) => l.id)).toEqual([ath2Log.log.id]);
-      expect(auditCalls).toHaveLength(1);
-      expect(auditCalls[0].entry.subjectId).toBe(ATHLETE_2);
+      expect(auditBatches).toHaveLength(1);
+      expect(auditBatches[0].entries.map((e) => e.subjectId)).toEqual([
+        ATHLETE_2,
+      ]);
+    });
 
-      // Failing audit prevents Manager from receiving unaudited health data
+    it("fails closed when recordAudits throws or is not configured on Manager SessionLog reads", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-14T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_2, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 6,
+        distanceM: 9000,
+      });
+
       const failingAuditService = new TrainingService(repo, undefined, {
         calculateVolumeTrend: mockVolumeTrendCalculator,
-        recordAudit: async () => {
+        recordAudits: async () => {
           throw new Error("audit_write_failed");
         },
       });
@@ -1583,9 +1663,19 @@ describe("TrainingService", () => {
           ATHLETE_2
         )
       ).rejects.toThrow("audit_write_failed");
+
+      const unconfiguredService = new TrainingService(repo);
+      await expect(
+        unconfiguredService.getSessionLog(
+          MANAGER_1,
+          ORG_A,
+          groupSession.id,
+          ATHLETE_2
+        )
+      ).rejects.toThrow(/recordAudits/);
     });
 
-    it("invokes calculateVolumeTrend on create, update, and one-step Free Session when completed with distanceM > 0, returns alert, and notifies without RPE", async () => {
+    it("triggers Volume Alert and notifies Managers and Athlete without RPE when createSessionLog crosses >10%", async () => {
       const groupSession = repo.seedSession({
         orgId: ORG_A,
         origin: "template",
@@ -1594,7 +1684,7 @@ describe("TrainingService", () => {
         groupId: GROUP_1,
       });
 
-      // 1) Create completed log with distanceM > 0 and > 10% volume jump
+      // Previous week 18 000 m; before this 12 000 m log current week had 10 000 m (<= 10%), after has 22 000 m (> 10%)
       nextVolumeTrend = {
         currentWeekMeters: 22000,
         previousWeekMeters: 18000,
@@ -1624,10 +1714,9 @@ describe("TrainingService", () => {
         orgId: ORG_A,
         tx: IN_MEMORY_TX_TOKEN,
       });
-      expect(created.volumeAlertTriggered).toBe(true);
+      expect(created.volumeAlertCrossed).toBe(true);
       expect(created.volumeTrend).toEqual(nextVolumeTrend);
 
-      // Managers get SESSION_LOG_CREATED + VOLUME_ALERT; Athlete gets VOLUME_ALERT; no RPE anywhere
       const expectedPayload = {
         orgId: ORG_A,
         sessionId: groupSession.id,
@@ -1651,8 +1740,62 @@ describe("TrainingService", () => {
           "sessionLogId",
         ]);
       }
+    });
 
-      // 2) Update completed log with exact 10% (volumeAlertTriggered: false) -> SESSION_LOG_UPDATED only, no VOLUME_ALERT
+    it("does not re-trigger Volume Alert when createSessionLog adds distance to a week already >10%", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-15T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      // Week already had 12 000 m vs 10 000 m (+20%) before adding 3 000 m (now 15 000 m)
+      nextVolumeTrend = {
+        currentWeekMeters: 15000,
+        previousWeekMeters: 10000,
+        deltaPercent: 50,
+        volumeAlertTriggered: true,
+      };
+      notifiedCalls.length = 0;
+
+      const created = await service.createSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        {
+          completed: true,
+          rpe: 6,
+          distanceM: 3000,
+          performedAt: "2026-12-15T10:00:00.000Z",
+        }
+      );
+
+      expect(created.volumeAlertCrossed).toBe(false);
+      expect(created.volumeTrend).toEqual(nextVolumeTrend);
+      expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
+        [MANAGER_1, SESSION_LOG_CREATED],
+        [MANAGER_2, SESSION_LOG_CREATED],
+      ]);
+    });
+
+    it("does not trigger Volume Alert at exact +10%, skips incomplete updates, and triggers when flipping back to completed", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "tirada_larga",
+        scheduledAt: new Date("2026-12-15T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 8,
+        distanceM: 10000,
+        performedAt: "2026-12-15T10:00:00.000Z",
+      });
+
+      // Exact +10% on update -> no VOLUME_ALERT
       nextVolumeTrend = {
         currentWeekMeters: 11000,
         previousWeekMeters: 10000,
@@ -1669,14 +1812,14 @@ describe("TrainingService", () => {
         { distanceM: 11000 }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(updatedWithinLimit.volumeAlertTriggered).toBe(false);
+      expect(updatedWithinLimit.volumeAlertCrossed).toBe(false);
       expect(updatedWithinLimit.volumeTrend?.deltaPercent).toBe(10);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
       ]);
 
-      // 3) Update to incomplete (completed: false, rpe: null) even keeping distanceM > 0 -> skips calculateVolumeTrend, sends SESSION_LOG_UPDATED only
+      // Update to incomplete (keeping distanceM: 11000) -> skips calculateVolumeTrend
       notifiedCalls.length = 0;
       volumeTrendCalls.length = 0;
 
@@ -1692,13 +1835,13 @@ describe("TrainingService", () => {
       );
       expect(volumeTrendCalls).toHaveLength(0);
       expect(updatedIncomplete.volumeTrend).toBeNull();
-      expect(updatedIncomplete.volumeAlertTriggered).toBe(false);
+      expect(updatedIncomplete.volumeAlertCrossed).toBe(false);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
       ]);
 
-      // 4) Update flipping completed back to true (keeping existing distanceM: 11000) -> evaluates calculateVolumeTrend & triggers VOLUME_ALERT
+      // Flip completed back to true (0 -> 11 000 m added; total 15 000 vs 10 000, before was 4 000 <= 11 000) -> crosses >10%
       nextVolumeTrend = {
         currentWeekMeters: 15000,
         previousWeekMeters: 10000,
@@ -1715,7 +1858,7 @@ describe("TrainingService", () => {
         { completed: true, extra: null }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(reCompleted.volumeAlertTriggered).toBe(true);
+      expect(reCompleted.volumeAlertCrossed).toBe(true);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
@@ -1723,9 +1866,45 @@ describe("TrainingService", () => {
         [MANAGER_1, VOLUME_ALERT],
         [MANAGER_2, VOLUME_ALERT],
       ]);
+    });
 
-      // 4b) Non-volume update (editing only RPE) on an already >10% week returns volumeAlertTriggered: true
-      // for the UI without re-emitting duplicate VOLUME_ALERT notifications
+    it("does not trigger Volume Alert or notify when updateSessionLog decreases distance or edits only RPE on an already >10% week", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-15T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+        distanceM: 15000,
+        performedAt: "2026-12-15T10:00:00.000Z",
+      });
+
+      // Decreasing distance from 15 000 m -> 12 000 m (still > 10% vs 10 000 m) must NOT trigger alert
+      nextVolumeTrend = {
+        currentWeekMeters: 12000,
+        previousWeekMeters: 10000,
+        deltaPercent: 20,
+        volumeAlertTriggered: true,
+      };
+      notifiedCalls.length = 0;
+
+      const decreased = await service.updateSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        { distanceM: 12000 }
+      );
+      expect(decreased.volumeAlertCrossed).toBe(false);
+      expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
+        [MANAGER_1, SESSION_LOG_UPDATED],
+        [MANAGER_2, SESSION_LOG_UPDATED],
+      ]);
+
+      // Editing only RPE on an already >10% week returns volumeAlertCrossed: false and emits SESSION_LOG_UPDATED only
       notifiedCalls.length = 0;
       volumeTrendCalls.length = 0;
       const rpeOnlyEdit = await service.updateSessionLog(
@@ -1735,25 +1914,130 @@ describe("TrainingService", () => {
         { rpe: 9 }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(rpeOnlyEdit.volumeAlertTriggered).toBe(true);
+      expect(rpeOnlyEdit.volumeAlertCrossed).toBe(false);
+      expect(rpeOnlyEdit.volumeTrend).toEqual(nextVolumeTrend);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_UPDATED],
         [MANAGER_2, SESSION_LOG_UPDATED],
       ]);
+    });
 
-      // 5) Delete SessionLog -> emits SESSION_LOG_DELETED to Managers only, never calls calculateVolumeTrend
+    it("evaluates pre-update trend via beforeWrite when updateSessionLog changes performedAt across weeks", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-15T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 6,
+        distanceM: 5000,
+        performedAt: "2026-12-10T10:00:00.000Z",
+      });
+
+      // Case 1: Target week was NOT >10% before move, becomes >10% after move -> triggers Volume Alert
+      vi.mocked(mockVolumeTrendCalculator)
+        .mockResolvedValueOnce({
+          currentWeekMeters: 12000,
+          previousWeekMeters: 15000,
+          deltaPercent: -20,
+          volumeAlertTriggered: false,
+        })
+        .mockResolvedValueOnce({
+          currentWeekMeters: 17000,
+          previousWeekMeters: 10000,
+          deltaPercent: 70,
+          volumeAlertTriggered: true,
+        });
+      notifiedCalls.length = 0;
+
+      const crossedOnMove = await service.updateSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        { performedAt: "2026-12-16T10:00:00.000Z" }
+      );
+      expect(crossedOnMove.volumeAlertCrossed).toBe(true);
+      expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
+        [MANAGER_1, SESSION_LOG_UPDATED],
+        [MANAGER_2, SESSION_LOG_UPDATED],
+        [ATHLETE_1, VOLUME_ALERT],
+        [MANAGER_1, VOLUME_ALERT],
+        [MANAGER_2, VOLUME_ALERT],
+      ]);
+
+      // Case 2: Target week was ALREADY >10% before move -> does NOT re-trigger Volume Alert
+      vi.mocked(mockVolumeTrendCalculator)
+        .mockResolvedValueOnce({
+          currentWeekMeters: 12000,
+          previousWeekMeters: 10000,
+          deltaPercent: 20,
+          volumeAlertTriggered: true,
+        })
+        .mockResolvedValueOnce({
+          currentWeekMeters: 17000,
+          previousWeekMeters: 10000,
+          deltaPercent: 70,
+          volumeAlertTriggered: true,
+        });
+      notifiedCalls.length = 0;
+
+      const alreadyAlertedMove = await service.updateSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        { performedAt: "2026-12-23T10:00:00.000Z" }
+      );
+      expect(alreadyAlertedMove.volumeAlertCrossed).toBe(false);
+      expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
+        [MANAGER_1, SESSION_LOG_UPDATED],
+        [MANAGER_2, SESSION_LOG_UPDATED],
+      ]);
+    });
+
+    it("notifies Managers on deleteSessionLog without calling calculateVolumeTrend and triggers Volume Alert on createFreeSessionWithLog", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-15T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      const created = await service.createSessionLog(
+        ATHLETE_1,
+        ORG_A,
+        groupSession.id,
+        {
+          completed: true,
+          rpe: 7,
+          distanceM: 8000,
+        }
+      );
+
       notifiedCalls.length = 0;
       volumeTrendCalls.length = 0;
-
       await service.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id);
       expect(volumeTrendCalls).toHaveLength(0);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_DELETED],
         [MANAGER_2, SESSION_LOG_DELETED],
       ]);
-      expect(notifiedCalls[0].input.payload).toEqual(expectedPayload);
+      expect(notifiedCalls[0].input.payload).toEqual({
+        orgId: ORG_A,
+        sessionId: groupSession.id,
+        sessionLogId: created.log.id,
+        athleteId: ATHLETE_1,
+      });
 
-      // 6) One-step Free Session + Log triggers calculateVolumeTrend + SESSION_LOG_CREATED + VOLUME_ALERT
+      // One-step Free Session + Log crossing >10%
+      nextVolumeTrend = {
+        currentWeekMeters: 15000,
+        previousWeekMeters: 10000,
+        deltaPercent: 50,
+        volumeAlertTriggered: true,
+      };
       notifiedCalls.length = 0;
       volumeTrendCalls.length = 0;
 
@@ -1769,7 +2053,7 @@ describe("TrainingService", () => {
         }
       );
       expect(volumeTrendCalls).toHaveLength(1);
-      expect(freeAlert.volumeAlertTriggered).toBe(true);
+      expect(freeAlert.volumeAlertCrossed).toBe(true);
       expect(notifiedCalls.map((c) => [c.input.userId, c.input.type])).toEqual([
         [MANAGER_1, SESSION_LOG_CREATED],
         [MANAGER_2, SESSION_LOG_CREATED],
@@ -1785,7 +2069,7 @@ describe("TrainingService", () => {
       });
     });
 
-    it("rolls back SessionLog create, update, delete, and one-step Free Session when calculateVolumeTrend or notifier throws", async () => {
+    it("fails closed when calculateVolumeTrend dependency is missing on volume-eligible writes", async () => {
       const groupSession = repo.seedSession({
         orgId: ORG_A,
         origin: "template",
@@ -1794,12 +2078,30 @@ describe("TrainingService", () => {
         groupId: GROUP_1,
       });
 
-      // Failing calculateVolumeTrend rolls back createSessionLog
+      const unconfiguredService = new TrainingService(repo);
+      await expect(
+        unconfiguredService.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: true,
+          distanceM: 5000,
+        })
+      ).rejects.toThrow(/calculateVolumeTrend/);
+      expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).toBeNull();
+    });
+
+    it("rolls back createSessionLog when calculateVolumeTrend throws", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
       const failingTrendService = new TrainingService(repo, undefined, {
         calculateVolumeTrend: async () => {
           throw new Error("volume_trend_failed");
         },
-        recordAudit: mockAuditor,
+        recordAudits: mockAuditor,
       });
       await expect(
         failingTrendService.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
@@ -1808,8 +2110,16 @@ describe("TrainingService", () => {
         })
       ).rejects.toThrow("volume_trend_failed");
       expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).toBeNull();
+    });
 
-      // Failing notifier rolls back createFreeSessionWithLog (no orphan Free Session)
+    it("rolls back createFreeSessionWithLog, updateSessionLog, and deleteSessionLog when notifier throws", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
       const failingNotifyService = new TrainingService(
         repo,
         async () => {
@@ -1817,9 +2127,10 @@ describe("TrainingService", () => {
         },
         {
           calculateVolumeTrend: mockVolumeTrendCalculator,
-          recordAudit: mockAuditor,
+          recordAudits: mockAuditor,
         }
       );
+
       const beforeSessions = repo.copiedSessions.length;
       await expect(
         failingNotifyService.createFreeSessionWithLog(ATHLETE_1, ORG_A, {
@@ -1831,7 +2142,6 @@ describe("TrainingService", () => {
       ).rejects.toThrow("notify_failed");
       expect(repo.copiedSessions).toHaveLength(beforeSessions);
 
-      // Seed a valid log, then verify failing notifier rolls back update AND delete
       await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
         completed: true,
         distanceM: 5000,

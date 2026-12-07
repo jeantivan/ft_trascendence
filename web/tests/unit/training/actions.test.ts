@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notFound, forbidden } from "next/navigation";
 import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
-import { recordAudit } from "@/lib/gdpr/audit";
+import { recordAudits } from "@/lib/gdpr/audit";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
@@ -76,12 +76,18 @@ vi.mock("@/lib/notifications/notify", () => ({
   notify: vi.fn(),
 }));
 
-vi.mock("@/lib/analytics/volume-trend", () => ({
-  calculateVolumeTrend: vi.fn(),
-}));
+vi.mock("@/lib/analytics/volume-trend", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/analytics/volume-trend")
+  >();
+  return {
+    ...actual,
+    calculateVolumeTrend: vi.fn(),
+  };
+});
 
 vi.mock("@/lib/gdpr/audit", () => ({
-  recordAudit: vi.fn(),
+  recordAudits: vi.fn(),
 }));
 
 class NextNavigationSignal extends Error {
@@ -1052,7 +1058,7 @@ describe("Training Server Actions", () => {
       expect(created.success).toBe(true);
       if (!created.success) return;
       expect(created.data.log.rpe).toBe(7);
-      expect(created.data.volumeAlertTriggered).toBe(false);
+      expect(created.data.volumeAlertCrossed).toBe(false);
       expect(notify).toHaveBeenCalledWith(expect.anything(), {
         userId: MANAGER_USER.id,
         type: SESSION_LOG_CREATED,
@@ -1077,11 +1083,11 @@ describe("Training Server Actions", () => {
         code: SESSION_LOG_ALREADY_EXISTS,
       });
 
-      // Update action validates role, updates metrics, and returns Volume Alert when > 10%
+      // Update action validates role, updates metrics, and returns Volume Alert when crossing > 10%
       vi.mocked(calculateVolumeTrend).mockResolvedValueOnce({
-        currentWeekMeters: 15000,
+        currentWeekMeters: 12000,
         previousWeekMeters: 10000,
-        deltaPercent: 50,
+        deltaPercent: 20,
         volumeAlertTriggered: true,
       });
       vi.mocked(notify).mockClear();
@@ -1090,7 +1096,7 @@ describe("Training Server Actions", () => {
         role: "athlete",
       });
       const updated = await updateSessionLogAction(ORG_A, groupSession.id, {
-        distanceM: 11000,
+        distanceM: 12000,
       });
       expect(requireOrgRole).toHaveBeenLastCalledWith(
         ORG_A,
@@ -1098,10 +1104,10 @@ describe("Training Server Actions", () => {
       );
       expect(updated.success).toBe(true);
       if (updated.success) {
-        expect(updated.data.log.distanceM).toBe(11000);
+        expect(updated.data.log.distanceM).toBe(12000);
         expect(updated.data.log.rpe).toBe(7);
-        expect(updated.data.volumeAlertTriggered).toBe(true);
-        expect(updated.data.volumeTrend?.deltaPercent).toBe(50);
+        expect(updated.data.volumeAlertCrossed).toBe(true);
+        expect(updated.data.volumeTrend?.deltaPercent).toBe(20);
       }
       expect(notify).toHaveBeenCalledWith(expect.anything(), {
         userId: MANAGER_USER.id,
@@ -1222,7 +1228,7 @@ describe("Training Server Actions", () => {
       if (created.success) {
         expect(created.data.session.origin).toBe("free");
         expect(created.data.log.rpe).toBe(6);
-        expect(created.data.volumeAlertTriggered).toBe(true);
+        expect(created.data.volumeAlertCrossed).toBe(true);
         const expectedPayload = {
           orgId: ORG_A,
           sessionId: created.data.session.id,
@@ -1332,7 +1338,7 @@ describe("Training Server Actions", () => {
       repo.setHealthConsent(ATHLETE_USER.id, new Date("2026-11-01T00:00:00Z"));
     });
 
-    it("covers getSessionLogAction, listSessionLogsForSessionAction, and listAthleteSessionLogsAction with sessionMetrics.read and Manager audit", async () => {
+    async function seedLoggedGroupSession() {
       const groupSession = repo.seedSession({
         orgId: ORG_A,
         origin: "template",
@@ -1350,8 +1356,12 @@ describe("Training Server Actions", () => {
         durationS: 3000,
         extra: null,
       });
+      return { groupSession, createdLog };
+    }
 
-      // Athlete reads own log -> no AuditLog
+    it("lets an Athlete read own logs via getSessionLogAction and listSessionLogsForSessionAction without writing AuditLog", async () => {
+      const { groupSession, createdLog } = await seedLoggedGroupSession();
+
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1365,9 +1375,7 @@ describe("Training Server Actions", () => {
       if (ownRead.success) {
         expect(ownRead.data?.id).toBe(createdLog.id);
       }
-      expect(recordAudit).not.toHaveBeenCalled();
 
-      // Athlete lists own log for session -> returns [ownLog], no AuditLog
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1380,9 +1388,12 @@ describe("Training Server Actions", () => {
       if (athleteBySession.success) {
         expect(athleteBySession.data.map((l) => l.id)).toEqual([createdLog.id]);
       }
-      expect(recordAudit).not.toHaveBeenCalled();
+      expect(recordAudits).not.toHaveBeenCalled();
+    });
 
-      // Manager omitting athleteId on a group Template Session or listAthleteSessionLogs -> { success: false, error }
+    it("returns validation errors when Manager omits athleteId or passes an invalid limit", async () => {
+      const { groupSession } = await seedLoggedGroupSession();
+
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: MANAGER_USER,
         role: "manager",
@@ -1399,9 +1410,31 @@ describe("Training Server Actions", () => {
       });
       const missingAthleteList = await listAthleteSessionLogsAction(ORG_A);
       expect(missingAthleteList.success).toBe(false);
-      expect(recordAudit).not.toHaveBeenCalled();
 
-      // Manager reads Athlete's log with RPE -> writes AuditLog
+      vi.mocked(requireOrgRole).mockResolvedValueOnce({
+        user: MANAGER_USER,
+        role: "manager",
+      });
+      const invalidLimit = await listAthleteSessionLogsAction(
+        ORG_A,
+        ATHLETE_USER.id,
+        0
+      );
+      expect(invalidLimit.success).toBe(false);
+      expect(recordAudits).not.toHaveBeenCalled();
+    });
+
+    it("writes batched AuditLog entries when a Manager reads logs via get, list-by-session, and list-by-athlete actions", async () => {
+      const { groupSession, createdLog } = await seedLoggedGroupSession();
+      const expectedAuditEntry = {
+        actorId: MANAGER_USER.id,
+        actorRole: "manager",
+        subjectId: ATHLETE_USER.id,
+        action: "read",
+        resource: "session_log",
+        resourceId: createdLog.id,
+      };
+
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: MANAGER_USER,
         role: "manager",
@@ -1412,25 +1445,20 @@ describe("Training Server Actions", () => {
         ATHLETE_USER.id
       );
       expect(mgrRead.success).toBe(true);
-      expect(recordAudit).toHaveBeenCalledTimes(1);
-      expect(recordAudit).toHaveBeenCalledWith(expect.anything(), {
-        actorId: MANAGER_USER.id,
-        actorRole: "manager",
-        subjectId: ATHLETE_USER.id,
-        action: "read",
-        resource: "session_log",
-        resourceId: createdLog.id,
-      });
+      expect(recordAudits).toHaveBeenCalledTimes(1);
+      expect(recordAudits).toHaveBeenCalledWith(expect.anything(), [
+        expectedAuditEntry,
+      ]);
 
-      // Manager lists logs for session -> writes AuditLog
-      vi.mocked(recordAudit).mockClear();
+      vi.mocked(recordAudits).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: MANAGER_USER,
         role: "manager",
       });
       const bySession = await listSessionLogsForSessionAction(
         ORG_A,
-        groupSession.id
+        groupSession.id,
+        50
       );
       expect(requireOrgRole).toHaveBeenLastCalledWith(
         ORG_A,
@@ -1440,17 +1468,20 @@ describe("Training Server Actions", () => {
       if (bySession.success) {
         expect(bySession.data.map((l) => l.id)).toEqual([createdLog.id]);
       }
-      expect(recordAudit).toHaveBeenCalledTimes(1);
+      expect(recordAudits).toHaveBeenCalledTimes(1);
+      expect(recordAudits).toHaveBeenCalledWith(expect.anything(), [
+        expectedAuditEntry,
+      ]);
 
-      // Manager lists logs for athlete -> writes AuditLog
-      vi.mocked(recordAudit).mockClear();
+      vi.mocked(recordAudits).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: MANAGER_USER,
         role: "manager",
       });
       const byAthlete = await listAthleteSessionLogsAction(
         ORG_A,
-        ATHLETE_USER.id
+        ATHLETE_USER.id,
+        50
       );
       expect(requireOrgRole).toHaveBeenLastCalledWith(
         ORG_A,
@@ -1460,31 +1491,34 @@ describe("Training Server Actions", () => {
       if (byAthlete.success) {
         expect(byAthlete.data.map((l) => l.id)).toEqual([createdLog.id]);
       }
-      expect(recordAudit).toHaveBeenCalledTimes(1);
+      expect(recordAudits).toHaveBeenCalledTimes(1);
+      expect(recordAudits).toHaveBeenCalledWith(expect.anything(), [
+        expectedAuditEntry,
+      ]);
+    });
 
-      // Admin / outsider rejected by requireOrgRole -> 404 (no AuditLog)
-      vi.mocked(recordAudit).mockClear();
+    it("returns 404 for Admins, outsiders, and Athletes attempting to read a peer's logs without auditing", async () => {
+      const { groupSession } = await seedLoggedGroupSession();
+
       vi.mocked(requireOrgRole).mockImplementationOnce(() => {
         notFound();
       });
       await expect(
         getSessionLogAction(ORG_A, groupSession.id, ATHLETE_USER.id)
       ).rejects.toThrow("NEXT_NOT_FOUND");
-      expect(recordAudit).not.toHaveBeenCalled();
+      expect(recordAudits).not.toHaveBeenCalled();
 
-      // Athlete trying to read another Athlete's log -> 404
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
-        user: OTHER_ATHLETE
-          ? { ...ATHLETE_USER, id: OTHER_ATHLETE }
-          : ATHLETE_USER,
+        user: { ...ATHLETE_USER, id: OTHER_ATHLETE },
         role: "athlete",
       });
       await expect(
         listAthleteSessionLogsAction(ORG_A, ATHLETE_USER.id)
       ).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(recordAudits).not.toHaveBeenCalled();
     });
 
-    it("covers getOwnSessionLogAction and listOwnSessionLogsAction via requireAuth even after leaving the club (#2)", async () => {
+    it("allows ex-members to read own logs via getOwnSessionLogAction and listOwnSessionLogsAction through requireAuth", async () => {
       const freeSession = repo.seedSession({
         orgId: ORG_A,
         origin: "free",
@@ -1515,12 +1549,12 @@ describe("Training Server Actions", () => {
       }
 
       vi.mocked(requireAuth).mockResolvedValueOnce(ATHLETE_USER);
-      const ownList = await listOwnSessionLogsAction();
+      const ownList = await listOwnSessionLogsAction(undefined, 20);
       expect(ownList.success).toBe(true);
       if (ownList.success) {
         expect(ownList.data.map((l) => l.id)).toEqual([createdLog.id]);
       }
-      expect(recordAudit).not.toHaveBeenCalled();
+      expect(recordAudits).not.toHaveBeenCalled();
 
       // Another user calling getOwnSessionLogAction on a session they did not log -> 404
       vi.mocked(requireAuth).mockResolvedValueOnce({

@@ -151,15 +151,28 @@ export interface FreeSessionWithLogData {
   log: SessionLogData;
 }
 
+export const DEFAULT_SESSION_LOG_LIST_LIMIT = 200;
+export const MAX_SESSION_LOG_LIST_LIMIT = 200;
+
 export interface SessionLogWriteResult {
   log: SessionLogData;
   volumeTrend: VolumeTrend | null;
-  volumeAlertTriggered: boolean;
+  /**
+   * True only when this save caused the club week to cross above the +10 % threshold
+   * (used to avoid emitting duplicate VOLUME_ALERT notifications).
+   * To check whether the week as a whole is above +10 %, use `volumeTrend?.volumeAlertTriggered`.
+   */
+  volumeAlertCrossed: boolean;
 }
 
 export interface FreeSessionWithLogWriteResult extends FreeSessionWithLogData {
   volumeTrend: VolumeTrend | null;
-  volumeAlertTriggered: boolean;
+  /**
+   * True only when this save caused the club week to cross above the +10 % threshold
+   * (used to avoid emitting duplicate VOLUME_ALERT notifications).
+   * To check whether the week as a whole is above +10 %, use `volumeTrend?.volumeAlertTriggered`.
+   */
+  volumeAlertCrossed: boolean;
 }
 
 export type VolumeTrendCalculator = (
@@ -171,12 +184,35 @@ export type VolumeTrendCalculator = (
 
 export type SessionLogAuditRecorder = (
   tx: Prisma.TransactionClient,
-  entry: AuditEntry
+  entries: readonly AuditEntry[]
+) => Promise<void>;
+
+export interface SessionLogPreviousVolumeState {
+  completed: boolean;
+  distanceM: number | null;
+  performedAt: Date;
+}
+
+export type SessionLogBeforeUpdateCallback = (
+  next: {
+    athleteId: string;
+    completed: boolean;
+    distanceM: number | null;
+    performedAt: Date;
+  },
+  previous: SessionLogPreviousVolumeState,
+  tx: Prisma.TransactionClient
 ) => Promise<void>;
 
 export type SessionLogMutationCallback = (
   log: SessionLogData,
   tx: Prisma.TransactionClient
+) => Promise<void>;
+
+export type SessionLogUpdateCallback = (
+  log: SessionLogData,
+  tx: Prisma.TransactionClient,
+  previous: SessionLogPreviousVolumeState
 ) => Promise<void>;
 
 export type SessionLogDeleteCallback = (
@@ -188,6 +224,42 @@ export type SessionLogReadCallback = (
   logs: SessionLogData[],
   tx: Prisma.TransactionClient
 ) => Promise<void>;
+
+export interface GetSessionLogForManagerInput {
+  orgId: string;
+  sessionId: string;
+  athleteId?: string;
+}
+
+export interface GetSessionLogForAthleteInput {
+  orgId: string;
+  athleteId: string;
+  sessionId: string;
+}
+
+export interface GetOwnSessionLogInput {
+  orgId: string;
+  athleteId: string;
+  sessionId: string;
+}
+
+export interface ListSessionLogsForSessionInput {
+  orgId: string;
+  sessionId: string;
+  limit?: number;
+}
+
+export interface ListAthleteSessionLogsInput {
+  orgId: string;
+  athleteId: string;
+  limit?: number;
+}
+
+export interface ListOwnSessionLogsInput {
+  athleteId: string;
+  orgId?: string;
+  limit?: number;
+}
 
 // The types live in the notification catalog (#326): imported for the types below and
 // re-exported so importers keep working
@@ -421,7 +493,8 @@ export interface TrainingRepository {
     athleteId: string,
     sessionId: string,
     input: UpdateSessionLogInput,
-    afterWrite?: SessionLogMutationCallback
+    afterWrite?: SessionLogUpdateCallback,
+    beforeWrite?: SessionLogBeforeUpdateCallback
   ): Promise<SessionLogData>;
   deleteSessionLog(
     orgId: string,
@@ -434,33 +507,24 @@ export interface TrainingRepository {
     afterWrite?: SessionLogMutationCallback
   ): Promise<FreeSessionWithLogData>;
   getSessionLogForManager(
-    orgId: string,
-    sessionId: string,
-    athleteId?: string,
-    afterRead?: SessionLogReadCallback
+    input: GetSessionLogForManagerInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData | null>;
   getSessionLogForAthlete(
-    orgId: string,
-    athleteId: string,
-    sessionId: string
+    input: GetSessionLogForAthleteInput
   ): Promise<SessionLogData | null>;
   getOwnSessionLog(
-    athleteId: string,
-    orgId: string,
-    sessionId: string
+    input: GetOwnSessionLogInput
   ): Promise<SessionLogData | null>;
   listSessionLogsForSessionForManager(
-    orgId: string,
-    sessionId: string,
-    afterRead?: SessionLogReadCallback
+    input: ListSessionLogsForSessionInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]>;
   listAthleteSessionLogsForManager(
-    orgId: string,
-    athleteId: string,
-    afterRead?: SessionLogReadCallback
+    input: ListAthleteSessionLogsInput,
+    afterRead: SessionLogReadCallback
   ): Promise<SessionLogData[]>;
   listOwnSessionLogs(
-    athleteId: string,
-    orgId?: string
+    input: ListOwnSessionLogsInput
   ): Promise<SessionLogData[]>;
 }

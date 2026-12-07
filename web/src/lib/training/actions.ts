@@ -2,7 +2,7 @@
 
 import { forbidden, notFound } from "next/navigation";
 import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
-import { recordAudit } from "@/lib/gdpr/audit";
+import { recordAudits } from "@/lib/gdpr/audit";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import type { OrgRole } from "@/lib/permissions/org-role";
@@ -38,7 +38,7 @@ export type ActionResult<T = void> =
 
 const trainingService = new TrainingService(trainingRepository, notify, {
   calculateVolumeTrend,
-  recordAudit,
+  recordAudits,
 });
 
 // Translates domain errors into Next.js HTTP signals or form validation results;
@@ -296,27 +296,29 @@ export async function getSessionLogAction(
 
 export async function listSessionLogsForSessionAction(
   orgId: string,
-  sessionId: string
+  sessionId: string,
+  limit?: number
 ): Promise<ActionResult<SessionLogData[]>> {
   const { user } = await requireOrgRole(
     orgId,
     ORG_ROLES["sessionMetrics.read"]
   );
   return runTrainingAction(() =>
-    trainingService.listSessionLogsForSession(user.id, orgId, sessionId)
+    trainingService.listSessionLogsForSession(user.id, orgId, sessionId, limit)
   );
 }
 
 export async function listAthleteSessionLogsAction(
   orgId: string,
-  athleteId?: string
+  athleteId?: string,
+  limit?: number
 ): Promise<ActionResult<SessionLogData[]>> {
   const { user } = await requireOrgRole(
     orgId,
     ORG_ROLES["sessionMetrics.read"]
   );
   return runTrainingAction(() =>
-    trainingService.listAthleteSessionLogs(user.id, orgId, athleteId)
+    trainingService.listAthleteSessionLogs(user.id, orgId, athleteId, limit)
   );
 }
 
@@ -333,10 +335,11 @@ export async function getOwnSessionLogAction(
 }
 
 export async function listOwnSessionLogsAction(
-  orgId?: string
+  orgId?: string,
+  limit?: number
 ): Promise<ActionResult<SessionLogData[]>> {
   const user = await requireAuth();
   return runTrainingAction(() =>
-    trainingService.listOwnSessionLogs(user.id, orgId)
+    trainingService.listOwnSessionLogs(user.id, orgId, limit)
   );
 }

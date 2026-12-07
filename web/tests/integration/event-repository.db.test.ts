@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import { PrismaEventRepository } from "@/lib/events/event-repository";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
+import { notify, type NotifyInput } from "@/lib/notifications/notify";
 import {
   eventIdOf,
   runEventRepositoryContract,
@@ -34,7 +35,16 @@ const DATA = {
   startsAt: new Date("2030-01-02T10:00:00.000Z"),
   sessionId: null,
 };
-const repository = new PrismaEventRepository(prisma);
+// What the fake notify received. One repository for the whole file, so afterEach empties it
+const sentNotifications: NotifyInput[] = [];
+const repository = new PrismaEventRepository(prisma, {
+  // Records the call instead of writing to notifications. null: what the real one
+  // returns when it sends nothing; the repository does not look at it
+  notify: async (_tx, input) => {
+    sentNotifications.push(input);
+    return null;
+  },
+});
 let count = 0;
 
 async function createClub(): Promise<string> {
@@ -112,6 +122,7 @@ afterEach(async () => {
   // A mockImplementationOnce that no call used must not reach the next test:
   // mockReset drops it and goes back to the real recordAdminAction
   vi.mocked(recordAdminAction).mockReset();
+  sentNotifications.length = 0;
   // audit_log has no foreign key to users: its rows stay behind unless deleted by actor
   const users = await prisma.user.findMany({
     where: { email: { startsWith: PREFIX } },
@@ -138,6 +149,7 @@ runEventRepositoryContract("Prisma", () => ({
   addSession,
   addSpotRequest,
   chatParticipant,
+  sent: () => sentNotifications,
 }));
 
 // What the contract cannot see: the interface has no read for an Event's chat
@@ -196,7 +208,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    const result = await repository.deleteEvent(orgId, eventId, { kind: "admin", adminId });
+    const result = await repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }, NOW);
 
     expect(result).toEqual({ ok: true });
     const rows = await prisma.auditLog.findMany({
@@ -217,10 +229,12 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    await repository.deleteEvent(orgId.toUpperCase(), eventId.toUpperCase(), {
-      kind: "admin",
-      adminId: adminId.toUpperCase(),
-    });
+    await repository.deleteEvent(
+      orgId.toUpperCase(),
+      eventId.toUpperCase(),
+      { kind: "admin", adminId: adminId.toUpperCase() },
+      NOW,
+    );
 
     await expect(
       prisma.auditLog.findMany({ where: { actorId: adminId }, select: { actorId: true, resourceId: true } }),
@@ -232,7 +246,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const managerId = await addMember(orgId, "manager");
     const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
 
-    await repository.deleteEvent(orgId, eventId, { kind: "manager" });
+    await repository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
 
     // Only the Admin is audited (Privacy Policy, section 7)
     await expect(
@@ -253,7 +267,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     });
 
     await expect(
-      repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }),
+      repository.deleteEvent(orgId, eventId, { kind: "admin", adminId }, NOW),
     ).rejects.toThrow("audit write failed");
 
     // Inside the transaction the Event was already gone: the rollback brought it back
@@ -269,7 +283,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const adminId = await addAdmin();
     const eventId = eventIdOf(await repository.createEvent(orgA, managerA, DATA, NOW));
 
-    const result = await repository.deleteEvent(orgB, eventId, { kind: "admin", adminId });
+    const result = await repository.deleteEvent(orgB, eventId, { kind: "admin", adminId }, NOW);
 
     // A deletion that did not happen is not audited
     expect(result).toEqual({ ok: false, reason: "not-found" });
@@ -294,7 +308,7 @@ describe("PrismaEventRepository.deleteEvent", () => {
     const chat = await prisma.conversation.findUniqueOrThrow({ where: { eventId } });
     await prisma.message.create({ data: { conversationId: chat.id, authorId: managerId, body: "hola" } });
 
-    await repository.deleteEvent(orgId, eventId, { kind: "manager" });
+    await repository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
 
     return { eventId, chatId: chat.id, feedbackId: feedback.id };
   }
@@ -366,6 +380,86 @@ describe("PrismaEventRepository.approveSpot", () => {
       );
       await prisma.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_reject_chat_participant()");
     }
+  });
+});
+
+// What the contract cannot see: a notify that fails halfway. Only Postgres has a
+// transaction to roll back
+describe("PrismaEventRepository when notify fails", () => {
+  // The real notify writes its row with the tx it gets, then the failure: if the
+  // row stays, it was written outside the action's transaction
+  const failingRepository = new PrismaEventRepository(prisma, {
+    notify: async (tx, input) => {
+      await notify(tx, input);
+      throw new Error("notify failed");
+    },
+  });
+
+  it("approveSpot leaves the request pending, nobody in the chat and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "pending");
+
+    await expect(failingRepository.approveSpot(orgId, eventId, athleteId, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.mySpotRequest).toBe("pending");
+    await expect(chatParticipant(eventId, athleteId)).resolves.toBeNull();
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("cancelEvent leaves the Event not cancelled and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    await expect(failingRepository.cancelEvent(orgId, eventId, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.cancelledAt).toBeNull();
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("updateEvent leaves the old data and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    // A new title: saving the same data tells nobody, and notify would never run
+    await expect(
+      failingRepository.updateEvent(orgId, eventId, { ...DATA, title: "Series en pista" }, NOW),
+    ).rejects.toThrow("notify failed");
+
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.title).toBe("Rodaje suave");
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+
+  it("deleteEvent leaves the Event with its Spot Requests and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "approved");
+
+    await expect(
+      failingRepository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW),
+    ).rejects.toThrow("notify failed");
+
+    // A deleted Event would give a null view, and the cascade a missing Spot Request
+    const view = await repository.getEventForMember(orgId, eventId, athleteId);
+    expect(view?.mySpotRequest).toBe("approved");
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
   });
 });
 
