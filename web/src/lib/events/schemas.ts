@@ -82,11 +82,11 @@ const feedbackBodySchema = z
   .min(1, "El Feedback no puede estar vacío")
   .max(2000, "El Feedback no puede superar los 2000 caracteres");
 
-// The Manager who writes comes from the session. Zod cannot check the rest:
-// createFeedback (feedback-repository) does it in its transaction. The Event has a
-// Session, has started and is not cancelled; the Athlete was approved, is still in
-// the club and has health consent. At most one Feedback per Event, Athlete and
-// Manager: the unique index answers duplicate
+// The Manager who writes comes from the login session. Zod cannot check the rest:
+// createFeedback (feedback-repository) does it in its transaction. The Event is
+// linked to a Template Session, has started and is not cancelled; the Athlete was
+// approved, is still in the club and has health consent. At most one Feedback per
+// Event, Athlete and Manager: the unique index answers duplicate
 export const createFeedbackSchema = z.object({
   eventId: idSchema,
   // The Athlete who receives it

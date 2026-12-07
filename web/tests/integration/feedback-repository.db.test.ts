@@ -41,7 +41,7 @@ async function addMember(orgId: string, role: "manager" | "athlete"): Promise<st
   return user.id;
 }
 
-// An Event with a Session that already started, where the Athlete has an approved spot
+// An Event linked to a Template Session that already started, where the Athlete has an approved spot
 async function addStartedEvent(orgId: string, athleteId: string): Promise<string> {
   const session = await prisma.trainingSession.create({
     data: { orgId, origin: "template", sessionType: "rodaje", scheduledAt: STARTS_AT },
@@ -54,7 +54,7 @@ async function addStartedEvent(orgId: string, athleteId: string): Promise<string
 }
 
 // What Feedback needs: a club with its Manager, and an Athlete with an approved spot in an
-// Event with a Session that already started
+// Event linked to a Template Session that already started
 async function createScene(): Promise<Scene> {
   const club = await prisma.organization.create({
     data: { name: `${PREFIX}${count++}`, timezone: "Europe/Madrid" },
@@ -136,7 +136,7 @@ describe("PrismaFeedbackRepository.createFeedback", () => {
   });
 
   // Each refusal breaks its own condition and the next one in the order: the first one wins
-  it("refuses a cancelled Event, even without a Session", async () => {
+  it("refuses a cancelled Event, even without a Template Session", async () => {
     const { managerId, athleteId, eventId } = await createScene();
     await prisma.event.update({ where: { id: eventId }, data: { cancelledAt: STARTS_AT, sessionId: null } });
 
@@ -146,7 +146,7 @@ describe("PrismaFeedbackRepository.createFeedback", () => {
     expect(await prisma.feedback.count({ where: { athleteId } })).toBe(0);
   });
 
-  it("refuses an Event without a Session, even if it has not started", async () => {
+  it("refuses an Event without a Template Session, even if it has not started", async () => {
     const { managerId, athleteId, eventId } = await createScene();
     await prisma.event.update({ where: { id: eventId }, data: { sessionId: null, startsAt: LATER } });
 

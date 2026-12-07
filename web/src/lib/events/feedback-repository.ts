@@ -1,13 +1,15 @@
-// Feedback: a Manager's comment to one Athlete about an Event with a Session (#348).
-// Health data: never in logs, SSE or notifications, which carry only ids.
+// Feedback: a Manager's comment to one Athlete about an Event linked to a Template Session
+// (#348). Health data: never in logs, SSE or notifications, which carry only ids.
 //
 // Owner of the feedback table: creating and reading Feedback goes only through this
 // module (createFeedback, getFeedbackForManager, getFeedbackForAthlete), never through
-// tx.feedback directly, because the permissions on the data, the audit and the locks
-// live here. Left as they are: the health data purge (purgeHealthData), the purge of
-// expired clubs and the GDPR export. The purges delete in bulk and the export only reads
-// the Feedback the user received. If editing and deleting Feedback are approved, they go
-// in this module.
+// tx.feedback directly, because the checks on the Athlete (spot, club, consent), the audit
+// and the locks live here, in one transaction. The role of who writes or reads is checked
+// by the caller. Left as they are: the health data purge (purgeHealthData), the purge of
+// expired clubs, the GDPR export and the demo seed (seed/feedback.ts). The purges delete
+// in bulk, the export only reads the Feedback the user received and the seed writes demo
+// data with nobody acting in the app. If editing and deleting Feedback are approved, they
+// go in this module.
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { recordAudit as realRecordAudit } from "@/lib/gdpr/audit";
@@ -30,6 +32,7 @@ export type CreateFeedbackResult =
       reason:
         | "not-found"
         | "cancelled"
+        // The Event is not linked to a Template Session (events.session_id), not the login session
         | "no-session"
         | "not-started"
         | "not-approved"
@@ -75,7 +78,7 @@ async function checkEventAdmitsFeedback(
   if (events[0].cancelledAt !== null) {
     return { ok: false, reason: "cancelled" };
   }
-  // Only an Event with a Session can have Feedback
+  // Only an Event linked to a Template Session can have Feedback
   if (events[0].sessionId === null) {
     return { ok: false, reason: "no-session" };
   }
@@ -86,6 +89,9 @@ async function checkEventAdmitsFeedback(
   return { ok: true, orgId: events[0].orgId };
 }
 
+// Known limit (#238): the callers (createFeedbackAction, getEventFeedback) check the Manager's
+// role before the transaction, as in #251. A Manager who loses the role in between still
+// writes or reads that once, and the audit row records them as manager
 export class PrismaFeedbackRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
   constructor(
@@ -148,10 +154,10 @@ export class PrismaFeedbackRepository {
         if (athletes[0].healthConsentAt === null) {
           return { ok: false, reason: "no-consent" };
         }
-        // Known limit: the foreign key on manager_id locks the Manager's row (FOR KEY SHARE) while
-        // this transaction holds the Event. If that Manager deletes their account at that very moment
-        // and created this Event, the deletion locks users first and then the Event (SET NULL of
-        // created_by, ADR 0004): Postgres aborts one of the two (40P01) and nothing is lost
+        // Known limit (#238): the foreign key on manager_id locks the Manager's row (FOR KEY SHARE)
+        // while this transaction holds the Event. If that Manager deletes their account at that very
+        // moment and created this Event, the deletion locks users first and then the Event (SET NULL
+        // of created_by, ADR 0004): Postgres aborts one of the two (40P01) and nothing is lost
         const feedback = await tx.feedback.create({
           data: { eventId: input.eventId, athleteId: input.athleteId, managerId, body: input.body },
           select: { id: true },
@@ -237,11 +243,11 @@ export class PrismaFeedbackRepository {
     );
   }
 
-  // athleteId comes from the session: the Athlete reads only the Feedback they received.
+  // athleteId comes from the login session: the Athlete reads only the Feedback they received.
   // The Event is not checked, unlike in the Manager's read: an Event that does not admit Feedback
-  // has none. Feedback needs a started Event with a Session; once started, the Event cannot be
-  // cancelled or edited, and its Session cannot be deleted while the Event is not cancelled.
-  // A deleted Event leaves event_id null, so no Feedback matches its id
+  // has none. Feedback needs a started Event linked to a Template Session; once started, the
+  // Event cannot be cancelled or edited, and its Session cannot be deleted while the Event is not
+  // cancelled. A deleted Event leaves event_id null, so no Feedback matches its id
   async getFeedbackForAthlete(athleteId: string, eventId: string): Promise<AthleteFeedbackView[]> {
     const rows = await this.db.feedback.findMany({
       where: { eventId, athleteId },
