@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import {
+  addCalendarDays,
+  clubDateOf,
+  clubDateTimeOf,
+  clubDateTimeToUtc,
+  clubMidnightToUtc,
+  clubWeekMonday,
+  clubWeeksWindow,
+} from "@/lib/time/club-time";
 
 describe("clubDateOf", () => {
   it("gives the club's calendar date, not the UTC one", () => {
@@ -43,6 +51,69 @@ describe("clubMidnightToUtc", () => {
       new Date("2026-04-04T13:00:00Z"),
     );
   });
+
+  it("gives the first time of the day when the day has no 00:00", () => {
+    // Santiago starts summer time at 04:00 UTC on Sunday 6 Sep 2026: the clock jumps from
+    // 23:59:59 on Saturday (UTC-4) to 01:00 on Sunday (UTC-3), so 00:00 never happens.
+    // Same rule as a time that does not exist: 01:00 on Sunday, not a time on Saturday
+    expect(clubMidnightToUtc({ year: 2026, month: 9, day: 6 }, "America/Santiago")).toEqual(
+      new Date("2026-09-06T04:00:00Z"),
+    );
+  });
+});
+
+describe("clubDateTimeToUtc", () => {
+  it("gives the UTC instant of that wall-clock time in the club", () => {
+    // 10 Dec 2026: winter time, Madrid is UTC+1, so 18:30 in Madrid is 17:30 UTC
+    expect(clubDateTimeToUtc("2026-12-10T18:30", "Europe/Madrid")).toEqual(new Date("2026-12-10T17:30:00Z"));
+  });
+
+  it("uses summer time in summer", () => {
+    // 15 Jul 2026: summer time, Madrid is UTC+2, so 18:30 in Madrid is 16:30 UTC
+    expect(clubDateTimeToUtc("2026-07-15T18:30", "Europe/Madrid")).toEqual(new Date("2026-07-15T16:30:00Z"));
+  });
+
+  it("moves a time that does not exist one hour later", () => {
+    // Sunday 29 Mar 2026: at 02:00 the clock jumps to 03:00, so 02:30 never happens in Madrid.
+    // Decided in #327: it becomes 03:30, summer time (UTC+2), that is 01:30 UTC
+    expect(clubDateTimeToUtc("2026-03-29T02:30", "Europe/Madrid")).toEqual(new Date("2026-03-29T01:30:00Z"));
+  });
+
+  it("takes the second one when a time happens twice", () => {
+    // Sunday 25 Oct 2026: at 03:00 summer time the clock goes back to 02:00, so 02:30 happens
+    // twice: at 00:30 UTC (UTC+2) and at 01:30 UTC (UTC+1). Decided in #327: the second one
+    expect(clubDateTimeToUtc("2026-10-25T02:30", "Europe/Madrid")).toEqual(new Date("2026-10-25T01:30:00Z"));
+  });
+
+  it("moves a time that does not exist one hour later also west of UTC", () => {
+    // Sunday 8 Mar 2026: at 02:00 (UTC-5) the clock jumps to 03:00 (UTC-4), so 02:30 never
+    // happens in New York. Same rule as in Madrid: it becomes 03:30 (UTC-4), that is 07:30 UTC
+    expect(clubDateTimeToUtc("2026-03-08T02:30", "America/New_York")).toEqual(new Date("2026-03-08T07:30:00Z"));
+  });
+
+  it("takes the second one when a time happens twice also west of UTC", () => {
+    // Sunday 1 Nov 2026: at 02:00 (UTC-4) the clock goes back to 01:00 (UTC-5), so 01:30 happens
+    // twice: at 05:30 UTC (UTC-4) and at 06:30 UTC (UTC-5). Same rule as in Madrid: the second one
+    expect(clubDateTimeToUtc("2026-11-01T01:30", "America/New_York")).toEqual(new Date("2026-11-01T06:30:00Z"));
+  });
+});
+
+describe("clubDateTimeOf", () => {
+  it("gives the club's wall-clock time in the edit form's format", () => {
+    // 23:30 UTC on 31 Dec 2026 is already 00:30 on New Year's Day in Madrid (UTC+1):
+    // the club's date, midnight as "00" and not "24", and zeros in front
+    expect(clubDateTimeOf(new Date("2026-12-31T23:30:00Z"), "Europe/Madrid")).toBe("2027-01-01T00:30");
+  });
+
+  it("gives back what the Manager saved, so the edit form shows it again", () => {
+    const roundTrip = (dateTime: string) => clubDateTimeOf(clubDateTimeToUtc(dateTime, "Europe/Madrid"), "Europe/Madrid");
+    expect(roundTrip("2026-12-10T18:30")).toBe("2026-12-10T18:30");
+    expect(roundTrip("2026-07-15T18:30")).toBe("2026-07-15T18:30");
+    // Saved as the second 02:30, which is also 02:30 on the wall clock
+    expect(roundTrip("2026-10-25T02:30")).toBe("2026-10-25T02:30");
+    // The only one that changes: 02:30 did not exist, so the form shows the 03:30 that was saved
+    expect(roundTrip("2026-03-29T02:30")).toBe("2026-03-29T03:30");
+  });
 });
 
 describe("addCalendarDays", () => {
@@ -61,5 +132,27 @@ describe("invalid time zone", () => {
     // A club with organization.timezone written wrong must not go unnoticed (#145)
     expect(() => clubDateOf(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
     expect(() => clubMidnightToUtc({ year: 2026, month: 10, day: 26 }, "Madrid")).toThrow(RangeError);
+    expect(() => clubWeekMonday(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
+  });
+});
+
+describe("clubWeekMonday and clubWeeksWindow", () => {
+  it("finds the Monday of the club week and rejects invalid dates", () => {
+    // 23:30 UTC on Sunday 25 Oct is already Monday 26 Oct in Europe/Madrid
+    expect(clubWeekMonday(new Date("2026-10-25T23:30:00Z"), "Europe/Madrid")).toEqual({
+      year: 2026,
+      month: 10,
+      day: 26,
+    });
+    expect(() => clubWeekMonday(new Date("invalid"), "Europe/Madrid")).toThrow(TypeError);
+  });
+
+  it("computes a 6-week [start, end) window across a DST transition", () => {
+    // Friday 2026-12-04 in Europe/Madrid: Monday 2026-11-30; 6 weeks start Monday 2026-10-26 (CET)
+    expect(clubWeeksWindow(new Date("2026-12-04T12:00:00Z"), "Europe/Madrid", 6)).toEqual({
+      start: new Date("2026-10-25T23:00:00Z"),
+      end: new Date("2026-12-06T23:00:00Z"),
+    });
+    expect(() => clubWeeksWindow(new Date("2026-12-04T12:00:00Z"), "Europe/Madrid", 0)).toThrow(TypeError);
   });
 });
