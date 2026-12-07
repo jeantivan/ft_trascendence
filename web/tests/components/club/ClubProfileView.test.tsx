@@ -51,6 +51,7 @@ describe("ClubProfileView", () => {
     expect(screen.getByText("14")).toBeInTheDocument();
     expect(screen.getByText("Frecuencia semanal")).toBeInTheDocument();
     expect(screen.getByText("2,5")).toBeInTheDocument();
+    expect(screen.getByText("Sesiones por semana (últimas 6 semanas)")).toBeInTheDocument();
   });
 
   it("links directly to /settings?tab=privacidad on the viewer's own profile and uses runner fallback", () => {

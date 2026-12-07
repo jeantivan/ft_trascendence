@@ -28,7 +28,7 @@ function buildStatTiles(stats: ClubProfileStats) {
     {
       label: "Frecuencia semanal",
       value: stats.weeklyFrequency.toLocaleString("es-ES", { maximumFractionDigits: 1 }),
-      hint: "Sesiones/sem (últimas 6 semanas)",
+      hint: "Sesiones por semana (últimas 6 semanas)",
     },
   ];
 }
