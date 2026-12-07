@@ -123,27 +123,32 @@ describe("Feedback view contracts", () => {
     >();
   });
 
-  it("ManagerFeedbackView always has its Event and no author: it is always the Manager", () => {
+  it("ManagerFeedbackView is one Athlete who can receive Feedback, with the Manager's own or null", () => {
+    // This Manager already wrote to this Athlete
     const written: ManagerFeedbackView = {
-      id: "00000000-0000-4000-8000-000000000301",
-      eventId: EVENT_ID,
       athleteId: "00000000-0000-4000-8000-000000000023",
       athleteNick: "ana",
-      body,
-      createdAt: new Date("2026-11-14T12:00:00Z"),
+      feedback: {
+        id: "00000000-0000-4000-8000-000000000301",
+        body,
+        createdAt: new Date("2026-11-14T12:00:00Z"),
+      },
     };
 
-    const withoutEvent: ManagerFeedbackView = {
-      ...written,
-      // @ts-expect-error the Manager reads it from the Event, so the Event exists
-      eventId: null,
+    // Not yet, so the page shows the form. An Athlete without a nick gets ""
+    const notYet: ManagerFeedbackView = {
+      athleteId: "00000000-0000-4000-8000-000000000024",
+      athleteNick: "",
+      feedback: null,
     };
 
-    for (const view of [written, withoutEvent]) {
+    for (const view of [written, notYet]) {
       expect(view).toBeDefined();
     }
-    expectTypeOf<keyof ManagerFeedbackView>().toEqualTypeOf<
-      "id" | "eventId" | "athleteId" | "athleteNick" | "body" | "createdAt"
+    // No eventId: the Manager reads it from the Event's page. No author: it is always the Manager
+    expectTypeOf<keyof ManagerFeedbackView>().toEqualTypeOf<"athleteId" | "athleteNick" | "feedback">();
+    expectTypeOf<keyof NonNullable<ManagerFeedbackView["feedback"]>>().toEqualTypeOf<
+      "id" | "body" | "createdAt"
     >();
   });
 });
