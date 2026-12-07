@@ -36,30 +36,52 @@ import {
   normalizeSessionLogExtra,
   type SessionLogExtra,
 } from "./schemas";
-import type {
-  AssignTrainingTemplateInput,
-  CreateCustomizedSessionInput,
-  CreateFreeSessionInput,
-  CreateFreeSessionWithLogInput,
-  CreateSessionLogInput,
-  CreateTrainingTemplateInput,
-  CustomizedSessionCreateCallback,
-  FreeSessionWithLogData,
-  SessionLogData,
-  SessionLogDeleteCallback,
-  SessionLogMutationCallback,
-  TrainingAssignCallback,
-  TrainingMutationCallback,
-  TrainingRepository,
-  TrainingSessionData,
-  TrainingSessionMutationCallback,
-  TrainingSessionMutationTarget,
-  TrainingTemplateData,
-  UpdateFreeSessionInput,
-  UpdateManagerSessionInput,
-  UpdateSessionLogInput,
-  UpdateTrainingTemplateInput,
+import {
+  DEFAULT_SESSION_LOG_LIST_LIMIT,
+  MAX_SESSION_LOG_LIST_LIMIT,
+  type AssignTrainingTemplateInput,
+  type CreateCustomizedSessionInput,
+  type CreateFreeSessionInput,
+  type CreateFreeSessionWithLogInput,
+  type CreateSessionLogInput,
+  type CreateTrainingTemplateInput,
+  type CustomizedSessionCreateCallback,
+  type FreeSessionWithLogData,
+  type GetOwnSessionLogInput,
+  type GetSessionLogForAthleteInput,
+  type GetSessionLogForManagerInput,
+  type ListAthleteSessionLogsInput,
+  type ListOwnSessionLogsInput,
+  type ListSessionLogsForSessionInput,
+  type SessionLogBeforeUpdateCallback,
+  type SessionLogData,
+  type SessionLogDeleteCallback,
+  type SessionLogMutationCallback,
+  type SessionLogPreviousVolumeState,
+  type SessionLogReadCallback,
+  type SessionLogUpdateCallback,
+  type TrainingAssignCallback,
+  type TrainingMutationCallback,
+  type TrainingRepository,
+  type TrainingSessionData,
+  type TrainingSessionMutationCallback,
+  type TrainingSessionMutationTarget,
+  type TrainingTemplateData,
+  type UpdateFreeSessionInput,
+  type UpdateManagerSessionInput,
+  type UpdateSessionLogInput,
+  type UpdateTrainingTemplateInput,
 } from "./types";
+
+function normalizeSessionLogListLimit(limit?: number): number {
+  if (limit === undefined) {
+    return DEFAULT_SESSION_LOG_LIST_LIMIT;
+  }
+  if (!Number.isInteger(limit) || limit < 1) {
+    return 1;
+  }
+  return Math.min(limit, MAX_SESSION_LOG_LIST_LIMIT);
+}
 
 type PrismaTemplateWithSessions = {
   id: string;
@@ -186,13 +208,16 @@ interface LockedUserHealthConsent {
   healthConsentVersion: number | null;
 }
 
-// Locks the User row FOR NO KEY UPDATE before locking sessions/session_logs:
+// Locks the Athlete's User row FOR NO KEY UPDATE before locking sessions/session_logs:
 // - Keeps lock order users -> sessions -> session_logs, matching purgeHealthData and deleteAccount.
 // - Conflicts with FOR UPDATE in purgeHealthData / withdrawHealthConsent / giveHealthConsent so
 //   health writes and consent withdrawals/purges serialize cleanly without orphaned health data.
+// - Serializes concurrent SessionLog writes and deletes by the same Athlete so calculateVolumeTrend
+//   inside afterWrite always observes earlier committed mutations and never misses or falsely fires
+//   a Volume Alert.
 // - Compatible with FOR KEY SHARE taken by notification inserts (users FK), avoiding deadlocks
 //   with Manager session updates/deletes that hold sessions FOR UPDATE and notify the Athlete.
-async function lockUserHealthConsent(
+async function lockAthleteForSessionLogWrite(
   tx: Prisma.TransactionClient,
   userId: string
 ): Promise<LockedUserHealthConsent> {
@@ -721,12 +746,12 @@ export class PrismaTrainingRepository implements TrainingRepository {
     return membership?.role ?? null;
   }
 
-  async findOtherManagerIds(
+  private async queryManagerIds(
     orgId: string,
-    excludeUserId: string,
+    excludeUserId?: string,
     tx?: Prisma.TransactionClient
   ): Promise<string[]> {
-    if (!isDbId(orgId) || !isDbId(excludeUserId)) {
+    if (!isDbId(orgId) || (excludeUserId !== undefined && !isDbId(excludeUserId))) {
       return [];
     }
     const client = tx ?? this.db;
@@ -734,11 +759,29 @@ export class PrismaTrainingRepository implements TrainingRepository {
       where: {
         orgId: normalizeId(orgId),
         role: "manager",
-        userId: { not: normalizeId(excludeUserId) },
+        ...(excludeUserId !== undefined
+          ? { userId: { not: normalizeId(excludeUserId) } }
+          : {}),
       },
       select: { userId: true },
+      orderBy: { userId: "asc" },
     });
     return managers.map((m) => m.userId);
+  }
+
+  async findOtherManagerIds(
+    orgId: string,
+    excludeUserId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<string[]> {
+    return this.queryManagerIds(orgId, excludeUserId, tx);
+  }
+
+  async findManagerIds(
+    orgId: string,
+    tx?: Prisma.TransactionClient
+  ): Promise<string[]> {
+    return this.queryManagerIds(orgId, undefined, tx);
   }
 
   async findById(id: string): Promise<TrainingTemplateData | null> {
@@ -1396,7 +1439,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
   async deleteFreeSession(
     orgId: string,
     athleteId: string,
-    sessionId: string
+    sessionId: string,
+    afterDelete?: SessionLogDeleteCallback
   ): Promise<void> {
     if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
@@ -1406,6 +1450,11 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const normalizedSessionId = normalizeId(sessionId);
 
     await this.db.$transaction(async (tx) => {
+      // Lock Athlete's User row FOR NO KEY UPDATE first (users -> sessions -> session_logs)
+      // so concurrent deleteFreeSession (cascading SessionLog) + create/updateSessionLog
+      // serialize and never produce false Volume Alerts.
+      await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
+
       const session = await resolveAthleteWritableFreeSession(
         tx,
         normalizedOrgId,
@@ -1413,10 +1462,29 @@ export class PrismaTrainingRepository implements TrainingRepository {
         normalizedSessionId
       );
 
+      // Data minimization: select only id (never rpe or extra) so deleting a logged
+      // Free Session can notify Managers of the cascaded SessionLog removal (#143).
+      const existingLog = await tx.sessionLog.findUnique({
+        where: {
+          sessionId_athleteId: {
+            sessionId: session.id,
+            athleteId: normalizedAthleteId,
+          },
+        },
+        select: { id: true },
+      });
+
       // SessionLog cascades via ON DELETE CASCADE: Athletes own both their Free Sessions and metrics.
       await tx.trainingSession.delete({
         where: { id: session.id },
       });
+
+      if (existingLog) {
+        await afterDelete?.(
+          { sessionLogId: existingLog.id, sessionId: session.id },
+          tx
+        );
+      }
     });
   }
 
@@ -1449,10 +1517,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const grantHealthConsent = input.grantHealthConsent === true;
 
     return this.db.$transaction(async (tx) => {
-      const lockedUser =
-        requiresHealthData || grantHealthConsent
-          ? await lockUserHealthConsent(tx, normalizedAthleteId)
-          : null;
+      const lockedUser = await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
 
       const session = await lockSessionForLog(
         tx,
@@ -1566,7 +1631,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
     athleteId: string,
     sessionId: string,
     input: UpdateSessionLogInput,
-    afterWrite?: SessionLogMutationCallback
+    afterWrite?: SessionLogUpdateCallback,
+    beforeWrite?: SessionLogBeforeUpdateCallback
   ): Promise<SessionLogData> {
     if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
@@ -1587,10 +1653,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const grantHealthConsent = input.grantHealthConsent === true;
 
     return this.db.$transaction(async (tx) => {
-      const lockedUser =
-        requiresHealthData || grantHealthConsent
-          ? await lockUserHealthConsent(tx, normalizedAthleteId)
-          : null;
+      const lockedUser = await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
 
       const session = await lockSessionForLog(
         tx,
@@ -1605,10 +1668,18 @@ export class PrismaTrainingRepository implements TrainingRepository {
           id: string;
           completed: boolean;
           rpe: number | null;
+          distanceM: number | null;
+          performedAt: Date;
           extra: unknown;
         }>
       >`
-        SELECT id, completed, rpe, extra
+        SELECT
+          id,
+          completed,
+          rpe,
+          distance_m AS "distanceM",
+          performed_at AS "performedAt",
+          extra
         FROM session_logs
         WHERE session_id = ${session.id}::uuid
           AND athlete_id = ${normalizedAthleteId}::uuid
@@ -1622,6 +1693,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
       const nextCompleted =
         input.completed !== undefined ? input.completed : lockedLog.completed;
       const nextRpe = input.rpe !== undefined ? input.rpe : lockedLog.rpe;
+      const nextDistanceM =
+        input.distanceM !== undefined ? input.distanceM : lockedLog.distanceM;
       const nextExtra =
         normalizedExtra !== undefined
           ? normalizedExtra
@@ -1638,6 +1711,33 @@ export class PrismaTrainingRepository implements TrainingRepository {
         grantHealthConsent,
       });
 
+      const resolvedPerformedAt =
+        input.performedAt !== undefined
+          ? await resolvePerformedAt(
+              tx,
+              normalizedOrgId,
+              input.performedAt,
+              () => new Date()
+            )
+          : lockedLog.performedAt;
+
+      const previous: SessionLogPreviousVolumeState = {
+        completed: lockedLog.completed,
+        distanceM: lockedLog.distanceM,
+        performedAt: lockedLog.performedAt,
+      };
+
+      await beforeWrite?.(
+        {
+          athleteId: normalizedAthleteId,
+          completed: nextCompleted,
+          distanceM: nextDistanceM,
+          performedAt: resolvedPerformedAt,
+        },
+        previous,
+        tx
+      );
+
       const data: Prisma.SessionLogUpdateInput = {};
       if (input.completed !== undefined) {
         data.completed = input.completed;
@@ -1652,12 +1752,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
         data.durationS = input.durationS;
       }
       if (input.performedAt !== undefined) {
-        data.performedAt = await resolvePerformedAt(
-          tx,
-          normalizedOrgId,
-          input.performedAt,
-          () => new Date()
-        );
+        data.performedAt = resolvedPerformedAt;
       }
       if (normalizedExtra !== undefined) {
         data.extra =
@@ -1674,7 +1769,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       });
 
       const logData = toSessionLogData(updated);
-      await afterWrite?.(logData, tx);
+      await afterWrite?.(logData, tx, previous);
       return logData;
     });
   }
@@ -1693,6 +1788,11 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const normalizedSessionId = normalizeId(sessionId);
 
     await this.db.$transaction(async (tx) => {
+      // Lock Athlete's User row FOR NO KEY UPDATE first (users -> sessions -> session_logs)
+      // so concurrent deleteSessionLog + create/updateSessionLog serialize and never produce
+      // false Volume Alerts from a concurrently deleted log.
+      await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
+
       const session = await lockSessionForLog(
         tx,
         normalizedOrgId,
@@ -1759,10 +1859,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
     const grantHealthConsent = input.log.grantHealthConsent === true;
 
     return this.db.$transaction(async (tx) => {
-      const lockedUser =
-        requiresHealthData || grantHealthConsent
-          ? await lockUserHealthConsent(tx, normalizedAthleteId)
-          : null;
+      const lockedUser = await lockAthleteForSessionLogWrite(tx, normalizedAthleteId);
 
       // Verify organization exists before mutating consent or creating rows.
       const scheduledAt = await resolveClubScheduledAt(
@@ -1820,6 +1917,268 @@ export class PrismaTrainingRepository implements TrainingRepository {
       await afterWrite?.(log, tx);
       return { session, log };
     });
+  }
+
+  async getSessionLogForManager(
+    input: GetSessionLogForManagerInput,
+    afterRead: SessionLogReadCallback
+  ): Promise<SessionLogData | null> {
+    const { orgId, sessionId, athleteId } = input;
+    if (
+      !isDbId(orgId) ||
+      !isDbId(sessionId) ||
+      (athleteId !== undefined && !isDbId(athleteId))
+    ) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const normalizedAthleteId =
+      athleteId !== undefined ? normalizeId(athleteId) : undefined;
+
+    return this.db.$transaction(async (tx) => {
+      const session = await tx.trainingSession.findUnique({
+        where: { id: normalizedSessionId },
+        select: { id: true, orgId: true, origin: true, athleteId: true },
+      });
+      if (!session || normalizeId(session.orgId) !== normalizedOrgId) {
+        throw new TrainingNotFoundError();
+      }
+
+      let targetAthleteId: string;
+      if (session.origin === "free" || session.origin === "customized") {
+        if (session.athleteId === null) {
+          throw new TrainingNotFoundError();
+        }
+        const ownerId = normalizeId(session.athleteId);
+        if (normalizedAthleteId !== undefined && normalizedAthleteId !== ownerId) {
+          throw new TrainingNotFoundError();
+        }
+        targetAthleteId = ownerId;
+      } else {
+        if (session.athleteId !== null) {
+          throw new TrainingNotFoundError();
+        }
+        if (normalizedAthleteId === undefined) {
+          throw new TrainingValidationError(
+            "Debes indicar el Athlete para consultar el registro de una sesión de grupo"
+          );
+        }
+        targetAthleteId = normalizedAthleteId;
+      }
+
+      if (!(await isActiveClubAthlete(tx, normalizedOrgId, targetAthleteId))) {
+        throw new TrainingNotFoundError();
+      }
+
+      const row = await tx.sessionLog.findUnique({
+        where: {
+          sessionId_athleteId: {
+            sessionId: session.id,
+            athleteId: targetAthleteId,
+          },
+        },
+      });
+      const log = row ? toSessionLogData(row) : null;
+      await afterRead(log ? [log] : [], tx);
+      return log;
+    });
+  }
+
+  async getSessionLogForAthlete(
+    input: GetSessionLogForAthleteInput
+  ): Promise<SessionLogData | null> {
+    const { orgId, athleteId, sessionId } = input;
+    if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const normalizedSessionId = normalizeId(sessionId);
+
+    const session = await this.db.trainingSession.findUnique({
+      where: { id: normalizedSessionId },
+      select: {
+        id: true,
+        orgId: true,
+        origin: true,
+        groupId: true,
+        athleteId: true,
+      },
+    });
+    if (!session || normalizeId(session.orgId) !== normalizedOrgId) {
+      throw new TrainingNotFoundError();
+    }
+
+    if (session.origin === "free" || session.origin === "customized") {
+      if (
+        session.athleteId === null ||
+        normalizeId(session.athleteId) !== normalizedAthleteId
+      ) {
+        throw new TrainingNotFoundError();
+      }
+      const row = await this.db.sessionLog.findUnique({
+        where: {
+          sessionId_athleteId: {
+            sessionId: session.id,
+            athleteId: normalizedAthleteId,
+          },
+        },
+      });
+      return row ? toSessionLogData(row) : null;
+    }
+
+    if (session.athleteId !== null) {
+      throw new TrainingNotFoundError();
+    }
+
+    const existingRow = await this.db.sessionLog.findUnique({
+      where: {
+        sessionId_athleteId: {
+          sessionId: session.id,
+          athleteId: normalizedAthleteId,
+        },
+      },
+    });
+    if (existingRow) {
+      return toSessionLogData(existingRow);
+    }
+
+    if (session.groupId === null) {
+      throw new TrainingNotFoundError();
+    }
+    const member = await this.db.groupMember.findFirst({
+      where: {
+        groupId: session.groupId,
+        userId: normalizedAthleteId,
+        group: { orgId: normalizedOrgId },
+      },
+      select: { userId: true },
+    });
+    if (!member) {
+      throw new TrainingNotFoundError();
+    }
+    return null;
+  }
+
+  async getOwnSessionLog(
+    input: GetOwnSessionLogInput
+  ): Promise<SessionLogData | null> {
+    const { orgId, athleteId, sessionId } = input;
+    if (!isDbId(athleteId) || !isDbId(orgId) || !isDbId(sessionId)) {
+      return null;
+    }
+    const row = await this.db.sessionLog.findFirst({
+      where: {
+        sessionId: normalizeId(sessionId),
+        athleteId: normalizeId(athleteId),
+        session: { orgId: normalizeId(orgId) },
+      },
+    });
+    return row ? toSessionLogData(row) : null;
+  }
+
+  async listSessionLogsForSessionForManager(
+    input: ListSessionLogsForSessionInput,
+    afterRead: SessionLogReadCallback
+  ): Promise<SessionLogData[]> {
+    const { orgId, sessionId, limit } = input;
+    if (!isDbId(orgId) || !isDbId(sessionId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedSessionId = normalizeId(sessionId);
+    const take = normalizeSessionLogListLimit(limit);
+
+    return this.db.$transaction(async (tx) => {
+      const session = await tx.trainingSession.findUnique({
+        where: { id: normalizedSessionId },
+        select: { id: true, orgId: true, origin: true, athleteId: true },
+      });
+      if (!session || normalizeId(session.orgId) !== normalizedOrgId) {
+        throw new TrainingNotFoundError();
+      }
+
+      if (session.origin === "free" || session.origin === "customized") {
+        if (
+          session.athleteId === null ||
+          !(await isActiveClubAthlete(tx, normalizedOrgId, session.athleteId))
+        ) {
+          throw new TrainingNotFoundError();
+        }
+      } else if (session.athleteId !== null) {
+        throw new TrainingNotFoundError();
+      }
+
+      const rows = await tx.sessionLog.findMany({
+        where: {
+          sessionId: session.id,
+          athlete: {
+            memberships: {
+              some: {
+                orgId: normalizedOrgId,
+                role: "athlete",
+              },
+            },
+          },
+        },
+        orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+        take,
+      });
+      const logs = rows.map(toSessionLogData);
+      await afterRead(logs, tx);
+      return logs;
+    });
+  }
+
+  async listAthleteSessionLogsForManager(
+    input: ListAthleteSessionLogsInput,
+    afterRead: SessionLogReadCallback
+  ): Promise<SessionLogData[]> {
+    const { orgId, athleteId, limit } = input;
+    if (!isDbId(orgId) || !isDbId(athleteId)) {
+      throw new TrainingNotFoundError();
+    }
+    const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
+    const take = normalizeSessionLogListLimit(limit);
+
+    return this.db.$transaction(async (tx) => {
+      if (!(await isActiveClubAthlete(tx, normalizedOrgId, normalizedAthleteId))) {
+        throw new TrainingNotFoundError();
+      }
+
+      const rows = await tx.sessionLog.findMany({
+        where: {
+          athleteId: normalizedAthleteId,
+          session: { orgId: normalizedOrgId },
+        },
+        orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+        take,
+      });
+      const logs = rows.map(toSessionLogData);
+      await afterRead(logs, tx);
+      return logs;
+    });
+  }
+
+  async listOwnSessionLogs(
+    input: ListOwnSessionLogsInput
+  ): Promise<SessionLogData[]> {
+    const { athleteId, orgId, limit } = input;
+    if (!isDbId(athleteId) || (orgId !== undefined && !isDbId(orgId))) {
+      return [];
+    }
+    const take = normalizeSessionLogListLimit(limit);
+    const rows = await this.db.sessionLog.findMany({
+      where: {
+        athleteId: normalizeId(athleteId),
+        ...(orgId !== undefined ? { session: { orgId: normalizeId(orgId) } } : {}),
+      },
+      orderBy: [{ performedAt: "desc" }, { id: "asc" }],
+      take,
+    });
+    return rows.map(toSessionLogData);
   }
 }
 
