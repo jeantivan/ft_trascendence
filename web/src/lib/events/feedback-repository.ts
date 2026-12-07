@@ -264,3 +264,6 @@ export class PrismaFeedbackRepository {
     return feedback;
   }
 }
+
+// The one the Server Actions and the pages use, like eventRepository: the real client and dependencies
+export const feedbackRepository = new PrismaFeedbackRepository();
