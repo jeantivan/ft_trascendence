@@ -17,13 +17,13 @@ beforeEach(() => {
 
 describe("ClubSelector", () => {
   it("renders nothing when the user belongs to a single club", () => {
-    const { container } = render(<ClubSelector clubs={[CLUB_A]} currentOrgId={CLUB_A.orgId} />);
+    const { container } = render(<ClubSelector clubs={[CLUB_A]} currentOrgId={CLUB_A.orgId} path="/club" />);
 
     expect(container.firstChild).toBeNull();
   });
 
   it("shows the active club select with sm:w-72 wrapper and navigates with ?orgId on change", () => {
-    render(<ClubSelector clubs={[CLUB_A, CLUB_B]} currentOrgId={CLUB_A.orgId} />);
+    render(<ClubSelector clubs={[CLUB_A, CLUB_B]} currentOrgId={CLUB_A.orgId} path="/club" />);
 
     const select = screen.getByLabelText("Club activo") as HTMLSelectElement;
     expect(select.closest(".sm\\:w-72")).toHaveClass("sm:w-72");
@@ -32,5 +32,14 @@ describe("ClubSelector", () => {
     fireEvent.change(select, { target: { value: CLUB_B.orgId } });
 
     expect(push).toHaveBeenCalledWith(`/club?orgId=${CLUB_B.orgId}`);
+  });
+
+  // /events uses it too: the club changes, the page stays
+  it("navigates to the page it is given", () => {
+    render(<ClubSelector clubs={[CLUB_A, CLUB_B]} currentOrgId={CLUB_A.orgId} path="/events" />);
+
+    fireEvent.change(screen.getByLabelText("Club activo"), { target: { value: CLUB_B.orgId } });
+
+    expect(push).toHaveBeenCalledWith(`/events?orgId=${CLUB_B.orgId}`);
   });
 });

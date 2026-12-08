@@ -6,8 +6,17 @@ import { Select } from "@/components/ui/Select";
 import type { UserClub } from "@/lib/org/organization-repository";
 
 // Switches between the user's clubs through ?orgId=<id>; the page validates it on the server.
-// Shown only to members of more than one club (#219)
-export function ClubSelector({ clubs, currentOrgId }: { clubs: UserClub[]; currentOrgId: string }) {
+// Shown only to members of more than one club (#219). path: the page that shows it ("/club",
+// "/events"); no default, so a page that forgets it does not send the user to another page
+export function ClubSelector({
+  clubs,
+  currentOrgId,
+  path,
+}: {
+  clubs: UserClub[];
+  currentOrgId: string;
+  path: string;
+}) {
   const router = useRouter();
   if (clubs.length < 2) return null;
 
@@ -18,7 +27,7 @@ export function ClubSelector({ clubs, currentOrgId }: { clubs: UserClub[]; curre
           id="club-selector"
           value={currentOrgId}
           options={clubs.map((club) => ({ value: club.orgId, label: club.name }))}
-          onChange={(event) => router.push(`/club?orgId=${encodeURIComponent(event.target.value)}`)}
+          onChange={(event) => router.push(`${path}?orgId=${encodeURIComponent(event.target.value)}`)}
         />
       </FormField>
     </div>
