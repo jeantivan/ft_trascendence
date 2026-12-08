@@ -61,7 +61,7 @@ const RECENT_DAYS = 28;
 export type TemplateSessionOption = { id: string; label: string };
 
 // What /events shows (#349)
-export type EventsPage =
+export type EventsPageData =
   | { status: "no-club" }
   // clubs feeds the selector; activeClub is the one shown. upcoming and recent: how many
   // spots are approved, never who (#2)
@@ -79,7 +79,7 @@ export type EventsPage =
     };
 
 // For /events. orgIdParam is the page's ?orgId=, as it arrives
-export async function getEventsPage(orgIdParam?: string | string[]): Promise<EventsPage> {
+export async function getEventsPage(orgIdParam?: string | string[]): Promise<EventsPageData> {
   // The clubs come from the memberships, never from ?orgId=: without one, the Admin
   // sees the empty page too
   const clubs = await getMyClubs();

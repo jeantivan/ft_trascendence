@@ -8,7 +8,8 @@ import { getEventsPage } from "@/lib/events/queries";
 import type { OrgRole } from "@/lib/permissions/org-role";
 
 // One of the two sections. started: true in Recientes, so their cards have no spot buttons.
-// The sections come from getEventsPage with one now, so the page decides it, not each card
+// The sections come from getEventsPage with one now, so the page decides it, not each card.
+// nextId: the card that glows, or null in Recientes
 function EventSection({
   id,
   title,
@@ -17,6 +18,7 @@ function EventSection({
   timezone,
   role,
   started,
+  nextId,
 }: {
   id: string;
   title: string;
@@ -25,6 +27,7 @@ function EventSection({
   timezone: string;
   role: OrgRole;
   started: boolean;
+  nextId: string | null;
 }) {
   const headingId = `${id}-heading`;
   return (
@@ -41,7 +44,13 @@ function EventSection({
           {events.map((event) => (
             // key: how React tells the cards apart when the list changes
             <li key={event.id}>
-              <EventCard event={event} timezone={timezone} role={role} started={started} />
+              <EventCard
+                event={event}
+                timezone={timezone}
+                role={role}
+                started={started}
+                next={event.id === nextId}
+              />
             </li>
           ))}
         </ul>
@@ -60,6 +69,12 @@ export default async function EventsPage({
   const { orgId } = await searchParams;
   // As it arrives: getEventsPage takes the first value and checks it is one of the user's clubs
   const data = await getEventsPage(orgId);
+  // The next upcoming Event gets DESIGN.md's Kinetic Glow: the first of Próximos (they come
+  // in date order) that is not cancelled. undefined from find becomes null: none goes ahead
+  let nextId: string | null = null;
+  if (data.status === "ok") {
+    nextId = data.upcoming.find((event) => event.cancelledAt === null)?.id ?? null;
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-6">
@@ -97,6 +112,7 @@ export default async function EventsPage({
             timezone={data.timezone}
             role={data.role}
             started={false}
+            nextId={nextId}
           />
           <EventSection
             id="recent"
@@ -106,6 +122,7 @@ export default async function EventsPage({
             timezone={data.timezone}
             role={data.role}
             started={true}
+            nextId={null}
           />
         </>
       )}

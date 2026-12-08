@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import EventsPage from "@/app/(app)/events/page";
 import type { EventMemberView } from "@/lib/events/contracts";
-import { getEventsPage, type EventsPage as EventsPageData } from "@/lib/events/queries";
+import { getEventsPage, type EventsPageData } from "@/lib/events/queries";
 import type { UserClub } from "@/lib/org/organization-repository";
 
 const push = vi.hoisted(() => vi.fn());
@@ -121,6 +121,29 @@ describe("/events page", () => {
     expect(within(upcoming).getByText("No hay Events en las próximas 8 semanas")).toBeInTheDocument();
     const recent = screen.getByRole("region", { name: "Recientes" });
     expect(within(recent).getByText("No hubo Events en las últimas 4 semanas")).toBeInTheDocument();
+  });
+
+  // DESIGN.md's Kinetic Glow goes to the next upcoming Event: a cancelled one is not next,
+  // and nothing in Recientes is
+  it("makes only the next Event that goes ahead glow", async () => {
+    const cancelled = {
+      ...UPCOMING,
+      id: "66666666-6666-4666-8666-666666666666",
+      startsAt: new Date("2026-12-10T08:30:00.000Z"),
+      cancelledAt: new Date("2026-12-09T12:00:00.000Z"),
+    };
+    const later = { ...UPCOMING, id: "77777777-7777-4777-8777-777777777777", startsAt: new Date("2026-12-20T08:30:00.000Z") };
+    vi.mocked(getEventsPage).mockResolvedValue({ ...ATHLETE_PAGE, upcoming: [cancelled, UPCOMING, later] });
+
+    render(await EventsPage({ searchParams: Promise.resolve({}) }));
+
+    // Each <li> holds one card: the glow is on the card, its first child
+    const upcoming = within(screen.getByRole("region", { name: "Próximos" })).getAllByRole("listitem");
+    expect(upcoming[0].firstElementChild).not.toHaveClass("shadow-kinetic-glow");
+    expect(upcoming[1].firstElementChild).toHaveClass("shadow-kinetic-glow");
+    expect(upcoming[2].firstElementChild).not.toHaveClass("shadow-kinetic-glow");
+    const recent = within(screen.getByRole("region", { name: "Recientes" })).getByRole("listitem");
+    expect(recent.firstElementChild).not.toHaveClass("shadow-kinetic-glow");
   });
 
   // Only the Manager creates Events (event.write), with the Template Sessions getEventsPage

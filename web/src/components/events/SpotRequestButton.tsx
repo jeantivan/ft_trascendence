@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { requestSpotAction, withdrawSpotAction } from "@/lib/events/actions";
 
 // Which of the two buttons: the card picks it from the Athlete's Spot Request
-type SpotAction = "request" | "withdraw";
+export type SpotAction = "request" | "withdraw";
 
 // What changes between the two. Record<SpotAction, ...>: tsc asks for both
 const BUTTONS: Record<

@@ -30,7 +30,7 @@ describe("EventCard", () => {
   // The time on the club's clock, as the Manager typed it. Only how many are coming, never
   // who (#2), and no capacity: Events have none
   it("shows the title, the start on the club's clock, the place and how many are coming", () => {
-    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} />);
+    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.getByRole("heading", { level: 3, name: "Rodaje del domingo" })).toBeInTheDocument();
     expect(screen.getByText("dom 13 dic · 09:30")).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe("EventCard", () => {
   });
 
   it("writes one person coming in the singular", () => {
-    render(<EventCard event={{ ...EVENT, approvedCount: 1 }} timezone="Europe/Madrid" role="athlete" started={false} />);
+    render(<EventCard event={{ ...EVENT, approvedCount: 1 }} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.getByText("1 apuntado")).toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe("EventCard", () => {
     { spot: "approved", labels: ["Plaza Confirmada"], buttons: ["Retirar solicitud"] },
     { spot: "rejected", labels: ["Sin plaza"], buttons: [] },
   ] as const)("with a $spot Spot Request, shows the Athlete $labels and $buttons", ({ spot, labels, buttons }) => {
-    render(<EventCard event={{ ...EVENT, mySpotRequest: spot }} timezone="Europe/Madrid" role="athlete" started={false} />);
+    render(<EventCard event={{ ...EVENT, mySpotRequest: spot }} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     const shownLabels = SPOT_LABELS.filter((label) => screen.queryByText(label) !== null);
     expect(shownLabels).toEqual(labels);
@@ -63,7 +63,7 @@ describe("EventCard", () => {
 
   // Only the Athlete asks for a spot (spotRequest.request): the Manager has none in their club
   it("gives the Manager no spot buttons", () => {
-    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="manager" started={false} />);
+    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="manager" started={false} next={false} />);
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
@@ -76,7 +76,7 @@ describe("EventCard", () => {
       cancelledAt: new Date("2026-12-10T10:00:00.000Z"),
       mySpotRequest: "pending",
     };
-    render(<EventCard event={cancelled} timezone="Europe/Madrid" role="athlete" started={false} />);
+    render(<EventCard event={cancelled} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.getByText("Cancelado")).toBeInTheDocument();
     expect(screen.getByText("Plaza Solicitada")).toBeInTheDocument();
@@ -84,7 +84,7 @@ describe("EventCard", () => {
   });
 
   it("does not mark an Event that goes ahead as cancelled", () => {
-    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} />);
+    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.queryByText("Cancelado")).not.toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe("EventCard", () => {
   // Recientes: the label stays as a record of what happened, without buttons
   it("gives the Athlete no spot buttons once the Event has started", () => {
     render(
-      <EventCard event={{ ...EVENT, mySpotRequest: "approved" }} timezone="Europe/Madrid" role="athlete" started={true} />,
+      <EventCard event={{ ...EVENT, mySpotRequest: "approved" }} timezone="Europe/Madrid" role="athlete" started={true} next={false} />,
     );
 
     expect(screen.getByText("Plaza Confirmada")).toBeInTheDocument();

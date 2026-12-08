@@ -4,13 +4,14 @@ import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import type { SpotRequestStatus } from "@/generated/prisma/enums";
 import type { EventMemberView } from "@/lib/events/contracts";
+import { cn } from "@/lib/cn";
 import type { OrgRole } from "@/lib/permissions/org-role";
 import { formatEventTime } from "./format";
-import { SpotRequestButton } from "./SpotRequestButton";
+import { SpotRequestButton, type SpotAction } from "./SpotRequestButton";
 
 // What the Athlete sees for each state of their Spot Request (DESIGN.md, "Event & Spot
 // Request Module"). A Record: if a state is ever added, tsc points here
-const SPOT_STATES: Record<SpotRequestStatus, { badge: ReactNode; action: "request" | "withdraw" | null }> = {
+const SPOT_STATES: Record<SpotRequestStatus, { badge: ReactNode; action: SpotAction | null }> = {
   // As if there were none: the Athlete can ask again (CONTEXT.md)
   withdrawn: { badge: null, action: "request" },
   pending: {
@@ -53,12 +54,15 @@ export function EventCard({
   timezone,
   role,
   started,
+  next,
 }: {
   event: EventMemberView;
   timezone: string;
   role: OrgRole;
   // true in Recientes. From the page, not from a new Date() here: the same now as the sections
   started: boolean;
+  // true for the next upcoming Event: DESIGN.md's Kinetic Glow. The page picks it
+  next: boolean;
 }) {
   // No Spot Request is painted as a withdrawn one: no label, and the Athlete can ask
   const spot = SPOT_STATES[event.mySpotRequest ?? "withdrawn"];
@@ -69,20 +73,25 @@ export function EventCard({
   const canAct = role === "athlete" && !started && !cancelled;
 
   return (
-    <Card className="flex flex-col gap-2">
+    // cn joins the classes and leaves out false: without next, no glow
+    <Card className={cn("flex flex-col gap-2", next && "shadow-kinetic-glow")}>
       <div className="flex items-start justify-between gap-2">
         {/* h3: the sections Próximos and Recientes are the h2 */}
         <h3 className="font-heading text-headline-sm text-text-primary">{event.title}</h3>
         {/* Red, not a neutral grey: whoever had a spot must see it, so nobody turns up */}
         {cancelled && <Badge variant="destructive">Cancelado</Badge>}
       </div>
-      {/* dateTime: the exact instant, for the browser and screen readers; the text, for people */}
-      <time dateTime={event.startsAt.toISOString()} className="text-body-sm text-text-secondary">
+      {/* dateTime: the exact instant, for the browser and screen readers; the text, for people.
+          font-heading: DESIGN.md writes numbers in Space Grotesk, with tabular figures */}
+      <time
+        dateTime={event.startsAt.toISOString()}
+        className="font-heading text-body-sm text-text-secondary tabular-nums"
+      >
         {formatEventTime(event.startsAt, timezone)}
       </time>
       <p className="text-body-sm text-text-secondary">{event.location}</p>
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
-        <p className="text-body-sm text-text-secondary tabular-nums">{attendeesLabel(event.approvedCount)}</p>
+        <p className="font-heading text-body-sm text-text-secondary tabular-nums">{attendeesLabel(event.approvedCount)}</p>
         {spot.badge}
       </div>
       {canAct && spot.action !== null && (
