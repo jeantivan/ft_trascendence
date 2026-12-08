@@ -36,6 +36,13 @@ function clubWeekBounds(instant: Date, timezone: string): ClubWeeks {
 
 // The alert is decided on integers: current > previous * 1.1 is current * 10 > previous * 11,
 // so a rise of exactly 10 % never raises it because of floating point
+export function isAboveVolumeAlertThreshold(
+  currentWeekMeters: number,
+  previousWeekMeters: number,
+): boolean {
+  return previousWeekMeters > 0 && currentWeekMeters * 10 > previousWeekMeters * 11;
+}
+
 function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
   if (previousWeekMeters === 0) {
     return { currentWeekMeters, previousWeekMeters, deltaPercent: null, volumeAlertTriggered: false };
@@ -44,7 +51,7 @@ function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): 
     currentWeekMeters,
     previousWeekMeters,
     deltaPercent: ((currentWeekMeters - previousWeekMeters) / previousWeekMeters) * 100,
-    volumeAlertTriggered: currentWeekMeters * 10 > previousWeekMeters * 11,
+    volumeAlertTriggered: isAboveVolumeAlertThreshold(currentWeekMeters, previousWeekMeters),
   };
 }
 

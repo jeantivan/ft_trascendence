@@ -1,21 +1,15 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import type { MembershipRole } from "@/generated/prisma/client";
 import { Alert } from "@/components/ui/Alert";
-import { Badge, type BadgeVariant } from "@/components/ui/Badge";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { expelMemberAction } from "@/lib/org/actions";
 import type { ClubMemberItem } from "@/lib/org/manager-club-queries";
-import { formatMemberLabel } from "./member-label";
+import { clubMemberProfileHref, formatMemberLabel, MEMBER_ROLE_BADGE } from "./member-label";
 import { formatDate } from "./request-status";
-
-const ROLE_BADGE: Record<MembershipRole, { label: string; variant: BadgeVariant }> = {
-  manager: { label: "Manager", variant: "info" },
-  athlete: { label: "Atleta", variant: "neutral" },
-};
 
 interface ClubMembersSectionProps {
   orgId: string;
@@ -77,7 +71,7 @@ export function ClubMembersSection({ orgId, currentUserId, members }: ClubMember
       ) : (
         <ul className="flex flex-col gap-3">
           {members.map((member) => {
-            const roleMeta = ROLE_BADGE[member.role];
+            const roleMeta = MEMBER_ROLE_BADGE[member.role];
             const label = formatMemberLabel(member);
             const isSelf = member.id === currentUserId;
 
@@ -94,11 +88,16 @@ export function ClubMembersSection({ orgId, currentUserId, members }: ClubMember
                   <p className="text-sm text-text-secondary">Miembro desde el {formatDate(member.joinedAt)}</p>
                 </div>
 
-                {!isSelf && (
-                  <Button variant="destructive" onClick={() => openConfirm(member)}>
-                    Expulsar
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="ghost" href={clubMemberProfileHref(orgId, member.id)}>
+                    Ver perfil
                   </Button>
-                )}
+                  {!isSelf && (
+                    <Button variant="destructive" onClick={() => openConfirm(member)}>
+                      Expulsar
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}

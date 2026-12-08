@@ -1,6 +1,9 @@
 "use server";
 
 import { forbidden, notFound } from "next/navigation";
+import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
+import { recordAudits } from "@/lib/gdpr/audit";
+import { requireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import type { OrgRole } from "@/lib/permissions/org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
@@ -17,8 +20,9 @@ import {
   type TrainingActionErrorCode,
 } from "./errors";
 import type {
-  FreeSessionWithLogData,
+  FreeSessionWithLogWriteResult,
   SessionLogData,
+  SessionLogWriteResult,
   TrainingSessionData,
   TrainingTemplateData,
 } from "./types";
@@ -32,7 +36,10 @@ export type ActionResult<T = void> =
       fieldErrors?: TemplateValidationFieldErrors;
     };
 
-const trainingService = new TrainingService(trainingRepository, notify);
+const trainingService = new TrainingService(trainingRepository, notify, {
+  calculateVolumeTrend,
+  recordAudits,
+});
 
 // Translates domain errors into Next.js HTTP signals or form validation results;
 // requireOrgRole must still be called outside this wrapper in every action.
@@ -216,7 +223,7 @@ export async function createSessionLogAction(
   orgId: string,
   sessionId: string,
   input: unknown
-): Promise<ActionResult<SessionLogData>> {
+): Promise<ActionResult<SessionLogWriteResult>> {
   const { user } = await requireOrgRole(
     orgId,
     ORG_ROLES["sessionMetrics.write"]
@@ -230,7 +237,7 @@ export async function updateSessionLogAction(
   orgId: string,
   sessionId: string,
   input: unknown
-): Promise<ActionResult<SessionLogData>> {
+): Promise<ActionResult<SessionLogWriteResult>> {
   const { user } = await requireOrgRole(
     orgId,
     ORG_ROLES["sessionMetrics.write"]
@@ -264,9 +271,75 @@ const FREE_SESSION_WITH_LOG_WRITE_ROLES: readonly OrgRole[] = ORG_ROLES[
 export async function createFreeSessionWithLogAction(
   orgId: string,
   input: unknown
-): Promise<ActionResult<FreeSessionWithLogData>> {
+): Promise<ActionResult<FreeSessionWithLogWriteResult>> {
   const { user } = await requireOrgRole(orgId, FREE_SESSION_WITH_LOG_WRITE_ROLES);
   return runTrainingAction(() =>
     trainingService.createFreeSessionWithLog(user.id, orgId, input)
+  );
+}
+
+// Club-scoped SessionLog reads (active Manager or Athlete). Ex-members without an active
+// club membership read their own historical logs via getOwnSessionLogAction / listOwnSessionLogsAction (#2).
+export async function getSessionLogAction(
+  orgId: string,
+  sessionId: string,
+  athleteId?: string
+): Promise<ActionResult<SessionLogData | null>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.read"]
+  );
+  return runTrainingAction(() =>
+    trainingService.getSessionLog(user.id, orgId, sessionId, athleteId)
+  );
+}
+
+export async function listSessionLogsForSessionAction(
+  orgId: string,
+  sessionId: string,
+  limit?: number
+): Promise<ActionResult<SessionLogData[]>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.read"]
+  );
+  return runTrainingAction(() =>
+    trainingService.listSessionLogsForSession(user.id, orgId, sessionId, limit)
+  );
+}
+
+export async function listAthleteSessionLogsAction(
+  orgId: string,
+  athleteId?: string,
+  limit?: number
+): Promise<ActionResult<SessionLogData[]>> {
+  const { user } = await requireOrgRole(
+    orgId,
+    ORG_ROLES["sessionMetrics.read"]
+  );
+  return runTrainingAction(() =>
+    trainingService.listAthleteSessionLogs(user.id, orgId, athleteId, limit)
+  );
+}
+
+// Own historical SessionLogs: accessible even after leaving a club ("Usuario sin club", #2).
+// Always scoped to the authenticated user; never accepts another athleteId and never writes AuditLog.
+export async function getOwnSessionLogAction(
+  orgId: string,
+  sessionId: string
+): Promise<ActionResult<SessionLogData>> {
+  const user = await requireAuth();
+  return runTrainingAction(() =>
+    trainingService.getOwnSessionLog(user.id, orgId, sessionId)
+  );
+}
+
+export async function listOwnSessionLogsAction(
+  orgId?: string,
+  limit?: number
+): Promise<ActionResult<SessionLogData[]>> {
+  const user = await requireAuth();
+  return runTrainingAction(() =>
+    trainingService.listOwnSessionLogs(user.id, orgId, limit)
   );
 }

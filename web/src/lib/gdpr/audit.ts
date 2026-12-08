@@ -33,6 +33,15 @@ export async function recordAudit(tx: Prisma.TransactionClient, entry: AuditEntr
   await tx.auditLog.create({ data: entry });
 }
 
+// Batch variant for multi-row reads (e.g. a Manager listing SessionLogs): inserts all
+// rows in a single statement inside the caller's transaction.
+export async function recordAudits(tx: Prisma.TransactionClient, entries: readonly AuditEntry[]): Promise<void> {
+  if (entries.length === 0) {
+    return;
+  }
+  await tx.auditLog.createMany({ data: [...entries] });
+}
+
 const RETENTION_MONTHS = 12;
 
 // Deletes the rows older than 12 months and returns how many it removed.
