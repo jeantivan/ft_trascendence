@@ -202,7 +202,11 @@ export class PrismaFeedbackRepository {
               // Still in the Event's club, with any role: some = at least one membership that matches
               memberships: { some: { orgId: event.orgId } },
               // Health consent kept (matrix #2): without it the Manager stops seeing their Feedback,
-              // which stays saved. not: null is IS NOT NULL in SQL
+              // which stays saved. not: null is IS NOT NULL in SQL.
+              // Known limit (#238): unlike createFeedback, this read does not lock the Athlete's row
+              // (FOR UPDATE). If they withdraw consent or purge their health data at that very moment,
+              // this response can still show their Feedback, read just before; the next load no
+              // longer does, and this read is audited anyway
               healthConsentAt: { not: null },
             },
           },
