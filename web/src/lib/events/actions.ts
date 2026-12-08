@@ -9,20 +9,24 @@ import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { clubDateTimeToUtc } from "@/lib/time/club-time";
 import { eventRepository, type DeleteEventActor, type ReviewSpotResult } from "./event-repository";
+import { feedbackRepository } from "./feedback-repository";
 import {
   createEventSchema,
+  createFeedbackSchema,
   reviewSpotSchema,
   updateEventSchema,
   type CancelEventInput,
   type CreateEventInput,
+  type CreateFeedbackInput,
   type RequestSpotInput,
   type ReviewSpotInput,
   type UpdateEventInput,
   type WithdrawSpotInput,
 } from "./schemas";
 
-// The reasons that reach the form as a text, agreed with the team (#347). Record
-// needs every key: a reason without its text does not compile
+// The reasons that reach the form as a text: the Event and Spot Request ones agreed
+// with the team (#347), the Feedback ones in #348. Record needs every key: a reason
+// without its text does not compile
 type MessageReason =
   | "starts-in-the-past"
   | "invalid-session"
@@ -30,7 +34,17 @@ type MessageReason =
   | "started"
   | "rejected"
   | "no-request"
-  | "status-changed";
+  | "status-changed"
+  | "no-session"
+  | "not-started"
+  | "not-approved"
+  | "not-member"
+  | "no-consent"
+  | "duplicate";
+
+// The three reasons about the Athlete share one text: the Manager does not learn from
+// it that the Athlete withdrew their health consent
+const CANNOT_RECEIVE_FEEDBACK = "Ya no puedes dar Feedback a este Athlete: recarga la página";
 
 const REASON_MESSAGES: Record<MessageReason, string> = {
   "starts-in-the-past": "No está permitido introducir horas ni fechas pasadas",
@@ -40,6 +54,13 @@ const REASON_MESSAGES: Record<MessageReason, string> = {
   "rejected": "Tu solicitud de plaza para este Event fue rechazada",
   "no-request": "Esa solicitud de plaza ya no existe",
   "status-changed": "Otra persona ha cambiado esta solicitud: recarga la página",
+  "no-session": "Solo los Events que vienen de una Training Template admiten Feedback",
+  "not-started": "Podrás dar Feedback cuando empiece este Event",
+  "not-approved": CANNOT_RECEIVE_FEEDBACK,
+  "not-member": CANNOT_RECEIVE_FEEDBACK,
+  "no-consent": CANNOT_RECEIVE_FEEDBACK,
+  // The 409 of #238: the unique index stopped a second Feedback from this Manager
+  "duplicate": "Ya has dado Feedback a este Athlete en este Event: recarga la página",
 };
 
 // not-found has no text: the same 404 as an id that does not exist. Not exported:
@@ -232,6 +253,30 @@ export async function reviewSpotAction(input: ReviewSpotInput): Promise<ReviewSp
     return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
+  revalidatePath(`/events/${resource.id}`);
+  return { success: true };
+}
+
+// The same shape as the others. Without feedbackId: once refreshed, the page shows the Feedback
+export type CreateFeedbackActionResult = { success: true } | { success: false; error: string };
+
+// As in review: the club comes from the Event and the Manager from the session; the
+// Athlete comes from the form. feedback.write lets only the Manager in
+export async function createFeedbackAction(input: CreateFeedbackInput): Promise<CreateFeedbackActionResult> {
+  const event = await findOrgResource(input.eventId, (id) => eventRepository.findEventOrg(id));
+  const { resource, user } = await requireOrgResource(event, ORG_ROLES["feedback.write"]);
+  // After the role, as in review: someone outside the club never sees the validation
+  // messages. idSchema lower-cases athleteId and the body comes trimmed
+  const parsed = createFeedbackSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Revisa los datos introducidos" };
+  }
+  const result = await feedbackRepository.createFeedback(user.id, parsed.data, new Date());
+  // Nothing was saved: nothing to refresh
+  if (!result.ok) {
+    return { success: false, error: reasonMessage(result.reason) };
+  }
+  // Only the Event's page shows Feedback: the list in /events does not change
   revalidatePath(`/events/${resource.id}`);
   return { success: true };
 }

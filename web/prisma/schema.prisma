@@ -441,6 +441,9 @@ model Feedback {
   athlete User   @relation("FeedbackAthlete", fields: [athleteId], references: [id], onDelete: Cascade)
   manager User?  @relation("FeedbackManager", fields: [managerId], references: [id], onDelete: SetNull)
 
+  // One Feedback per Manager, Athlete and Event (#348). Postgres treats each NULL as
+  // different, so orphaned Feedback (Event or Manager deleted) never collides
+  @@unique([eventId, athleteId, managerId])
   @@index([eventId])
   @@index([athleteId])
   @@index([managerId])

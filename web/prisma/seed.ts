@@ -1,7 +1,8 @@
 // Demo data (issue #19): 1 Admin, 1 Club with 1 Manager,
 // 2 Athletes and 2 Groups, plus 6 weeks of session history per Group (issue
-// #23, seed/session-logs.ts), 3 notifications (#326, seed/notifications.ts) and
-// 4 Events with their Spot Requests (#347, seed/events.ts).
+// #23, seed/session-logs.ts), 3 notifications (#326, seed/notifications.ts),
+// 4 Events with their Spot Requests (#347, seed/events.ts) and 1 Feedback
+// (#348, seed/feedback.ts).
 // make dev loads it on every start; in make mode, only when someone runs make
 // seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
@@ -32,6 +33,7 @@ import {
   MANAGER_ID,
 } from "./seed/ids";
 import { seedEvents } from "./seed/events";
+import { seedFeedback } from "./seed/feedback";
 import { seedNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
@@ -172,12 +174,15 @@ async function main() {
   const notificationCount = await seedNotifications(prisma);
   // After the history too: an Event links a Template Session of Iniciación
   const eventCounts = await seedEvents(prisma);
+  // After the Events: the Feedback is written in "Rodaje con el grupo"
+  const feedbackCount = await seedFeedback(prisma);
 
-  // Counts only: RPE is health data and never goes to logs
+  // Counts only: RPE and Feedback are health data and never go to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
       `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications, ` +
-      `${eventCounts.events} events, ${eventCounts.spotRequests} spot requests ready`,
+      `${eventCounts.events} events, ${eventCounts.spotRequests} spot requests, ` +
+      `${feedbackCount} feedback ready`,
   );
 }
 
