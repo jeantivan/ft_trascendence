@@ -51,7 +51,7 @@ export async function getEventFeedback(eventId: string): Promise<EventFeedback> 
   return { role: "athlete", feedback };
 }
 
-// The two sections of /events: Próximos, the next 8 weeks; Recientes, the previous 4.
+// The two sections of /events: Próximos, the next 8 weeks; Pasados, the previous 4.
 // Days of 24 h: a clock change moves the edge by one hour, which nobody notices here
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UPCOMING_DAYS = 56;

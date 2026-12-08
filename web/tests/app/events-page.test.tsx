@@ -103,8 +103,8 @@ describe("/events page", () => {
     expect(within(upcoming).getByRole("heading", { level: 3, name: "Rodaje del domingo" })).toBeInTheDocument();
     expect(within(upcoming).getByText("dom 13 dic · 08:30")).toBeInTheDocument();
     expect(within(upcoming).getByRole("button", { name: "Solicitar Plaza" })).toBeInTheDocument();
-    // Recientes: the Event has started, the label stays without buttons
-    const recent = screen.getByRole("region", { name: "Recientes" });
+    // Pasados: the Event has started, the label stays without buttons
+    const recent = screen.getByRole("region", { name: "Pasados" });
     expect(within(recent).getByText("Plaza Confirmada")).toBeInTheDocument();
     expect(within(recent).queryByRole("button")).not.toBeInTheDocument();
     // Only the Manager creates Events (event.write)
@@ -119,12 +119,12 @@ describe("/events page", () => {
 
     const upcoming = screen.getByRole("region", { name: "Próximos" });
     expect(within(upcoming).getByText("No hay Events en las próximas 8 semanas")).toBeInTheDocument();
-    const recent = screen.getByRole("region", { name: "Recientes" });
+    const recent = screen.getByRole("region", { name: "Pasados" });
     expect(within(recent).getByText("No hubo Events en las últimas 4 semanas")).toBeInTheDocument();
   });
 
   // DESIGN.md's Kinetic Glow goes to the next upcoming Event: a cancelled one is not next,
-  // and nothing in Recientes is
+  // and nothing in Pasados is
   it("makes only the next Event that goes ahead glow", async () => {
     const cancelled = {
       ...UPCOMING,
@@ -142,7 +142,7 @@ describe("/events page", () => {
     expect(upcoming[0].firstElementChild).not.toHaveClass("shadow-kinetic-glow");
     expect(upcoming[1].firstElementChild).toHaveClass("shadow-kinetic-glow");
     expect(upcoming[2].firstElementChild).not.toHaveClass("shadow-kinetic-glow");
-    const recent = within(screen.getByRole("region", { name: "Recientes" })).getByRole("listitem");
+    const recent = within(screen.getByRole("region", { name: "Pasados" })).getByRole("listitem");
     expect(recent.firstElementChild).not.toHaveClass("shadow-kinetic-glow");
   });
 

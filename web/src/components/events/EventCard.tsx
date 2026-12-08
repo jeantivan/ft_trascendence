@@ -59,7 +59,7 @@ export function EventCard({
   event: EventMemberView;
   timezone: string;
   role: OrgRole;
-  // true in Recientes. From the page, not from a new Date() here: the same now as the sections
+  // true in Pasados. From the page, not from a new Date() here: the same now as the sections
   started: boolean;
   // true for the next upcoming Event: DESIGN.md's Kinetic Glow. The page picks it
   next: boolean;
@@ -76,7 +76,7 @@ export function EventCard({
     // cn joins the classes and leaves out false: without next, no glow
     <Card className={cn("flex flex-col gap-2", next && "shadow-kinetic-glow")}>
       <div className="flex items-start justify-between gap-2">
-        {/* h3: the sections Próximos and Recientes are the h2 */}
+        {/* h3: the sections Próximos and Pasados are the h2 */}
         <h3 className="font-heading text-headline-sm text-text-primary">{event.title}</h3>
         {/* Red, not a neutral grey: whoever had a spot must see it, so nobody turns up */}
         {cancelled && <Badge variant="destructive">Cancelado</Badge>}
@@ -92,7 +92,8 @@ export function EventCard({
       <p className="text-body-sm text-text-secondary">{event.location}</p>
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
         <p className="font-heading text-body-sm text-text-secondary tabular-nums">{attendeesLabel(event.approvedCount)}</p>
-        {spot.badge}
+        {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
+        {!cancelled && spot.badge}
       </div>
       {canAct && spot.action !== null && (
         <SpotRequestButton eventId={event.id} action={spot.action} />

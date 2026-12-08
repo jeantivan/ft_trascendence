@@ -68,18 +68,18 @@ describe("EventCard", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  // A cancelled Event stays in its place, marked, so nobody turns up. The Athlete keeps their
-  // label, but there is nothing left to ask for or withdraw
-  it("marks a cancelled Event and gives the Athlete no spot buttons", () => {
+  // A cancelled Event stays in its place, marked, so nobody turns up. Only "Cancelado": a spot
+  // in an Event that will not happen means nothing, and there is nothing to ask for or withdraw
+  it("marks a cancelled Event and gives the Athlete no spot label or buttons", () => {
     const cancelled: EventMemberView = {
       ...EVENT,
       cancelledAt: new Date("2026-12-10T10:00:00.000Z"),
-      mySpotRequest: "pending",
+      mySpotRequest: "approved",
     };
     render(<EventCard event={cancelled} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.getByText("Cancelado")).toBeInTheDocument();
-    expect(screen.getByText("Plaza Solicitada")).toBeInTheDocument();
+    expect(screen.queryByText("Plaza Confirmada")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -89,7 +89,7 @@ describe("EventCard", () => {
     expect(screen.queryByText("Cancelado")).not.toBeInTheDocument();
   });
 
-  // Recientes: the label stays as a record of what happened, without buttons
+  // Pasados: the label stays as a record of what happened, without buttons
   it("gives the Athlete no spot buttons once the Event has started", () => {
     render(
       <EventCard event={{ ...EVENT, mySpotRequest: "approved" }} timezone="Europe/Madrid" role="athlete" started={true} next={false} />,
