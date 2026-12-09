@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventPage from "@/app/(app)/events/[id]/page";
-import { cancelEventAction, deleteEventAction, reviewSpotAction } from "@/lib/events/actions";
+import { cancelEventAction, deleteEventAction, reviewSpotAction, updateEventAction } from "@/lib/events/actions";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 
@@ -18,6 +18,7 @@ vi.mock("@/lib/events/actions", () => ({
   reviewSpotAction: vi.fn(),
   cancelEventAction: vi.fn(),
   deleteEventAction: vi.fn(),
+  updateEventAction: vi.fn(),
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -72,6 +73,9 @@ const MANAGER_PAGE = {
   templateSessions: [],
   initial: { title: EVENT.title, location: EVENT.location, startsAt: "2026-12-13T08:30", sessionId: "" },
 } satisfies EventPageData;
+
+// A Session the Event is linked to, as an option of the edit form
+const SESSION = { id: "55555555-5555-4555-8555-555555555555", label: "dom 13 dic · Rodaje · Grupo Norte" };
 
 // Each row of a list as the Manager reads it: the nick (the row's first element), then its buttons
 function rowsIn(listName: string): string[][] {
@@ -268,12 +272,59 @@ describe("/events/[id] page", () => {
     expect(rowsIn("Solicitudes de Plaza")).toEqual([["alvaro"]]);
   });
 
-  it("lets the Manager cancel or delete an Event that has not started", async () => {
+  it("lets the Manager edit, cancel or delete an Event that has not started", async () => {
     vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
 
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
-    expect(headerButtons()).toEqual(["Cancelar Event", "Borrar Event"]);
+    expect(headerButtons()).toEqual(["Editar", "Cancelar Event", "Borrar Event"]);
+  });
+
+  // The form starts on the Event as getEventPage gives it, Session included: saving without
+  // touching it keeps the Session, and with it the Feedback (I3). Once saved, the Modal closes
+  it("Editar opens the form with the Event, and closes it once saved", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...MANAGER_PAGE,
+      templateSessions: [SESSION],
+      initial: { ...MANAGER_PAGE.initial, sessionId: SESSION.id },
+    });
+    vi.mocked(updateEventAction).mockResolvedValue({ success: true });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Editar Event" })).getByRole("button", { name: "Guardar cambios" }),
+      );
+    });
+
+    expect(updateEventAction).toHaveBeenCalledWith({
+      eventId: EVENT.id,
+      title: EVENT.title,
+      location: EVENT.location,
+      startsAt: "2026-12-13T08:30",
+      sessionId: SESSION.id,
+    });
+    expect(screen.queryByRole("dialog", { name: "Editar Event" })).not.toBeInTheDocument();
+  });
+
+  // Each opening starts from the Event: what was typed and not saved does not come back
+  it("drops what was typed when the Manager closes Editar without saving", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const dialog = screen.getByRole("dialog", { name: "Editar Event" });
+    fireEvent.change(within(dialog).getByLabelText("Título"), { target: { value: "Rodaje del lunes" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+
+    expect(
+      within(screen.getByRole("dialog", { name: "Editar Event" })).getByLabelText("Título"),
+    ).toHaveValue(EVENT.title);
+    expect(updateEventAction).not.toHaveBeenCalled();
   });
 
   // Cancelling needs an Event that has not started and goes ahead; deleteEvent does not look at now

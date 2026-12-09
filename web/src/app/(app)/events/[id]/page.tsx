@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
 import { attendeesLabel, formatEventTime } from "@/components/events/format";
 import { SPOT_STATES } from "@/components/events/spot-states";
@@ -158,6 +159,10 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             deleteEvent does not look at now; the Admin's deletion stays in /admin */}
         {data.role === "manager" && (
           <div className="flex flex-wrap gap-2">
+            {/* initial and templateSessions: only in the Manager's read, as the form is only theirs */}
+            {canManage && (
+              <EditEventButton eventId={event.id} initial={data.initial} templateSessions={data.templateSessions} />
+            )}
             {canManage && (
               <EventActionButton
                 label="Cancelar Event"
