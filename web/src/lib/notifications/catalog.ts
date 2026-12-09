@@ -29,6 +29,7 @@ export const EVENT_CANCELLED = "event_cancelled";
 export const EVENT_UPDATED = "event_updated";
 export const EVENT_DELETED = "event_deleted";
 export const FEEDBACK_RECEIVED = "feedback_received";
+export const CONTACT_REQUEST_CREATED = "contact_request_created";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -68,6 +69,7 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [EVENT_UPDATED]: { text: "Ha cambiado un Event en el que pediste plaza", mandatory: false },
   [EVENT_DELETED]: { text: "Se ha eliminado un Event en el que pediste plaza", mandatory: false },
   [FEEDBACK_RECEIVED]: { text: "Tienes un nuevo Feedback", mandatory: false },
+  [CONTACT_REQUEST_CREATED]: { text: "Tienes una nueva solicitud de contacto", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(
