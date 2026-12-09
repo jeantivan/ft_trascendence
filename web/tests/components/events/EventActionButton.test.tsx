@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { ConfirmActionButton, type ConfirmActionResult } from "@/components/events/ConfirmActionButton";
+import { EventActionButton, type EventActionResult } from "@/components/events/EventActionButton";
 
 beforeAll(() => {
   // jsdom does not implement showModal() or close() on <dialog> (as in Modal.test.tsx)
@@ -16,9 +16,9 @@ const QUESTION = "¿Expulsar a lucia del Event?";
 
 // The texts of one use: expelling an Athlete. The action is a fake one; what each real action does
 // is checked in tests/unit/events/actions.test.ts
-function renderButton(action: () => Promise<ConfirmActionResult>) {
+function renderButton(action: () => Promise<EventActionResult>) {
   render(
-    <ConfirmActionButton
+    <EventActionButton
       label="Expulsar"
       pendingLabel="Expulsando..."
       question={QUESTION}
@@ -40,11 +40,11 @@ async function confirm() {
   await click("Expulsar", within(screen.getByRole("dialog", { name: QUESTION })));
 }
 
-describe("ConfirmActionButton", () => {
+describe("EventActionButton", () => {
   // Expelling, rejecting, cancelling and deleting are final (CONTEXT.md): nothing goes out
   // until the Manager says yes
   it("asks before sending, and sends nothing when the Manager goes back", async () => {
-    const action = vi.fn<() => Promise<ConfirmActionResult>>();
+    const action = vi.fn<() => Promise<EventActionResult>>();
     renderButton(action);
 
     await click("Expulsar");
@@ -58,12 +58,30 @@ describe("ConfirmActionButton", () => {
     expect(action).not.toHaveBeenCalled();
   });
 
+  // Admitting is not final (the Manager can expel afterwards): without a question it goes out at once
+  it("sends at once when there is no question", async () => {
+    const action = vi.fn<() => Promise<EventActionResult>>().mockResolvedValue({ success: true });
+    render(
+      <EventActionButton
+        label="Admitir"
+        pendingLabel="Admitiendo..."
+        failed="No se pudo admitir. Inténtalo de nuevo."
+        action={action}
+      />,
+    );
+
+    await click("Admitir");
+
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   // #238 rule 1: a second click while the first is on its way finds the button disabled
   it("sends once confirmed and stays disabled until the answer arrives", async () => {
-    let resolveAction!: (value: ConfirmActionResult) => void;
+    let resolveAction!: (value: EventActionResult) => void;
     const action = vi.fn(
       () =>
-        new Promise<ConfirmActionResult>((resolve) => {
+        new Promise<EventActionResult>((resolve) => {
           resolveAction = resolve;
         }),
     );
@@ -94,7 +112,7 @@ describe("ConfirmActionButton", () => {
   // A network failure or a server error throws instead of answering: the Manager may try again
   it("shows a generic text when the action throws, and lets the Manager try again", async () => {
     const action = vi
-      .fn<() => Promise<ConfirmActionResult>>()
+      .fn<() => Promise<EventActionResult>>()
       .mockRejectedValueOnce(new Error("network"))
       .mockResolvedValueOnce({ success: true });
     renderButton(action);

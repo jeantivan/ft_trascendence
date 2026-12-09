@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventPage from "@/app/(app)/events/[id]/page";
+import { reviewSpotAction } from "@/lib/events/actions";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 
@@ -9,10 +10,12 @@ import { getEventPage, type EventPageData } from "@/lib/events/queries";
 vi.mock("@/lib/events/queries", () => ({
   getEventPage: vi.fn(),
 }));
-// The spot button imports the Server Actions; none is called here
+// Fake Server Actions: here, only what the page's buttons send. What each action does is
+// checked in tests/unit/events/actions.test.ts
 vi.mock("@/lib/events/actions", () => ({
   requestSpotAction: vi.fn(),
   withdrawSpotAction: vi.fn(),
+  reviewSpotAction: vi.fn(),
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -68,13 +71,33 @@ const MANAGER_PAGE = {
   initial: { title: EVENT.title, location: EVENT.location, startsAt: "2026-12-13T08:30", sessionId: "" },
 } satisfies EventPageData;
 
-// The nicks of a list, in the order shown
-function nicksIn(listName: string): string[] {
+// Each row of a list as the Manager reads it: the nick (the row's first element), then its buttons
+function rowsIn(listName: string): string[][] {
   const list = screen.getByRole("region", { name: listName });
   return within(list)
     .queryAllByRole("listitem")
-    .map((item) => item.textContent ?? "");
+    .map((item) => [
+      item.firstElementChild?.textContent ?? "",
+      ...within(item)
+        .queryAllByRole("button")
+        .map((button) => button.textContent ?? ""),
+    ]);
 }
+
+// The nicks of a list, in the order shown
+function nicksIn(listName: string): string[] {
+  return rowsIn(listName).map((row) => row[0]);
+}
+
+beforeAll(() => {
+  // jsdom does not implement showModal() or close() on <dialog> (as in Modal.test.tsx)
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+  };
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -184,6 +207,54 @@ describe("/events/[id] page", () => {
 
     expect(within(screen.getByRole("region", { name: "Atletas Confirmados" })).getByText("Nadie tiene plaza todavía")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Solicitudes de Plaza" })).getByText("No hay solicitudes pendientes")).toBeInTheDocument();
+  });
+
+  // The verbs each list admits (reviewSpotSchema): expel who has a spot, admit or reject who waits
+  it("gives the Manager Expulsar for who has a spot, and Admitir and Rechazar for who is waiting", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(rowsIn("Atletas Confirmados")).toEqual([["lucia", "Expulsar"]]);
+    expect(rowsIn("Solicitudes de Plaza")).toEqual([["alvaro", "Admitir", "Rechazar"]]);
+  });
+
+  // Each button sends its Event, its row's Athlete and its verb. Rejecting and expelling are final:
+  // they go out only after the Modal's question
+  it.each([
+    { label: "Admitir", list: "Solicitudes de Plaza", question: null, athleteId: "44444444-4444-4444-8444-444444444442", verb: "approve" },
+    { label: "Rechazar", list: "Solicitudes de Plaza", question: "¿Rechazar la solicitud de alvaro?", athleteId: "44444444-4444-4444-8444-444444444442", verb: "reject" },
+    { label: "Expulsar", list: "Atletas Confirmados", question: "¿Expulsar a lucia del Event?", athleteId: "44444444-4444-4444-8444-444444444441", verb: "expel" },
+  ])("$label sends the Event, the Athlete and $verb", async ({ label, list, question, athleteId, verb }) => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+    vi.mocked(reviewSpotAction).mockResolvedValue({ success: true });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("region", { name: list })).getByRole("button", { name: label }));
+    });
+    if (question !== null) {
+      expect(reviewSpotAction).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole("dialog", { name: question })).getByRole("button", { name: label }));
+      });
+    }
+
+    expect(reviewSpotAction).toHaveBeenCalledWith({ eventId: EVENT.id, athleteId, action: verb });
+  });
+
+  // As the Athlete's spot buttons: once started or cancelled, the actions would refuse anyway
+  it.each([
+    { state: "started", page: { ...MANAGER_PAGE, started: true } },
+    { state: "cancelled", page: { ...MANAGER_PAGE, event: { ...MANAGER_EVENT, cancelledAt: new Date("2026-12-10T10:00:00.000Z") } } },
+  ])("gives the Manager the lists without buttons in a $state Event", async ({ page }) => {
+    vi.mocked(getEventPage).mockResolvedValue(page);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(rowsIn("Atletas Confirmados")).toEqual([["lucia"]]);
+    expect(rowsIn("Solicitudes de Plaza")).toEqual([["alvaro"]]);
   });
 
   // Who is coming is the Manager's to see, never the Athlete's (#2): the Athlete only gets the count

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EventActionButton } from "@/components/events/EventActionButton";
 import { attendeesLabel, formatEventTime } from "@/components/events/format";
 import { SPOT_STATES } from "@/components/events/spot-states";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
@@ -6,20 +7,51 @@ import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import type { EventManagerView } from "@/lib/events/contracts";
+import { reviewSpotAction } from "@/lib/events/actions";
 import { getEventPage } from "@/lib/events/queries";
+import type { ReviewSpotInput } from "@/lib/events/schemas";
+
+// The three verbs of reviewSpotSchema: "approve" | "reject" | "expel"
+type ReviewVerb = ReviewSpotInput["action"];
+
+// What each verb's button says. Rejecting and expelling are final (CONTEXT.md): they have a question,
+// written on the server with the row's nick. Admitting is not, so it has none
+const REVIEW_BUTTONS: Record<
+  ReviewVerb,
+  { label: string; pendingLabel: string; failed: string; question?: (nick: string) => string }
+> = {
+  approve: { label: "Admitir", pendingLabel: "Admitiendo...", failed: "No se pudo admitir. Inténtalo de nuevo." },
+  reject: {
+    label: "Rechazar",
+    pendingLabel: "Rechazando...",
+    failed: "No se pudo rechazar. Inténtalo de nuevo.",
+    question: (nick) => `¿Rechazar la solicitud de ${nick}?`,
+  },
+  expel: {
+    label: "Expulsar",
+    pendingLabel: "Expulsando...",
+    failed: "No se pudo expulsar. Inténtalo de nuevo.",
+    question: (nick) => `¿Expulsar a ${nick} del Event?`,
+  },
+};
 
 // One of the Manager's lists, a card as in Stitch. EventManagerView["spotRequests"] is the type of
-// that field: the list gets the rows as the repository gives them
+// that field: the list gets the rows as the repository gives them. verbs: the buttons of each row,
+// none once the Event has started or is cancelled
 function SpotRequestList({
   id,
   title,
   emptyText,
+  eventId,
   requests,
+  verbs,
 }: {
   id: string;
   title: string;
   emptyText: string;
+  eventId: string;
   requests: EventManagerView["spotRequests"];
+  verbs: ReviewVerb[];
 }) {
   const headingId = `${id}-heading`;
   return (
@@ -34,8 +66,25 @@ function SpotRequestList({
         <ul className="flex flex-col gap-2">
           {requests.map((request) => (
             // key: one Spot Request per Athlete and Event, so the athleteId tells the rows apart
-            <li key={request.athleteId} className="font-heading text-body-sm text-text-primary">
-              {request.nick}
+            <li key={request.athleteId} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-heading text-body-sm text-text-primary">{request.nick}</span>
+              <div className="flex flex-wrap gap-2">
+                {verbs.map((verb) => {
+                  const button = REVIEW_BUTTONS[verb];
+                  return (
+                    <EventActionButton
+                      key={verb}
+                      label={button.label}
+                      pendingLabel={button.pendingLabel}
+                      failed={button.failed}
+                      question={button.question?.(request.nick)}
+                      // bind fixes the arguments on the server: the button calls the action with
+                      // none. The action checks them again, with the Manager's permission
+                      action={reviewSpotAction.bind(null, { eventId, athleteId: request.athleteId, action: verb })}
+                    />
+                  );
+                })}
+              </div>
             </li>
           ))}
         </ul>
@@ -57,6 +106,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   // (spotRequest.request), and only before the Event starts and while it is not cancelled
   const spot = data.role === "manager" ? null : SPOT_STATES[data.event.mySpotRequest ?? "withdrawn"];
   const canAct = data.role === "athlete" && !data.started && !cancelled;
+  // The same rule for the Manager's buttons: the actions would refuse them anyway
+  const canReview = !data.started && !cancelled;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-6">
@@ -112,13 +163,17 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             id="confirmed"
             title="Atletas Confirmados"
             emptyText="Nadie tiene plaza todavía"
+            eventId={event.id}
             requests={data.event.spotRequests.filter((request) => request.status === "approved")}
+            verbs={canReview ? ["expel"] : []}
           />
           <SpotRequestList
             id="pending"
             title="Solicitudes de Plaza"
             emptyText="No hay solicitudes pendientes"
+            eventId={event.id}
             requests={data.event.spotRequests.filter((request) => request.status === "pending")}
+            verbs={canReview ? ["approve", "reject"] : []}
           />
         </>
       )}
