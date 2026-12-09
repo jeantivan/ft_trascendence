@@ -5,7 +5,44 @@ import { SpotRequestButton } from "@/components/events/SpotRequestButton";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import type { EventManagerView } from "@/lib/events/contracts";
 import { getEventPage } from "@/lib/events/queries";
+
+// One of the Manager's lists, a card as in Stitch. EventManagerView["spotRequests"] is the type of
+// that field: the list gets the rows as the repository gives them
+function SpotRequestList({
+  id,
+  title,
+  emptyText,
+  requests,
+}: {
+  id: string;
+  title: string;
+  emptyText: string;
+  requests: EventManagerView["spotRequests"];
+}) {
+  const headingId = `${id}-heading`;
+  return (
+    <Card as="section" aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 id={headingId} className="font-heading text-headline-sm text-text-primary">
+        {title}
+      </h2>
+      {requests.length === 0 ? (
+        // One line, as the empty sections of /events
+        <p className="text-body-sm text-text-secondary">{emptyText}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {requests.map((request) => (
+            // key: one Spot Request per Athlete and Event, so the athleteId tells the rows apart
+            <li key={request.athleteId} className="font-heading text-body-sm text-text-primary">
+              {request.nick}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 // /events/[id] (#350): one Event, the Stitch screen ficha_de_evento. What each role reads (the
 // Manager's lists, the Feedback, started) is decided in getEventPage, on the server. A malformed
@@ -67,6 +104,24 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           <SpotRequestButton eventId={event.id} action={spot.action} />
         )}
       </Card>
+      {/* Who is coming, only for the Manager (#2): the Athlete's read has no nicks, only the count.
+          Rejected and withdrawn requests admit no action, so they are left out */}
+      {data.role === "manager" && (
+        <>
+          <SpotRequestList
+            id="confirmed"
+            title="Atletas Confirmados"
+            emptyText="Nadie tiene plaza todavía"
+            requests={data.event.spotRequests.filter((request) => request.status === "approved")}
+          />
+          <SpotRequestList
+            id="pending"
+            title="Solicitudes de Plaza"
+            emptyText="No hay solicitudes pendientes"
+            requests={data.event.spotRequests.filter((request) => request.status === "pending")}
+          />
+        </>
+      )}
     </div>
   );
 }

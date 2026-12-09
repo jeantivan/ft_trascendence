@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import EventPage from "@/app/(app)/events/[id]/page";
-import type { EventMemberView } from "@/lib/events/contracts";
+import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 
 // Fake read: what getEventPage decides (role, reads, started) is checked in
@@ -39,6 +39,42 @@ const ATHLETE_PAGE = {
   started: false,
   timezone: "Atlantic/Canary",
 } satisfies EventPageData;
+
+// The same Event as the Manager reads it: every Spot Request, each with its nick
+const MANAGER_EVENT: EventManagerView = {
+  id: EVENT.id,
+  orgId: ORG_ID,
+  title: EVENT.title,
+  location: EVENT.location,
+  startsAt: EVENT.startsAt,
+  sessionId: null,
+  cancelledAt: null,
+  approvedCount: 1,
+  spotRequests: [
+    { athleteId: "44444444-4444-4444-8444-444444444441", nick: "lucia", status: "approved", createdAt: new Date("2026-12-01T10:00:00.000Z") },
+    { athleteId: "44444444-4444-4444-8444-444444444442", nick: "alvaro", status: "pending", createdAt: new Date("2026-12-02T10:00:00.000Z") },
+    { athleteId: "44444444-4444-4444-8444-444444444443", nick: "carmen", status: "rejected", createdAt: new Date("2026-12-03T10:00:00.000Z") },
+    { athleteId: "44444444-4444-4444-8444-444444444444", nick: "diego", status: "withdrawn", createdAt: new Date("2026-12-04T10:00:00.000Z") },
+  ],
+};
+
+const MANAGER_PAGE = {
+  role: "manager",
+  event: MANAGER_EVENT,
+  feedback: { role: "manager", ok: false, reason: "not-started" },
+  started: false,
+  timezone: "Atlantic/Canary",
+  templateSessions: [],
+  initial: { title: EVENT.title, location: EVENT.location, startsAt: "2026-12-13T08:30", sessionId: "" },
+} satisfies EventPageData;
+
+// The nicks of a list, in the order shown
+function nicksIn(listName: string): string[] {
+  const list = screen.getByRole("region", { name: listName });
+  return within(list)
+    .queryAllByRole("listitem")
+    .map((item) => item.textContent ?? "");
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -127,5 +163,36 @@ describe("/events/[id] page", () => {
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // Rejected and withdrawn requests admit no action: they are left out
+  it("shows the Manager who has a spot and who is waiting for one", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(nicksIn("Atletas Confirmados")).toEqual(["lucia"]);
+    expect(nicksIn("Solicitudes de Plaza")).toEqual(["alvaro"]);
+    expect(screen.queryByText("carmen")).not.toBeInTheDocument();
+    expect(screen.queryByText("diego")).not.toBeInTheDocument();
+  });
+
+  it("tells the Manager when nobody has a spot or is waiting for one", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({ ...MANAGER_PAGE, event: { ...MANAGER_EVENT, approvedCount: 0, spotRequests: [] } });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(within(screen.getByRole("region", { name: "Atletas Confirmados" })).getByText("Nadie tiene plaza todavía")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Solicitudes de Plaza" })).getByText("No hay solicitudes pendientes")).toBeInTheDocument();
+  });
+
+  // Who is coming is the Manager's to see, never the Athlete's (#2): the Athlete only gets the count
+  it("gives the Athlete no lists of who is coming", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(ATHLETE_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.queryByRole("region", { name: "Atletas Confirmados" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Solicitudes de Plaza" })).not.toBeInTheDocument();
   });
 });
