@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { redirect } from "next/navigation";
-import { Component, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackForm } from "@/components/events/FeedbackForm";
 import { createFeedbackAction, type CreateFeedbackActionResult } from "@/lib/events/actions";
+import { NextBoundary } from "../../support/next-boundary";
 
 // Fake Server Action: these tests check what the form sends and shows. What the action
 // does with it is checked in tests/unit/events/actions.test.ts
@@ -17,18 +17,6 @@ const ATHLETE_ID = "22222222-2222-4222-8222-222222222222";
 beforeEach(() => {
   vi.resetAllMocks();
 });
-
-// Stands in for Next's RedirectBoundary, as in EventActionButton.test.tsx: it shows the message
-// of what a transition threw
-class NextBoundary extends Component<{ children: ReactNode }, { caught: Error | null }> {
-  state = { caught: null };
-  static getDerivedStateFromError(error: Error) {
-    return { caught: error };
-  }
-  render() {
-    return this.state.caught === null ? this.props.children : <p>{(this.state.caught as Error).message}</p>;
-  }
-}
 
 function renderForm() {
   render(<FeedbackForm eventId={EVENT_ID} athleteId={ATHLETE_ID} athleteNick="lucia" />);

@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { redirect } from "next/navigation";
-import { Component, type ReactNode } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EventActionButton, type EventActionResult } from "@/components/events/EventActionButton";
+import { NextBoundary } from "../../support/next-boundary";
 
 beforeAll(() => {
   // jsdom does not implement showModal() or close() on <dialog> (as in Modal.test.tsx)
@@ -15,18 +15,6 @@ beforeAll(() => {
 });
 
 const QUESTION = "¿Expulsar a lucia del Event?";
-
-// Stands in for Next's RedirectBoundary: an error boundary catches what a transition throws, and
-// shows the message of what it caught
-class NextBoundary extends Component<{ children: ReactNode }, { caught: Error | null }> {
-  state = { caught: null };
-  static getDerivedStateFromError(error: Error) {
-    return { caught: error };
-  }
-  render() {
-    return this.state.caught === null ? this.props.children : <p>{(this.state.caught as Error).message}</p>;
-  }
-}
 
 // The texts of one use: expelling an Athlete. The action is a fake one; what each real action does
 // is checked in tests/unit/events/actions.test.ts
