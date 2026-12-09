@@ -98,6 +98,18 @@ function headerButtons(): string[] {
     .map((button) => button.textContent ?? "");
 }
 
+// Each item of the Feedback section: the texts of its innermost elements, in the order shown
+function feedbackItems(): string[][] {
+  const section = screen.getByRole("region", { name: "Feedback" });
+  return within(section)
+    .queryAllByRole("listitem")
+    .map((item) =>
+      Array.from(item.querySelectorAll("*"))
+        .filter((element) => element.children.length === 0)
+        .map((element) => element.textContent ?? ""),
+    );
+}
+
 // The nicks of a list, in the order shown
 function nicksIn(listName: string): string[] {
   return rowsIn(listName).map((row) => row[0]);
@@ -367,5 +379,121 @@ describe("/events/[id] page", () => {
 
     expect(screen.queryByRole("region", { name: "Atletas Confirmados" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Solicitudes de Plaza" })).not.toBeInTheDocument();
+  });
+
+  // One row per Athlete who can receive it, with this Manager's Feedback and its time on the
+  // club's clock. Without one yet, only the nick; "" is an account without a nick, as in /admin
+  it("shows the Manager each Athlete's Feedback, or only the nick while there is none", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...MANAGER_PAGE,
+      feedback: {
+        role: "manager",
+        ok: true,
+        athletes: [
+          {
+            athleteId: "44444444-4444-4444-8444-444444444441",
+            athleteNick: "lucia",
+            feedback: {
+              id: "66666666-6666-4666-8666-666666666661",
+              body: "Buen ritmo en las series",
+              createdAt: new Date("2026-12-13T10:00:00.000Z"),
+            },
+          },
+          { athleteId: "44444444-4444-4444-8444-444444444442", athleteNick: "", feedback: null },
+        ],
+      },
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(feedbackItems()).toEqual([["lucia", "dom 13 dic · 10:00", "Buen ritmo en las series"], ["Sin nick"]]);
+  });
+
+  it("tells the Manager when no Athlete can receive Feedback", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({ ...MANAGER_PAGE, feedback: { role: "manager", ok: true, athletes: [] } });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(
+      within(screen.getByRole("region", { name: "Feedback" })).getByText("Ningún Athlete puede recibir Feedback en este Event"),
+    ).toBeInTheDocument();
+  });
+
+  // The texts agreed in #348, the same the Feedback action answers with
+  it.each([
+    { reason: "cancelled", text: "Este Event está cancelado" },
+    { reason: "no-session", text: "Solo los Events que vienen de una Training Template admiten Feedback" },
+    { reason: "not-started", text: "Podrás dar Feedback cuando empiece este Event" },
+  ] as const)("tells the Manager why the Event admits no Feedback: $reason", async ({ reason, text }) => {
+    vi.mocked(getEventPage).mockResolvedValue({ ...MANAGER_PAGE, feedback: { role: "manager", ok: false, reason } });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(within(screen.getByRole("region", { name: "Feedback" })).getByText(text)).toBeInTheDocument();
+  });
+
+  // In the order getFeedbackForAthlete gives it (oldest first): who wrote it, when and what.
+  // null: the Manager deleted their account
+  it("shows the Athlete the Feedback they received, with who wrote it", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...ATHLETE_PAGE,
+      feedback: {
+        role: "athlete",
+        feedback: [
+          {
+            id: "66666666-6666-4666-8666-666666666661",
+            eventId: EVENT.id,
+            managerNick: "marta",
+            body: "Muy buena salida",
+            createdAt: new Date("2026-12-13T10:00:00.000Z"),
+          },
+          {
+            id: "66666666-6666-4666-8666-666666666662",
+            eventId: EVENT.id,
+            managerNick: null,
+            body: "Cuida la cadencia",
+            createdAt: new Date("2026-12-13T11:15:00.000Z"),
+          },
+          {
+            id: "66666666-6666-4666-8666-666666666663",
+            eventId: EVENT.id,
+            managerNick: "",
+            body: "Sigue así",
+            createdAt: new Date("2026-12-14T09:05:00.000Z"),
+          },
+        ],
+      },
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(feedbackItems()).toEqual([
+      ["marta", "dom 13 dic · 10:00", "Muy buena salida"],
+      ["Cuenta eliminada", "dom 13 dic · 11:15", "Cuida la cadencia"],
+      ["Sin nick", "lun 14 dic · 09:05", "Sigue así"],
+    ]);
+  });
+
+  // No "sin Feedback" in a run that never had any
+  it("gives the Athlete no Feedback section when they received none", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(ATHLETE_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.queryByRole("region", { name: "Feedback" })).not.toBeInTheDocument();
+  });
+
+  // Health data, never the Admin's (#2): getEventPage does not even read it
+  it("gives the Admin no Feedback section", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      role: "admin",
+      event: EVENT,
+      started: false,
+      timezone: "Atlantic/Canary",
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.queryByRole("region", { name: "Feedback" })).not.toBeInTheDocument();
   });
 });

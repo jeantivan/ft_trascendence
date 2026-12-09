@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
 import { attendeesLabel, formatEventTime } from "@/components/events/format";
@@ -9,7 +10,8 @@ import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import type { EventManagerView } from "@/lib/events/contracts";
 import { cancelEventAction, deleteEventAction, reviewSpotAction } from "@/lib/events/actions";
-import { getEventPage } from "@/lib/events/queries";
+import { getEventPage, type EventFeedback } from "@/lib/events/queries";
+import { REASON_MESSAGES } from "@/lib/events/reason-messages";
 import type { ReviewSpotInput } from "@/lib/events/schemas";
 
 // The three verbs of reviewSpotSchema: "approve" | "reject" | "expel"
@@ -90,6 +92,89 @@ function SpotRequestList({
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+// "" is an account without a nick yet: the same text as in /admin
+function nickLabel(nick: string): string {
+  return nick === "" ? "Sin nick" : nick;
+}
+
+// Who wrote a Feedback and when, on the club's clock as the Event's time
+function FeedbackHeader({ who, createdAt, timezone }: { who: string; createdAt: Date; timezone: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <span className="font-heading text-body-sm text-text-primary">{who}</span>
+      <time dateTime={createdAt.toISOString()} className="font-heading text-body-sm text-text-muted tabular-nums">
+        {formatEventTime(createdAt, timezone)}
+      </time>
+    </div>
+  );
+}
+
+// Not in Stitch (spec, Q8). Health data: what getEventFeedback gave this reader after checking
+// feedback.read, and only on the server. The Manager reads what they wrote, the Athlete what
+// they received
+function FeedbackSection({ feedback, timezone }: { feedback: EventFeedback; timezone: string }) {
+  // No "sin Feedback" for the Athlete: without any, there is no section
+  if (feedback.role === "athlete" && feedback.feedback.length === 0) {
+    return null;
+  }
+
+  // One case per branch, as in EventForm: each question narrows feedback for the next one
+  let content: ReactNode;
+  if (feedback.role === "athlete") {
+    content = (
+      <ul className="flex flex-col gap-4">
+        {feedback.feedback.map((item) => (
+          <li key={item.id} className="flex flex-col gap-1">
+            {/* null: the Manager deleted their account; the Athlete keeps the Feedback */}
+            <FeedbackHeader
+              who={item.managerNick === null ? "Cuenta eliminada" : nickLabel(item.managerNick)}
+              createdAt={item.createdAt}
+              timezone={timezone}
+            />
+            <p className="text-body-md text-text-primary">{item.body}</p>
+          </li>
+        ))}
+      </ul>
+    );
+  } else if (!feedback.ok) {
+    // Cancelled, without a Template Session or not started: the texts of #348
+    content = <p className="text-body-sm text-text-secondary">{REASON_MESSAGES[feedback.reason]}</p>;
+  } else if (feedback.athletes.length === 0) {
+    content = <p className="text-body-sm text-text-secondary">Ningún Athlete puede recibir Feedback en este Event</p>;
+  } else {
+    content = (
+      <ul className="flex flex-col gap-4">
+        {feedback.athletes.map((athlete) => (
+          <li key={athlete.athleteId} className="flex flex-col gap-1">
+            {athlete.feedback === null ? (
+              // Not written yet: only the nick
+              <span className="font-heading text-body-sm text-text-primary">{nickLabel(athlete.athleteNick)}</span>
+            ) : (
+              <>
+                <FeedbackHeader
+                  who={nickLabel(athlete.athleteNick)}
+                  createdAt={athlete.feedback.createdAt}
+                  timezone={timezone}
+                />
+                <p className="text-body-md text-text-primary">{athlete.feedback.body}</p>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <Card as="section" aria-labelledby="feedback-heading" className="flex flex-col gap-3">
+      <h2 id="feedback-heading" className="font-heading text-headline-sm text-text-primary">
+        Feedback
+      </h2>
+      {content}
     </Card>
   );
 }
@@ -204,6 +289,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           />
         </>
       )}
+      {/* Never the Admin's (#2): their read does not even have it */}
+      {data.role !== "admin" && <FeedbackSection feedback={data.feedback} timezone={data.timezone} />}
     </div>
   );
 }
