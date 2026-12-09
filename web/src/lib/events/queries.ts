@@ -9,8 +9,13 @@ import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 import { firstSearchParam } from "@/lib/search-params";
-import { clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
-import type { AthleteFeedbackView, EventMemberView, ManagerFeedbackView } from "./contracts";
+import { clubDateOf, clubDateTimeOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import type {
+  AthleteFeedbackView,
+  EventManagerView,
+  EventMemberView,
+  ManagerFeedbackView,
+} from "./contracts";
 import { eventRepository, listTemplateSessions } from "./event-repository";
 import { feedbackRepository } from "./feedback-repository";
 
@@ -125,4 +130,91 @@ export async function getEventsPage(orgIdParam?: string | string[]): Promise<Eve
     }));
   }
   return { status: "ok", clubs, activeClub, timezone, role, upcoming, recent, templateSessions };
+}
+
+// The edit form's starting values (#350), as the form holds them: the time as "YYYY-MM-DDTHH:MM"
+// on the club's clock, and "" for "Sin Template Session" (a <select> holds only strings)
+export type EventFormValues = { title: string; location: string; startsAt: string; sessionId: string };
+
+// What /events/[id] shows (#350), by the reader's role in the club
+export type EventPageData = {
+  // startsAt <= now, as in the actions. The page passes it to the buttons, which never read
+  // their own clock
+  started: boolean;
+  // The club's IANA zone: the page writes the time on the club's clock
+  timezone: string;
+} & (
+  // Who asked for a spot, with their nick: event.readAttendees is only the Manager's
+  // and the edit form, which only the Manager has (event.write)
+  | {
+      role: "manager";
+      event: EventManagerView;
+      feedback: EventFeedback;
+      templateSessions: TemplateSessionOption[];
+      initial: EventFormValues;
+    }
+  // How many spots are approved, never who (#2)
+  | { role: "athlete"; event: EventMemberView; feedback: EventFeedback }
+  // Without Feedback: health data, never the Admin's (#2)
+  | { role: "admin"; event: EventMemberView }
+);
+
+// For /events/[id]. As in getEventFeedback, the club comes from the Event and the reader from
+// the session.
+// Known limit (#238): the reads do not share a transaction. An Event deleted between them ends
+// in getEventFeedback's 404, as it should; one cancelled between them can show buttons next to
+// the Feedback's "cancelled" reason. An independent race without data loss: no test
+export async function getEventPage(eventId: string): Promise<EventPageData> {
+  const event = await findOrgResource(eventId, (id) => eventRepository.findEventOrg(id));
+  // Outside try/catch: it redirects, 404s or 403s by throwing
+  const { resource, user, role } = await requireOrgResource(event, ORG_ROLES["event.read"]);
+  const now = new Date();
+  const organization = await organizationRepository.findById(resource.orgId);
+  // The club was deleted after the permission check: the same 404 as one that never existed
+  if (!organization) {
+    notFound();
+  }
+  const timezone = organization.timezone;
+  if (role === "manager") {
+    const managerView = await eventRepository.getEventForManager(resource.orgId, resource.id);
+    if (!managerView) {
+      notFound();
+    }
+    const feedback = await getEventFeedback(resource.id);
+    // From the club's midnight, as in /events, plus the Event's own Session even if it is
+    // earlier: without it among the options, saving the title alone would unlink it
+    const today = clubMidnightToUtc(clubDateOf(now, timezone), timezone);
+    const sessions = await listTemplateSessions(resource.orgId, today, managerView.sessionId ?? undefined);
+    const templateSessions = sessions.map((session) => ({
+      id: session.id,
+      label: formatTemplateSessionLabel(session, timezone),
+    }));
+    const initial: EventFormValues = {
+      title: managerView.title,
+      location: managerView.location,
+      startsAt: clubDateTimeOf(managerView.startsAt, timezone),
+      sessionId: managerView.sessionId ?? "",
+    };
+    return {
+      role,
+      event: managerView,
+      feedback,
+      started: managerView.startsAt <= now,
+      timezone,
+      templateSessions,
+      initial,
+    };
+  }
+  const view = await eventRepository.getEventForMember(resource.orgId, resource.id, user.id);
+  // The Event was deleted after the permission check: the same 404 as one that never existed
+  if (!view) {
+    notFound();
+  }
+  // Never for the Admin: feedback.read leaves them out, so getOrgRole would answer not-member
+  // to an Admin outside the club, and its 404 would take the whole page down
+  if (role === "admin") {
+    return { role, event: view, started: view.startsAt <= now, timezone };
+  }
+  const feedback = await getEventFeedback(resource.id);
+  return { role, event: view, feedback, started: view.startsAt <= now, timezone };
 }

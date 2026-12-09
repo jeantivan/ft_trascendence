@@ -816,4 +816,37 @@ describe("listTemplateSessions", () => {
       { id: later.id, scheduledAt: new Date("2030-01-05T23:00:00.000Z"), sessionType: "tirada_larga", groupName: null },
     ]);
   });
+
+  // Editing an Event linked to a Session before today (#350): without it among the options,
+  // saving the title alone would leave the Event without Template Session
+  it("adds the Session of includeId even before from, once and in date order", async () => {
+    const orgId = await createClub();
+    const from = new Date("2030-01-02T23:00:00.000Z");
+    const after = await prisma.trainingSession.create({
+      data: { orgId, origin: "template", sessionType: "rodaje", scheduledAt: new Date("2030-01-04T23:00:00.000Z") },
+    });
+    const linked = await prisma.trainingSession.create({
+      data: { orgId, origin: "template", sessionType: "intervalos", scheduledAt: new Date("2029-12-20T23:00:00.000Z") },
+    });
+    // Also before from, but not the one asked for: still out
+    await prisma.trainingSession.create({
+      data: { orgId, origin: "template", sessionType: "rodaje", scheduledAt: new Date("2029-12-21T23:00:00.000Z") },
+    });
+
+    const sessions = await listTemplateSessions(orgId, from, linked.id);
+
+    expect(sessions.map((session) => session.id)).toEqual([linked.id, after.id]);
+  });
+
+  it("does not repeat the Session of includeId when it is already from from on", async () => {
+    const orgId = await createClub();
+    const from = new Date("2030-01-02T23:00:00.000Z");
+    const linked = await prisma.trainingSession.create({
+      data: { orgId, origin: "template", sessionType: "rodaje", scheduledAt: new Date("2030-01-04T23:00:00.000Z") },
+    });
+
+    const sessions = await listTemplateSessions(orgId, from, linked.id);
+
+    expect(sessions.map((session) => session.id)).toEqual([linked.id]);
+  });
 });

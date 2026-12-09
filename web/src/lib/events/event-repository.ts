@@ -912,12 +912,24 @@ export type TemplateSessionRow = {
   groupName: string | null;
 };
 
-// The options of the /events form (#349): the club's linkable Sessions from `from` on, by date.
-// Outside the EventRepository interface: only the page reads it, so the in-memory one does not
-// need it. The filter is linkableSessions, already checked by the invalid-session contract tests
-export async function listTemplateSessions(orgId: string, from: Date): Promise<TemplateSessionRow[]> {
+// The options of the Event form (#349, #350): the club's linkable Sessions from `from` on, by date.
+// Outside the EventRepository interface: only the pages read it, so the in-memory one does not
+// need it. The filter is linkableSessions, already checked by the invalid-session contract tests.
+// includeId: the Session of the Event being edited, listed even if it is before `from`
+export async function listTemplateSessions(
+  orgId: string,
+  from: Date,
+  includeId?: string,
+): Promise<TemplateSessionRow[]> {
+  const when: Prisma.TrainingSessionWhereInput[] = [{ scheduledAt: { gte: from } }];
+  // Only with includeId. Prisma drops an undefined field, and in Prisma 7.10 the empty {} left
+  // inside an OR matches nothing (checked by hand): the if does not depend on that rule
+  if (includeId !== undefined) {
+    when.push({ id: includeId });
+  }
+  // One query with OR: a row that matches both comes once, and in its date order
   const sessions = await prisma.trainingSession.findMany({
-    where: { ...linkableSessions(orgId), scheduledAt: { gte: from } },
+    where: { ...linkableSessions(orgId), OR: when },
     orderBy: { scheduledAt: "asc" },
     select: { id: true, scheduledAt: true, sessionType: true, group: { select: { name: true } } },
   });
