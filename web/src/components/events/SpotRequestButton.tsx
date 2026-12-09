@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -50,7 +51,10 @@ export function SpotRequestButton({ eventId, action }: { eventId: string; action
         if (!result.success) {
           setError(result.error);
         }
-      } catch {
+      } catch (error) {
+        // requireOrgRole redirects when the session is gone or the Athlete is blocked, and Next
+        // delivers that redirect by rejecting this promise: rethrown, Next navigates
+        unstable_rethrow(error);
         setError(button.failed);
       }
     });

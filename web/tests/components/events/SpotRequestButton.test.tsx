@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { redirect } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
 import { requestSpotAction, withdrawSpotAction } from "@/lib/events/actions";
+import { NextBoundary } from "../../support/next-boundary";
 
 // Fake Server Actions: these tests check what the button sends and shows. What each action
 // does is checked in tests/unit/events/actions.test.ts
@@ -101,5 +103,26 @@ describe("SpotRequestButton", () => {
 
     expect(withdrawSpotAction).toHaveBeenCalledWith({ eventId: EVENT_ID });
     expect(requestSpotAction).not.toHaveBeenCalled();
+  });
+
+  // requireOrgRole redirects to /auth/signed-out when the session is gone or the Athlete is
+  // blocked, and Next delivers that redirect by rejecting the action's promise
+  it("lets Next's redirect through, without the generic text", async () => {
+    // React reports what a boundary catches with console.error: silenced, it is expected here
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(requestSpotAction).mockImplementation(async () => redirect("/auth/signed-out"));
+    render(
+      <NextBoundary>
+        <SpotRequestButton eventId={EVENT_ID} action="request" />
+      </NextBoundary>,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Solicitar Plaza" }));
+    });
+
+    expect(screen.queryByText("No se pudo solicitar la plaza. Inténtalo de nuevo.")).not.toBeInTheDocument();
+    expect(screen.getByText("NEXT_REDIRECT")).toBeInTheDocument();
+    consoleError.mockRestore();
   });
 });

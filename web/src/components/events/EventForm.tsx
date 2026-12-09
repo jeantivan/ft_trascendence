@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -71,7 +72,10 @@ export function EventForm(props: EventFormProps) {
           // Edit: the fields stay, and the page closes its Modal
           props.onSaved();
         }
-      } catch {
+      } catch (error) {
+        // requireOrgRole redirects when the session is gone or the Manager is blocked, and Next
+        // delivers that redirect by rejecting this promise: rethrown, Next navigates
+        unstable_rethrow(error);
         setError(texts.failed);
       }
     });

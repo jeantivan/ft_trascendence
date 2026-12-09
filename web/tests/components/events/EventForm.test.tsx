@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { redirect } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventForm } from "@/components/events/EventForm";
 import { createEventAction, updateEventAction } from "@/lib/events/actions";
+import { NextBoundary } from "../../support/next-boundary";
 
 // Fake Server Action: these tests check what the form sends and shows. What the action
 // does with it is checked in tests/unit/events/actions.test.ts
@@ -196,5 +198,27 @@ describe("EventForm, edit mode", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Este Event ya ha empezado");
     expect(screen.getByLabelText("Título")).toHaveValue("Rodaje del sábado");
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  // requireOrgRole redirects to /auth/signed-out when the session is gone or the Manager is
+  // blocked, and Next delivers that redirect by rejecting the action's promise. The same catch
+  // serves the create mode
+  it("lets Next's redirect through, without the generic text", async () => {
+    // React reports what a boundary catches with console.error: silenced, it is expected here
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(updateEventAction).mockImplementation(async () => redirect("/auth/signed-out"));
+    render(
+      <NextBoundary>
+        <EventForm mode="edit" eventId={EVENT_ID} initial={INITIAL} onSaved={vi.fn()} templateSessions={[SESSION]} />
+      </NextBoundary>,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    });
+
+    expect(screen.queryByText("No se pudo guardar el Event. Inténtalo de nuevo.")).not.toBeInTheDocument();
+    expect(screen.getByText("NEXT_REDIRECT")).toBeInTheDocument();
+    consoleError.mockRestore();
   });
 });
