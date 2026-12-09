@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  INCOMPLETION_REASON_OPTIONS,
   formatScheduleDateLabel,
   groupSessionsByDate,
 } from "@/components/training/format";
 import type { ScheduleSessionItem } from "@/lib/training/queries";
+import { incompletionReasonSchema } from "@/lib/training/schemas";
 
 function makeSession(
   id: string,
@@ -55,6 +57,12 @@ describe("training schedule format helpers", () => {
     expect(formatScheduleDateLabel("2026-11-24", "2026-11-24")).toMatch(/^Hoy · /);
     expect(formatScheduleDateLabel("2026-11-25", "2026-11-24")).not.toMatch(/^Hoy · /);
     expect(formatScheduleDateLabel("not-a-date", "2026-11-24")).toBe("not-a-date");
+  });
+
+  it("exposes options for every incompletion reason in the schema", () => {
+    expect(INCOMPLETION_REASON_OPTIONS.map((opt) => opt.value).sort()).toEqual(
+      [...incompletionReasonSchema.options].sort(),
+    );
   });
 });
 

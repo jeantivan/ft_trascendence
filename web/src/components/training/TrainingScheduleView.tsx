@@ -31,7 +31,10 @@ interface TrainingScheduleViewProps {
   groups: readonly GroupOption[];
   athletes: readonly AthleteOption[];
   onCreateFree: () => void;
+  onCreateFreeWithLog?: () => void;
   onEditFree: (session: ScheduleSessionItem) => void;
+  onLogSession?: (session: ScheduleSessionItem) => void;
+  onEditSessionLog?: (session: ScheduleSessionItem) => void;
   onCreateCustomized: (sourceSession?: ScheduleSessionItem) => void;
   onEditManagerSession: (session: ScheduleSessionItem) => void;
   onDeleteSession: (session: ScheduleSessionItem) => void;
@@ -91,7 +94,10 @@ export function TrainingScheduleView({
   groups,
   athletes,
   onCreateFree,
+  onCreateFreeWithLog,
   onEditFree,
+  onLogSession,
+  onEditSessionLog,
   onCreateCustomized,
   onEditManagerSession,
   onDeleteSession,
@@ -159,7 +165,20 @@ export function TrainingScheduleView({
               Nueva sesión personalizada
             </Button>
           ) : (
-            <Button onClick={onCreateFree}>Nueva sesión libre</Button>
+            <div className="flex flex-wrap justify-center gap-3">
+              {onCreateFreeWithLog && (
+                <Button className="gap-2" onClick={onCreateFreeWithLog}>
+                  <Icon name="plus" size={18} />
+                  <span>Registrar sesión libre</span>
+                </Button>
+              )}
+              <Button
+                variant={onCreateFreeWithLog ? "ghost" : "primary"}
+                onClick={onCreateFree}
+              >
+                Planificar sesión libre
+              </Button>
+            </div>
           )
         }
       />
@@ -359,6 +378,27 @@ export function TrainingScheduleView({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                          {!isManager && session.athleteStatus === "pending" && (
+                            <Button
+                              className="px-4"
+                              onClick={() => onLogSession?.(session)}
+                            >
+                              Registrar métricas
+                            </Button>
+                          )}
+
+                          {!isManager &&
+                            (session.athleteStatus === "completed" ||
+                              session.athleteStatus === "incomplete") && (
+                              <Button
+                                variant="ghost"
+                                className="px-4"
+                                onClick={() => onEditSessionLog?.(session)}
+                              >
+                                Editar registro
+                              </Button>
+                            )}
+
                           {!isManager && session.origin === "free" && (
                             <>
                               <Button
