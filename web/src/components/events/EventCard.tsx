@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import type { EventMemberView } from "@/lib/events/contracts";
@@ -36,8 +37,16 @@ export function EventCard({
     // cn joins the classes and leaves out false: without next, no glow
     <Card className={cn("flex flex-col gap-2", next && "shadow-kinetic-glow")}>
       <div className="flex items-start justify-between gap-2">
-        {/* h3: the sections Próximos and Pasados are the h2 */}
-        <h3 className="font-heading text-headline-sm text-text-primary">{event.title}</h3>
+        {/* h3: the sections Próximos and Pasados are the h2. Only the title links to the Event
+            page (#350): the card holds a button, and a button inside a link is not valid HTML */}
+        <h3 className="font-heading text-headline-sm text-text-primary">
+          <Link
+            href={`/events/${event.id}`}
+            className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-volt"
+          >
+            {event.title}
+          </Link>
+        </h3>
         {/* Red, not a neutral grey: whoever had a spot must see it, so nobody turns up */}
         {cancelled && <Badge variant="destructive">Cancelado</Badge>}
       </div>

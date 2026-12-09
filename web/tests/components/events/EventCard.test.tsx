@@ -38,6 +38,15 @@ describe("EventCard", () => {
     expect(screen.getByText("3 apuntados")).toBeInTheDocument();
   });
 
+  // Only the title is the link, not the whole card: the card holds a button, and a button inside
+  // a link is not valid HTML. The exact name fails if the link wraps more than the title
+  it("links the title to the Event page", () => {
+    render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
+
+    const link = screen.getByRole("link", { name: "Rodaje del domingo" });
+    expect(link).toHaveAttribute("href", "/events/22222222-2222-4222-8222-222222222222");
+  });
+
   it("writes one person coming in the singular", () => {
     render(<EventCard event={{ ...EVENT, approvedCount: 1 }} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
