@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   INCOMPLETION_REASON_OPTIONS,
-  formatDateInClubTimezone,
   formatScheduleDateLabel,
   groupSessionsByDate,
 } from "@/components/training/format";
@@ -58,16 +57,6 @@ describe("training schedule format helpers", () => {
     expect(formatScheduleDateLabel("2026-11-24", "2026-11-24")).toMatch(/^Hoy · /);
     expect(formatScheduleDateLabel("2026-11-25", "2026-11-24")).not.toMatch(/^Hoy · /);
     expect(formatScheduleDateLabel("not-a-date", "2026-11-24")).toBe("not-a-date");
-  });
-
-  it("formats instants into YYYY-MM-DD in the club timezone", () => {
-    // 23:30 UTC on Nov 24 is already Nov 25 in Europe/Madrid (UTC+1)
-    expect(formatDateInClubTimezone("2026-11-24T23:30:00.000Z", "Europe/Madrid")).toBe(
-      "2026-11-25",
-    );
-    expect(formatDateInClubTimezone(new Date("2026-11-24T23:30:00.000Z"), "UTC")).toBe(
-      "2026-11-24",
-    );
   });
 
   it("exposes options for every incompletion reason in the schema", () => {

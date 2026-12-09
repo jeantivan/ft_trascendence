@@ -176,7 +176,7 @@ export function TrainingScheduleView({
                 variant={onCreateFreeWithLog ? "ghost" : "primary"}
                 onClick={onCreateFree}
               >
-                Nueva sesión libre
+                Planificar sesión libre
               </Button>
             </div>
           )

@@ -15,6 +15,7 @@ import { RpeBadge } from "@/components/ui/RpeBadge";
 import { RpeSelector } from "@/components/ui/RpeSelector";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
+import { formatClubCalendarDate } from "@/lib/time/club-time";
 import {
   createFreeSessionWithLogAction,
   createSessionLogAction,
@@ -44,7 +45,6 @@ import {
   SESSION_ORIGIN_LABELS,
   SESSION_TYPE_LABELS,
   SESSION_TYPE_OPTIONS,
-  formatDateInClubTimezone,
   formatScheduleDateLabel,
   formatSessionMetrics,
 } from "./format";
@@ -229,7 +229,7 @@ export function SessionLogModal({
           return;
         }
         const log = result.data;
-        const formattedDate = formatDateInClubTimezone(log.performedAt, clubTimezone);
+        const formattedDate = formatClubCalendarDate(log.performedAt, clubTimezone);
         setLoadFailed(false);
         setLoadedLog(log);
         setCompletion(log.completed ? "completed" : "incomplete");

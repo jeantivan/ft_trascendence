@@ -243,7 +243,7 @@ export function TrainingWorkspace({
                 variant="ghost"
                 onClick={() => openSessionForm({ kind: "create-free" })}
               >
-                <span>Nueva sesión libre</span>
+                <span>Planificar sesión libre</span>
               </Button>
             </div>
           )}

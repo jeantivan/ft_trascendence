@@ -78,7 +78,7 @@ function getSessionFormCopy(mode: SessionFormMode | null): {
   switch (mode.kind) {
     case "create-free":
       return {
-        title: "Nueva sesión libre",
+        title: "Planificar sesión libre",
         submitLabel: "Crear sesión libre",
         savedNotice: "Sesión libre añadida a tu agenda.",
       };

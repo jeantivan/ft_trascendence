@@ -108,7 +108,7 @@ describe("/training page", () => {
     expect(getTrainingPageData).toHaveBeenCalledWith(CLUB_2.id);
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(CLUB_2.id);
     expect(screen.getByRole("button", { name: /registrar sesión libre/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /nueva sesión libre/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /planificar sesión libre/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /registrar métricas/i })).toBeInTheDocument();
     expect(screen.getByText(/Grupo · Trail Medio/)).toBeInTheDocument();
     expect(screen.getByText(/8 km · 4:40 \/km · 37:20/)).toBeInTheDocument();

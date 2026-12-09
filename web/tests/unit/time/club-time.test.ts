@@ -7,6 +7,7 @@ import {
   clubMidnightToUtc,
   clubWeekMonday,
   clubWeeksWindow,
+  formatClubCalendarDate,
 } from "@/lib/time/club-time";
 
 describe("clubDateOf", () => {
@@ -133,6 +134,18 @@ describe("invalid time zone", () => {
     expect(() => clubDateOf(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
     expect(() => clubMidnightToUtc({ year: 2026, month: 10, day: 26 }, "Madrid")).toThrow(RangeError);
     expect(() => clubWeekMonday(new Date("2026-10-25T23:30:00Z"), "Madrid")).toThrow(RangeError);
+  });
+});
+
+describe("formatClubCalendarDate", () => {
+  it("formats Date and ISO string instants into YYYY-MM-DD in the club timezone", () => {
+    // 23:30 UTC on Nov 24 is already Nov 25 in Europe/Madrid (UTC+1)
+    expect(formatClubCalendarDate("2026-11-24T23:30:00.000Z", "Europe/Madrid")).toBe(
+      "2026-11-25",
+    );
+    expect(formatClubCalendarDate(new Date("2026-11-24T23:30:00.000Z"), "UTC")).toBe(
+      "2026-11-24",
+    );
   });
 });
 

@@ -934,8 +934,8 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     );
 
     // 1. Crear Free Session
-    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
-    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    fireEvent.click(screen.getByRole("button", { name: /planificar sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /planificar sesión libre/i });
     fireEvent.change(within(createDialog).getByLabelText(/fecha/i), {
       target: { value: "2026-11-28" },
     });
@@ -1376,8 +1376,8 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
-    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    fireEvent.click(screen.getByRole("button", { name: /planificar sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /planificar sesión libre/i });
     const form = within(createDialog).getByLabelText(/fecha/i).closest("form");
     expect(form).not.toBeNull();
 
