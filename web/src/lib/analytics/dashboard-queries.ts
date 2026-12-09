@@ -10,6 +10,7 @@ import { recordAudit as realRecordAudit } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
 import { isDbId } from "@/lib/permissions/is-db-id";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
+import type { OrgRole } from "@/lib/permissions/org-role";
 import { requireAuth as realRequireAuth } from "@/lib/permissions/require-auth";
 import { requireOrgRole as realRequireOrgRole } from "@/lib/permissions/require-org-role";
 import { prisma } from "@/lib/prisma";
@@ -85,6 +86,25 @@ export type DashboardQueriesDeps = {
 class DashboardNotFoundError extends Error {}
 class DashboardForbiddenError extends Error {}
 
+type ResolvedDeps = {
+  db: PrismaClient;
+  requireAuthFn: typeof realRequireAuth;
+  requireOrgRoleFn: typeof realRequireOrgRole;
+  recordAuditFn: typeof realRecordAudit;
+  getAthleteWeeklyEvolutionFn: typeof realGetAthleteWeeklyEvolution;
+};
+
+function resolveDeps(deps?: DashboardQueriesDeps): ResolvedDeps {
+  return {
+    db: deps?.db ?? prisma,
+    requireAuthFn: deps?.requireAuth ?? realRequireAuth,
+    requireOrgRoleFn: deps?.requireOrgRole ?? realRequireOrgRole,
+    recordAuditFn: deps?.recordAudit ?? realRecordAudit,
+    getAthleteWeeklyEvolutionFn:
+      deps?.getAthleteWeeklyEvolution ?? realGetAthleteWeeklyEvolution,
+  };
+}
+
 function toAthleteOption(user: {
   id: string;
   nick: string | null;
@@ -105,10 +125,10 @@ async function loadAthleteDashboardMetrics(params: {
   userId: string;
   athleteIdParam?: string | string[];
   referenceDate?: Date;
-  db: PrismaClient;
-  getAthleteWeeklyEvolutionFn: typeof realGetAthleteWeeklyEvolution;
+  resolvedDeps: ResolvedDeps;
 }): Promise<AthleteDashboardMetrics> {
-  const { orgId, userId, athleteIdParam, referenceDate, db, getAthleteWeeklyEvolutionFn } = params;
+  const { orgId, userId, athleteIdParam, referenceDate, resolvedDeps } = params;
+  const { db, getAthleteWeeklyEvolutionFn } = resolvedDeps;
   const normalizedOrgId = normalizeId(orgId);
   const requestedAthleteId = firstSearchParam(athleteIdParam);
 
@@ -148,19 +168,10 @@ async function loadManagerDashboardMetrics(params: {
   managerId: string;
   athleteIdParam?: string | string[];
   referenceDate?: Date;
-  db: PrismaClient;
-  recordAuditFn: typeof realRecordAudit;
-  getAthleteWeeklyEvolutionFn: typeof realGetAthleteWeeklyEvolution;
+  resolvedDeps: ResolvedDeps;
 }): Promise<ManagerDashboardMetrics> {
-  const {
-    orgId,
-    managerId,
-    athleteIdParam,
-    referenceDate,
-    db,
-    recordAuditFn,
-    getAthleteWeeklyEvolutionFn,
-  } = params;
+  const { orgId, managerId, athleteIdParam, referenceDate, resolvedDeps } = params;
+  const { db, recordAuditFn, getAthleteWeeklyEvolutionFn } = resolvedDeps;
   const normalizedOrgId = normalizeId(orgId);
   const requestedAthleteId = firstSearchParam(athleteIdParam);
 
@@ -212,29 +223,13 @@ async function loadManagerDashboardMetrics(params: {
 
       let selectedAthlete: DashboardAthleteOption | null;
       if (requestedAthleteId !== undefined) {
-        const targetMembership = await tx.membership.findUnique({
-          where: {
-            userId_orgId: {
-              userId: normalizeId(requestedAthleteId),
-              orgId: normalizedOrgId,
-            },
-          },
-          select: {
-            role: true,
-            user: {
-              select: {
-                id: true,
-                nick: true,
-                email: true,
-                healthConsentAt: true,
-              },
-            },
-          },
-        });
-        if (!targetMembership || targetMembership.role !== "athlete") {
+        const normalizedRequestedAthleteId = normalizeId(requestedAthleteId);
+        selectedAthlete =
+          athletes.find((athlete) => normalizeId(athlete.id) === normalizedRequestedAthleteId) ??
+          null;
+        if (selectedAthlete === null) {
           throw new DashboardNotFoundError();
         }
-        selectedAthlete = toAthleteOption(targetMembership.user);
       } else {
         selectedAthlete = athletes[0] ?? null;
       }
@@ -293,6 +288,39 @@ async function loadManagerDashboardMetrics(params: {
   }
 }
 
+async function loadRoleDashboardMetrics(params: {
+  orgId: string;
+  userId: string;
+  role: OrgRole;
+  athleteIdParam?: string | string[];
+  referenceDate?: Date;
+  resolvedDeps: ResolvedDeps;
+}): Promise<ClubDashboardMetrics> {
+  const { orgId, userId, role, athleteIdParam, referenceDate, resolvedDeps } = params;
+
+  if (role === "athlete") {
+    return loadAthleteDashboardMetrics({
+      orgId,
+      userId,
+      athleteIdParam,
+      referenceDate,
+      resolvedDeps,
+    });
+  }
+
+  if (role === "manager") {
+    return loadManagerDashboardMetrics({
+      orgId,
+      managerId: userId,
+      athleteIdParam,
+      referenceDate,
+      resolvedDeps,
+    });
+  }
+
+  forbidden();
+}
+
 /**
  * Loads `/dashboard` SSR data authorized by real DB role and records Manager RPE reads in AuditLog (#364).
  */
@@ -300,15 +328,10 @@ export async function getDashboardPageData(
   params?: DashboardPageParams,
   deps?: DashboardQueriesDeps,
 ): Promise<DashboardPageData> {
-  const db = deps?.db ?? prisma;
-  const requireAuthFn = deps?.requireAuth ?? realRequireAuth;
-  const requireOrgRoleFn = deps?.requireOrgRole ?? realRequireOrgRole;
-  const recordAuditFn = deps?.recordAudit ?? realRecordAudit;
-  const getAthleteWeeklyEvolutionFn =
-    deps?.getAthleteWeeklyEvolution ?? realGetAthleteWeeklyEvolution;
+  const resolvedDeps = resolveDeps(deps);
 
   // Outside try/catch: requireAuth redirects by throwing
-  const user = await requireAuthFn();
+  const user = await resolvedDeps.requireAuthFn();
   if (user.roleGlobal === "admin") {
     return { status: "admin" };
   }
@@ -316,10 +339,10 @@ export async function getDashboardPageData(
   const requestedOrgId = firstSearchParam(params?.orgId);
   // Outside try/catch: requireOrgRole redirects, 404s or 403s by throwing
   let checked = requestedOrgId
-    ? await requireOrgRoleFn(requestedOrgId, ORG_ROLES["sessionMetrics.read"])
+    ? await resolvedDeps.requireOrgRoleFn(requestedOrgId, ORG_ROLES["sessionMetrics.read"])
     : undefined;
 
-  const memberships = await db.membership.findMany({
+  const memberships = await resolvedDeps.db.membership.findMany({
     where: { userId: user.id },
     select: {
       orgId: true,
@@ -343,7 +366,7 @@ export async function getDashboardPageData(
   const activeOrgId = requestedOrgId ?? memberships[0].orgId;
   if (!checked) {
     // Outside try/catch: requireOrgRole redirects, 404s or 403s by throwing
-    checked = await requireOrgRoleFn(activeOrgId, ORG_ROLES["sessionMetrics.read"]);
+    checked = await resolvedDeps.requireOrgRoleFn(activeOrgId, ORG_ROLES["sessionMetrics.read"]);
   }
 
   const activeClub = clubs.find((club) => normalizeId(club.id) === normalizeId(activeOrgId));
@@ -351,15 +374,16 @@ export async function getDashboardPageData(
     notFound();
   }
 
-  if (checked.role === "athlete") {
-    const metrics = await loadAthleteDashboardMetrics({
-      orgId: activeClub.id,
-      userId: checked.user.id,
-      athleteIdParam: params?.athleteId,
-      referenceDate: params?.referenceDate,
-      db,
-      getAthleteWeeklyEvolutionFn,
-    });
+  const metrics = await loadRoleDashboardMetrics({
+    orgId: activeClub.id,
+    userId: checked.user.id,
+    role: checked.role,
+    athleteIdParam: params?.athleteId,
+    referenceDate: params?.referenceDate,
+    resolvedDeps,
+  });
+
+  if (metrics.role === "athlete") {
     return {
       status: "athlete",
       clubs,
@@ -368,25 +392,12 @@ export async function getDashboardPageData(
     };
   }
 
-  if (checked.role === "manager") {
-    const metrics = await loadManagerDashboardMetrics({
-      orgId: activeClub.id,
-      managerId: checked.user.id,
-      athleteIdParam: params?.athleteId,
-      referenceDate: params?.referenceDate,
-      db,
-      recordAuditFn,
-      getAthleteWeeklyEvolutionFn,
-    });
-    return {
-      status: "manager",
-      clubs,
-      activeClub,
-      ...metrics,
-    };
-  }
-
-  forbidden();
+  return {
+    status: "manager",
+    clubs,
+    activeClub,
+    ...metrics,
+  };
 }
 
 /**
@@ -397,44 +408,26 @@ export async function getClubDashboardMetrics(
   options?: ClubDashboardMetricsOptions,
   deps?: DashboardQueriesDeps,
 ): Promise<ClubDashboardMetrics> {
-  const db = deps?.db ?? prisma;
-  const requireAuthFn = deps?.requireAuth ?? realRequireAuth;
-  const requireOrgRoleFn = deps?.requireOrgRole ?? realRequireOrgRole;
-  const recordAuditFn = deps?.recordAudit ?? realRecordAudit;
-  const getAthleteWeeklyEvolutionFn =
-    deps?.getAthleteWeeklyEvolution ?? realGetAthleteWeeklyEvolution;
+  const resolvedDeps = resolveDeps(deps);
 
   // Outside try/catch: requireAuth redirects by throwing
-  const actor = await requireAuthFn();
+  const actor = await resolvedDeps.requireAuthFn();
   if (actor.roleGlobal === "admin") {
     forbidden();
   }
 
   // Outside try/catch: requireOrgRole redirects, 404s or 403s by throwing
-  const { user, role } = await requireOrgRoleFn(orgId, ORG_ROLES["sessionMetrics.read"]);
+  const { user, role } = await resolvedDeps.requireOrgRoleFn(
+    orgId,
+    ORG_ROLES["sessionMetrics.read"],
+  );
 
-  if (role === "athlete") {
-    return loadAthleteDashboardMetrics({
-      orgId,
-      userId: user.id,
-      athleteIdParam: options?.athleteId,
-      referenceDate: options?.referenceDate,
-      db,
-      getAthleteWeeklyEvolutionFn,
-    });
-  }
-
-  if (role === "manager") {
-    return loadManagerDashboardMetrics({
-      orgId,
-      managerId: user.id,
-      athleteIdParam: options?.athleteId,
-      referenceDate: options?.referenceDate,
-      db,
-      recordAuditFn,
-      getAthleteWeeklyEvolutionFn,
-    });
-  }
-
-  forbidden();
+  return loadRoleDashboardMetrics({
+    orgId,
+    userId: user.id,
+    role,
+    athleteIdParam: options?.athleteId,
+    referenceDate: options?.referenceDate,
+    resolvedDeps,
+  });
 }

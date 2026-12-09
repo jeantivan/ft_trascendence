@@ -483,11 +483,15 @@ describe("dashboard-queries", () => {
       f.getAthleteWeeklyEvolution.mockResolvedValue(evolution);
 
       const result = await getDashboardPageData(
-        { orgId: ["", CLUB_A.id], athleteId: ["   "], referenceDate: REFERENCE_DATE },
+        { orgId: [`  ${CLUB_A.id.toUpperCase()}  `, CLUB_B.id], athleteId: ["   "], referenceDate: REFERENCE_DATE },
         f.deps,
       );
 
-      expect(f.requireOrgRole).toHaveBeenCalledWith(CLUB_A.id, ORG_ROLES["sessionMetrics.read"]);
+      expect(f.requireOrgRole).toHaveBeenCalledWith(
+        CLUB_A.id.toUpperCase(),
+        ORG_ROLES["sessionMetrics.read"],
+      );
+      expect(f.membershipFindUnique).toHaveBeenCalledTimes(1);
       expect(f.membershipFindUnique).toHaveBeenCalledWith({
         where: { userId_orgId: { userId: MANAGER_USER.id, orgId: CLUB_A.id } },
         select: { role: true },
@@ -584,17 +588,7 @@ describe("dashboard-queries", () => {
       const evolution = makeEmptyEvolution();
       f.requireAuth.mockResolvedValue(MANAGER_USER);
       f.requireOrgRole.mockResolvedValue({ user: MANAGER_USER, role: "manager" });
-      f.membershipFindUnique
-        .mockResolvedValueOnce({ role: "manager" })
-        .mockResolvedValueOnce({
-          role: "athlete",
-          user: {
-            id: OTHER_ATHLETE_USER.id,
-            nick: OTHER_ATHLETE_USER.nick,
-            email: OTHER_ATHLETE_USER.email,
-            healthConsentAt: null,
-          },
-        });
+      f.membershipFindUnique.mockResolvedValueOnce({ role: "manager" });
       f.membershipFindMany.mockResolvedValueOnce([
         {
           user: {
@@ -621,20 +615,7 @@ describe("dashboard-queries", () => {
         f.deps,
       );
 
-      expect(f.membershipFindUnique).toHaveBeenNthCalledWith(2, {
-        where: { userId_orgId: { userId: OTHER_ATHLETE_USER.id, orgId: CLUB_A.id } },
-        select: {
-          role: true,
-          user: {
-            select: {
-              id: true,
-              nick: true,
-              email: true,
-              healthConsentAt: true,
-            },
-          },
-        },
-      });
+      expect(f.membershipFindUnique).toHaveBeenCalledTimes(1);
       expect(f.getAthleteWeeklyEvolution).toHaveBeenCalledWith({
         athleteId: OTHER_ATHLETE_USER.id,
         orgId: CLUB_A.id,
@@ -656,17 +637,7 @@ describe("dashboard-queries", () => {
       const evolution = makeEmptyEvolution();
       f.requireAuth.mockResolvedValue(MANAGER_USER);
       f.requireOrgRole.mockResolvedValue({ user: MANAGER_USER, role: "manager" });
-      f.membershipFindUnique
-        .mockResolvedValueOnce({ role: "manager" })
-        .mockResolvedValueOnce({
-          role: "athlete",
-          user: {
-            id: ATHLETE_USER.id,
-            nick: ATHLETE_USER.nick,
-            email: ATHLETE_USER.email,
-            healthConsentAt: new Date("2026-10-01T10:00:00Z"),
-          },
-        });
+      f.membershipFindUnique.mockResolvedValueOnce({ role: "manager" });
       f.membershipFindMany.mockResolvedValueOnce([
         {
           user: {
@@ -684,6 +655,8 @@ describe("dashboard-queries", () => {
         { athleteId: ATHLETE_USER.id, referenceDate: REFERENCE_DATE },
         f.deps,
       );
+
+      expect(f.membershipFindUnique).toHaveBeenCalledTimes(1);
 
       expect(f.getAthleteWeeklyEvolution).toHaveBeenCalledWith({
         athleteId: ATHLETE_USER.id,
@@ -715,34 +688,41 @@ describe("dashboard-queries", () => {
       f.requireAuth.mockResolvedValue(MANAGER_USER);
       f.requireOrgRole.mockResolvedValue({ user: MANAGER_USER, role: "manager" });
 
-      // Foreign or ex-member: membershipFindUnique returns null
-      f.membershipFindUnique
-        .mockResolvedValueOnce({ role: "manager" })
-        .mockResolvedValueOnce(null);
-      f.membershipFindMany.mockResolvedValueOnce([]);
+      // Foreign or ex-member: not present in active club athlete list
+      f.membershipFindUnique.mockResolvedValueOnce({ role: "manager" });
+      f.membershipFindMany.mockResolvedValueOnce([
+        {
+          user: {
+            id: ATHLETE_USER.id,
+            nick: ATHLETE_USER.nick,
+            email: ATHLETE_USER.email,
+            healthConsentAt: new Date("2026-10-01T10:00:00Z"),
+          },
+        },
+      ]);
 
       await expect(
         getClubDashboardMetrics(CLUB_A.id, { athleteId: OTHER_ATHLETE_USER.id }, f.deps),
       ).rejects.toBeInstanceOf(NotFoundSignal);
 
-      // Manager target: membershipFindUnique returns role "manager"
-      f.membershipFindUnique
-        .mockResolvedValueOnce({ role: "manager" })
-        .mockResolvedValueOnce({
-          role: "manager",
+      // Manager target: excluded by `role: "athlete"` filter so not present in athletes list
+      f.membershipFindUnique.mockResolvedValueOnce({ role: "manager" });
+      f.membershipFindMany.mockResolvedValueOnce([
+        {
           user: {
-            id: MANAGER_USER.id,
-            nick: MANAGER_USER.nick,
-            email: MANAGER_USER.email,
+            id: ATHLETE_USER.id,
+            nick: ATHLETE_USER.nick,
+            email: ATHLETE_USER.email,
             healthConsentAt: new Date("2026-10-01T10:00:00Z"),
           },
-        });
-      f.membershipFindMany.mockResolvedValueOnce([]);
+        },
+      ]);
 
       await expect(
         getClubDashboardMetrics(CLUB_A.id, { athleteId: MANAGER_USER.id }, f.deps),
       ).rejects.toBeInstanceOf(NotFoundSignal);
 
+      expect(f.membershipFindUnique).toHaveBeenCalledTimes(2);
       expect(f.getAthleteWeeklyEvolution).not.toHaveBeenCalled();
       expect(f.recordAudit).not.toHaveBeenCalled();
     });
