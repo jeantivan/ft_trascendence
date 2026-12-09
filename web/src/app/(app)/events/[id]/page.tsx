@@ -273,6 +273,10 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           </div>
         )}
       </Card>
+      {/* Where <EventChat /> and its live counter will go (#338), between the Event and who is
+          coming, as in Stitch. Nothing seen for now; empty:hidden keeps the column's gap-6 from
+          leaving an empty space */}
+      <div className="empty:hidden" />
       {/* Who is coming, only for the Manager (#2): the Athlete's read has no nicks, only the count.
           Rejected and withdrawn requests admit no action, so they are left out */}
       {data.role === "manager" && (
