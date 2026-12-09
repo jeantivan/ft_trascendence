@@ -287,6 +287,23 @@ describe("/events/[id] page", () => {
     expect(reviewSpotAction).toHaveBeenCalledWith({ eventId: EVENT.id, athleteId, action: verb });
   });
 
+  // "" is an account without a nick, as in /admin: the row says so, and the Modal asks without a name
+  it.each([
+    { label: "Rechazar", list: "Solicitudes de Plaza", status: "pending" as const, question: "¿Rechazar esta solicitud?" },
+    { label: "Expulsar", list: "Atletas Confirmados", status: "approved" as const, question: "¿Expulsar a este Athlete del Event?" },
+  ])("shows Sin nick in $list, and $label asks without a name", async ({ label, list, status, question }) => {
+    const athlete = { athleteId: "44444444-4444-4444-8444-444444444445", nick: "", status, createdAt: new Date("2026-12-05T10:00:00.000Z") };
+    vi.mocked(getEventPage).mockResolvedValue({ ...MANAGER_PAGE, event: { ...MANAGER_EVENT, spotRequests: [athlete] } });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(nicksIn(list)).toEqual(["Sin nick"]);
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("region", { name: list })).getByRole("button", { name: label }));
+    });
+    expect(screen.getByRole("dialog", { name: question })).toBeInTheDocument();
+  });
+
   // As the Athlete's spot buttons: once started or cancelled, the actions would refuse anyway
   it.each([
     { state: "started", page: { ...MANAGER_PAGE, started: true } },

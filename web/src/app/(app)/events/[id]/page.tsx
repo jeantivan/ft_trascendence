@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
 import { FeedbackForm } from "@/components/events/FeedbackForm";
-import { attendeesLabel, formatEventTime } from "@/components/events/format";
+import { attendeesLabel, formatEventTime, nickLabel } from "@/components/events/format";
 import { SPOT_STATES, spotBadge } from "@/components/events/spot-states";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
 import { Badge } from "@/components/ui/Badge";
@@ -19,7 +19,8 @@ import type { ReviewSpotInput } from "@/lib/events/schemas";
 type ReviewVerb = ReviewSpotInput["action"];
 
 // What each verb's button says. Rejecting and expelling are final (CONTEXT.md): they have a question,
-// written on the server with the row's nick. Admitting is not, so it has none
+// written on the server with the row's nick; "" (no nick) asks without a name. Admitting is not
+// final, so it has none
 const REVIEW_BUTTONS: Record<
   ReviewVerb,
   { label: string; pendingLabel: string; failed: string; question?: (nick: string) => string }
@@ -29,13 +30,13 @@ const REVIEW_BUTTONS: Record<
     label: "Rechazar",
     pendingLabel: "Rechazando...",
     failed: "No se pudo rechazar. Inténtalo de nuevo.",
-    question: (nick) => `¿Rechazar la solicitud de ${nick}?`,
+    question: (nick) => (nick === "" ? "¿Rechazar esta solicitud?" : `¿Rechazar la solicitud de ${nick}?`),
   },
   expel: {
     label: "Expulsar",
     pendingLabel: "Expulsando...",
     failed: "No se pudo expulsar. Inténtalo de nuevo.",
-    question: (nick) => `¿Expulsar a ${nick} del Event?`,
+    question: (nick) => (nick === "" ? "¿Expulsar a este Athlete del Event?" : `¿Expulsar a ${nick} del Event?`),
   },
 };
 
@@ -71,7 +72,7 @@ function SpotRequestList({
           {requests.map((request) => (
             // key: one Spot Request per Athlete and Event, so the athleteId tells the rows apart
             <li key={request.athleteId} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-heading text-body-sm text-text-primary">{request.nick}</span>
+              <span className="font-heading text-body-sm text-text-primary">{nickLabel(request.nick)}</span>
               <div className="flex flex-wrap gap-2">
                 {verbs.map((verb) => {
                   const button = REVIEW_BUTTONS[verb];
@@ -95,11 +96,6 @@ function SpotRequestList({
       )}
     </Card>
   );
-}
-
-// "" is an account without a nick yet: the same text as in /admin
-function nickLabel(nick: string): string {
-  return nick === "" ? "Sin nick" : nick;
 }
 
 // Who wrote a Feedback and when, on the club's clock as the Event's time

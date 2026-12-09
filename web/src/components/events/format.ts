@@ -32,6 +32,11 @@ export function attendeesLabel(count: number): string {
   return `${count} apuntados`;
 }
 
+// A nick in the Event's page (#350). "" is an account without a nick yet: the same text as in /admin
+export function nickLabel(nick: string): string {
+  return nick === "" ? "Sin nick" : nick;
+}
+
 // An Event's start: "sáb 13 dic · 09:30"
 export function formatEventTime(instant: Date, timezone: string): string {
   const parts = clubParts(instant, timezone);
