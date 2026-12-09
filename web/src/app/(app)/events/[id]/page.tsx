@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
+import { FeedbackForm } from "@/components/events/FeedbackForm";
 import { attendeesLabel, formatEventTime } from "@/components/events/format";
 import { SPOT_STATES } from "@/components/events/spot-states";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
@@ -116,7 +117,15 @@ function FeedbackHeader({ who, createdAt, timezone }: { who: string; createdAt: 
 // Not in Stitch (spec, Q8). Health data: what getEventFeedback gave this reader after checking
 // feedback.read, and only on the server. The Manager reads what they wrote, the Athlete what
 // they received
-function FeedbackSection({ feedback, timezone }: { feedback: EventFeedback; timezone: string }) {
+function FeedbackSection({
+  eventId,
+  feedback,
+  timezone,
+}: {
+  eventId: string;
+  feedback: EventFeedback;
+  timezone: string;
+}) {
   // No "sin Feedback" for the Athlete: without any, there is no section
   if (feedback.role === "athlete" && feedback.feedback.length === 0) {
     return null;
@@ -151,8 +160,8 @@ function FeedbackSection({ feedback, timezone }: { feedback: EventFeedback; time
         {feedback.athletes.map((athlete) => (
           <li key={athlete.athleteId} className="flex flex-col gap-1">
             {athlete.feedback === null ? (
-              // Not written yet: only the nick
-              <span className="font-heading text-body-sm text-text-primary">{nickLabel(athlete.athleteNick)}</span>
+              // Not written yet: the form, with the nick as its label
+              <FeedbackForm eventId={eventId} athleteId={athlete.athleteId} athleteNick={nickLabel(athlete.athleteNick)} />
             ) : (
               <>
                 <FeedbackHeader
@@ -290,7 +299,9 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         </>
       )}
       {/* Never the Admin's (#2): their read does not even have it */}
-      {data.role !== "admin" && <FeedbackSection feedback={data.feedback} timezone={data.timezone} />}
+      {data.role !== "admin" && (
+        <FeedbackSection eventId={event.id} feedback={data.feedback} timezone={data.timezone} />
+      )}
     </div>
   );
 }

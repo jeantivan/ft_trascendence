@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventPage from "@/app/(app)/events/[id]/page";
-import { cancelEventAction, deleteEventAction, reviewSpotAction, updateEventAction } from "@/lib/events/actions";
+import {
+  cancelEventAction,
+  createFeedbackAction,
+  deleteEventAction,
+  reviewSpotAction,
+  updateEventAction,
+} from "@/lib/events/actions";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 
@@ -19,6 +25,7 @@ vi.mock("@/lib/events/actions", () => ({
   cancelEventAction: vi.fn(),
   deleteEventAction: vi.fn(),
   updateEventAction: vi.fn(),
+  createFeedbackAction: vi.fn(),
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -381,32 +388,58 @@ describe("/events/[id] page", () => {
     expect(screen.queryByRole("region", { name: "Solicitudes de Plaza" })).not.toBeInTheDocument();
   });
 
-  // One row per Athlete who can receive it, with this Manager's Feedback and its time on the
-  // club's clock. Without one yet, only the nick; "" is an account without a nick, as in /admin
-  it("shows the Manager each Athlete's Feedback, or only the nick while there is none", async () => {
-    vi.mocked(getEventPage).mockResolvedValue({
-      ...MANAGER_PAGE,
-      feedback: {
-        role: "manager",
-        ok: true,
-        athletes: [
-          {
-            athleteId: "44444444-4444-4444-8444-444444444441",
-            athleteNick: "lucia",
-            feedback: {
-              id: "66666666-6666-4666-8666-666666666661",
-              body: "Buen ritmo en las series",
-              createdAt: new Date("2026-12-13T10:00:00.000Z"),
-            },
+  // One row per Athlete who can receive Feedback: lucia already has this Manager's, the other
+  // one not yet. "" is an account without a nick, as in /admin
+  const MANAGER_FEEDBACK_PAGE = {
+    ...MANAGER_PAGE,
+    feedback: {
+      role: "manager",
+      ok: true,
+      athletes: [
+        {
+          athleteId: "44444444-4444-4444-8444-444444444441",
+          athleteNick: "lucia",
+          feedback: {
+            id: "66666666-6666-4666-8666-666666666661",
+            body: "Buen ritmo en las series",
+            createdAt: new Date("2026-12-13T10:00:00.000Z"),
           },
-          { athleteId: "44444444-4444-4444-8444-444444444442", athleteNick: "", feedback: null },
-        ],
-      },
-    });
+        },
+        { athleteId: "44444444-4444-4444-8444-444444444442", athleteNick: "", feedback: null },
+      ],
+    },
+  } satisfies EventPageData;
+
+  // Read-only, with its time on the club's clock
+  it("shows the Manager the Feedback an Athlete already has", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_FEEDBACK_PAGE);
 
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
-    expect(feedbackItems()).toEqual([["lucia", "dom 13 dic · 10:00", "Buen ritmo en las series"], ["Sin nick"]]);
+    expect(feedbackItems()[0]).toEqual(["lucia", "dom 13 dic · 10:00", "Buen ritmo en las series"]);
+  });
+
+  // Only the row without Feedback has a form, and it sends for that row's Athlete
+  it("gives the Manager a form for the Athlete without Feedback, which sends it for that Athlete", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_FEEDBACK_PAGE);
+    vi.mocked(createFeedbackAction).mockResolvedValue({ success: true });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    const section = within(screen.getByRole("region", { name: "Feedback" }));
+    expect(section.getAllByRole("textbox")).toHaveLength(1);
+    fireEvent.change(section.getByRole("textbox", { name: "Feedback para Sin nick" }), {
+      target: { value: "Bien en la tirada" },
+    });
+    await act(async () => {
+      fireEvent.click(section.getByRole("button", { name: "Enviar Feedback" }));
+    });
+
+    expect(createFeedbackAction).toHaveBeenCalledWith({
+      eventId: EVENT.id,
+      athleteId: "44444444-4444-4444-8444-444444444442",
+      body: "Bien en la tirada",
+    });
   });
 
   it("tells the Manager when no Athlete can receive Feedback", async () => {
