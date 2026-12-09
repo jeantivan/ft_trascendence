@@ -4,7 +4,7 @@ import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
 import { FeedbackForm } from "@/components/events/FeedbackForm";
 import { attendeesLabel, formatEventTime } from "@/components/events/format";
-import { SPOT_STATES } from "@/components/events/spot-states";
+import { SPOT_STATES, spotBadge } from "@/components/events/spot-states";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -199,7 +199,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   // The reader's own Spot Request, as in the card. The Manager's read has none; the Admin's
   // may (an Admin who is also an Athlete of the club), but only the Athlete asks for a spot
   // (spotRequest.request), and only before the Event starts and while it is not cancelled
-  const spot = data.role === "manager" ? null : SPOT_STATES[data.event.mySpotRequest ?? "withdrawn"];
+  const status = data.role === "manager" ? null : (data.event.mySpotRequest ?? "withdrawn");
+  const spot = status === null ? null : SPOT_STATES[status];
   const canAct = data.role === "athlete" && !data.started && !cancelled;
   // The same rule for the Manager's buttons, except deleting: the actions would refuse them anyway
   const canManage = !data.started && !cancelled;
@@ -244,7 +245,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             {attendeesLabel(event.approvedCount)}
           </p>
           {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
-          {!cancelled && spot !== null && spot.badge}
+          {!cancelled && status !== null && spotBadge(status, data.started)}
         </div>
         {canAct && spot !== null && spot.action !== null && (
           <SpotRequestButton eventId={event.id} action={spot.action} />

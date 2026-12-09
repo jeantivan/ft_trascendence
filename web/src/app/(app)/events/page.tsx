@@ -8,7 +8,7 @@ import type { EventMemberView } from "@/lib/events/contracts";
 import { getEventsPage } from "@/lib/events/queries";
 import type { OrgRole } from "@/lib/permissions/org-role";
 
-// One of the two sections. started: true in Pasados, so their cards have no spot buttons.
+// One of the two sections. started: true in Pasados: no spot buttons, and the label of spotBadge.
 // The sections come from getEventsPage with one now, so the page decides it, not each card.
 // nextId: the card that glows, or null in Pasados
 function EventSection({

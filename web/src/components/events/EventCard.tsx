@@ -5,7 +5,7 @@ import type { EventMemberView } from "@/lib/events/contracts";
 import { cn } from "@/lib/cn";
 import type { OrgRole } from "@/lib/permissions/org-role";
 import { attendeesLabel, formatEventTime } from "./format";
-import { SPOT_STATES } from "./spot-states";
+import { SPOT_STATES, spotBadge } from "./spot-states";
 import { SpotRequestButton } from "./SpotRequestButton";
 
 // An Event in /events (#349), the "Event & Spot Request Module" of DESIGN.md. A Server
@@ -26,7 +26,8 @@ export function EventCard({
   next: boolean;
 }) {
   // No Spot Request is painted as a withdrawn one: no label, and the Athlete can ask
-  const spot = SPOT_STATES[event.mySpotRequest ?? "withdrawn"];
+  const status = event.mySpotRequest ?? "withdrawn";
+  const spot = SPOT_STATES[status];
   const cancelled = event.cancelledAt !== null;
   // Only the Athlete asks for a spot (spotRequest.request), and only before the Event starts
   // and while it is not cancelled. The Manager and the Admin have no Spot Request, so they get
@@ -62,7 +63,7 @@ export function EventCard({
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
         <p className="font-heading text-body-sm text-text-secondary tabular-nums">{attendeesLabel(event.approvedCount)}</p>
         {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
-        {!cancelled && spot.badge}
+        {!cancelled && spotBadge(status, started)}
       </div>
       {canAct && spot.action !== null && (
         <SpotRequestButton eventId={event.id} action={spot.action} />

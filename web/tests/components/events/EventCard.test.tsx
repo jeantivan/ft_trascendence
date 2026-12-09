@@ -10,8 +10,8 @@ vi.mock("@/lib/events/actions", () => ({
   withdrawSpotAction: vi.fn(),
 }));
 
-// The three labels a Spot Request can show on the card
-const SPOT_LABELS = ["Plaza Solicitada", "Plaza Confirmada", "Sin plaza"];
+// The labels a Spot Request can show on the card: three before the Event starts, one after
+const SPOT_LABELS = ["Plaza Solicitada", "Plaza Confirmada", "Sin plaza", "Evento realizado"];
 
 // An upcoming Event as getEventsPage gives it. 08:30 UTC is 09:30 in Madrid in December
 const EVENT: EventMemberView = {
@@ -98,13 +98,30 @@ describe("EventCard", () => {
     expect(screen.queryByText("Cancelado")).not.toBeInTheDocument();
   });
 
-  // Pasados: the label stays as a record of what happened, without buttons
-  it("gives the Athlete no spot buttons once the Event has started", () => {
+  // Pasados: nothing can change any more (CONTEXT.md), so no buttons. Only an admitted Athlete
+  // keeps a label: a pending request will never be decided
+  it.each([
+    { spot: null, labels: [] },
+    { spot: "withdrawn", labels: [] },
+    { spot: "pending", labels: [] },
+    { spot: "approved", labels: ["Evento realizado"] },
+    { spot: "rejected", labels: [] },
+  ] as const)("once the Event has started, with a $spot Spot Request, shows the Athlete $labels and no buttons", ({ spot, labels }) => {
+    render(<EventCard event={{ ...EVENT, mySpotRequest: spot }} timezone="Europe/Madrid" role="athlete" started={true} next={false} />);
+
+    const shownLabels = SPOT_LABELS.filter((label) => screen.queryByText(label) !== null);
+    expect(shownLabels).toEqual(labels);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // DESIGN.md's volt check is a spot in an Event to come: once it is over, grey and no icon
+  it("shows Evento realizado in grey, without the check", () => {
     render(
       <EventCard event={{ ...EVENT, mySpotRequest: "approved" }} timezone="Europe/Madrid" role="athlete" started={true} next={false} />,
     );
 
-    expect(screen.getByText("Plaza Confirmada")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    const badge = screen.getByText("Evento realizado");
+    expect(badge).toHaveClass("text-text-secondary");
+    expect(badge.querySelector("svg")).toBeNull();
   });
 });

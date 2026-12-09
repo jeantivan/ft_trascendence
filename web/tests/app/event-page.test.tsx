@@ -181,17 +181,26 @@ describe("/events/[id] page", () => {
     expect(headerButtons()).toEqual(["Retirar solicitud"]);
   });
 
-  // started comes from getEventPage: the actions would reject the button anyway
-  it("shows the Athlete their spot without buttons once the Event has started", async () => {
+  // The labels a Spot Request can show: three before the Event starts, one after
+  const SPOT_LABELS = ["Plaza Solicitada", "Plaza Confirmada", "Sin plaza", "Evento realizado"];
+
+  // started comes from getEventPage: the actions would reject the button anyway. As in the
+  // card, only an admitted Athlete keeps a label
+  it.each([
+    { spot: "approved", labels: ["Evento realizado"] },
+    { spot: "pending", labels: [] },
+    { spot: "rejected", labels: [] },
+  ] as const)("once the Event has started, with a $spot Spot Request, shows the Athlete $labels and no buttons", async ({ spot, labels }) => {
     vi.mocked(getEventPage).mockResolvedValue({
       ...ATHLETE_PAGE,
-      event: { ...EVENT, mySpotRequest: "approved" },
+      event: { ...EVENT, mySpotRequest: spot },
       started: true,
     });
 
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
-    expect(screen.getByText("Plaza Confirmada")).toBeInTheDocument();
+    const shownLabels = SPOT_LABELS.filter((label) => screen.queryByText(label) !== null);
+    expect(shownLabels).toEqual(labels);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
