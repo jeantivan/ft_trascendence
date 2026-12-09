@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -46,7 +47,10 @@ export function EventActionButton({
         if (!result.success) {
           setError(result.error);
         }
-      } catch {
+      } catch (error) {
+        // Next delivers an action's redirect by rejecting its promise (deleteEventAction goes back
+        // to the club's Events): rethrown, Next navigates. Its own errors only; the rest go on
+        unstable_rethrow(error);
         setError(failed);
       }
     });

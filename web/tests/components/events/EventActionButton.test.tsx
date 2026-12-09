@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { redirect } from "next/navigation";
+import { Component, type ReactNode } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EventActionButton, type EventActionResult } from "@/components/events/EventActionButton";
 
@@ -13,6 +15,18 @@ beforeAll(() => {
 });
 
 const QUESTION = "¿Expulsar a lucia del Event?";
+
+// Stands in for Next's RedirectBoundary: an error boundary catches what a transition throws, and
+// shows the message of what it caught
+class NextBoundary extends Component<{ children: ReactNode }, { caught: Error | null }> {
+  state = { caught: null };
+  static getDerivedStateFromError(error: Error) {
+    return { caught: error };
+  }
+  render() {
+    return this.state.caught === null ? this.props.children : <p>{(this.state.caught as Error).message}</p>;
+  }
+}
 
 // The texts of one use: expelling an Athlete. The action is a fake one; what each real action does
 // is checked in tests/unit/events/actions.test.ts
@@ -127,5 +141,30 @@ describe("EventActionButton", () => {
     // The second try went well: the old error does not stay on screen
     expect(action).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // deleteEventAction redirects, and Next delivers its redirect by rejecting the action's promise
+  // (server-action-reducer.js). The button lets it through to Next, without its alert
+  it("lets Next's redirect through, without the generic text", async () => {
+    // React reports what a boundary catches with console.error: silenced, it is expected here
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <NextBoundary>
+        <EventActionButton
+          label="Borrar Event"
+          pendingLabel="Borrando..."
+          question="¿Borrar este Event?"
+          failed="No se pudo borrar el Event. Inténtalo de nuevo."
+          action={async () => redirect("/events")}
+        />
+      </NextBoundary>,
+    );
+
+    await click("Borrar Event");
+    await click("Borrar Event", within(screen.getByRole("dialog", { name: "¿Borrar este Event?" })));
+
+    expect(screen.queryByText("No se pudo borrar el Event. Inténtalo de nuevo.")).not.toBeInTheDocument();
+    expect(screen.getByText("NEXT_REDIRECT")).toBeInTheDocument();
+    consoleError.mockRestore();
   });
 });
