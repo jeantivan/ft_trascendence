@@ -5,25 +5,13 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { withClubTimezone } from "@/lib/analytics/club-timezone";
 import { trendFromWeeks, type VolumeTrend } from "@/lib/analytics/volume-trend";
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
-import {
-  addCalendarDays,
-  type CalendarDay,
-  clubMidnightToUtc,
-  clubWeekMonday,
-  formatCalendarDay,
-} from "@/lib/time/club-time";
+import { type ClubWeekWindow, clubWeekWindows } from "@/lib/time/club-time";
 
 export const WEEKLY_EVOLUTION_WEEKS = 6;
 
-export type WeeklyWindow = {
-  // ISO calendar date (YYYY-MM-DD) of the Monday starting this club week
-  weekStart: string;
-  // Inclusive UTC instant of Monday 00:00 in organization.timezone
-  start: Date;
-  // Exclusive UTC instant of the following Monday 00:00 in organization.timezone
-  end: Date;
-};
+export type WeeklyWindow = ClubWeekWindow;
 
 export type WeeklyEvolutionLogInput = {
   performedAt: Date;
@@ -70,22 +58,7 @@ export type WeeklyEvolution = {
 };
 
 export function buildSixWeekWindows(referenceDate: Date, timezone: string): WeeklyWindow[] {
-  const currentMonday = clubWeekMonday(referenceDate, timezone);
-  const mondayDays: CalendarDay[] = [];
-  for (let i = 0; i <= WEEKLY_EVOLUTION_WEEKS; i++) {
-    mondayDays.push(addCalendarDays(currentMonday, (i - (WEEKLY_EVOLUTION_WEEKS - 1)) * 7));
-  }
-  const boundaries = mondayDays.map((day) => clubMidnightToUtc(day, timezone));
-
-  const windows: WeeklyWindow[] = [];
-  for (let i = 0; i < WEEKLY_EVOLUTION_WEEKS; i++) {
-    windows.push({
-      weekStart: formatCalendarDay(mondayDays[i]),
-      start: boundaries[i],
-      end: boundaries[i + 1],
-    });
-  }
-  return windows;
+  return clubWeekWindows(referenceDate, timezone, WEEKLY_EVOLUTION_WEEKS);
 }
 
 type WeekAccumulator = {
@@ -173,6 +146,11 @@ export async function getAthleteWeeklyEvolution(
   const windows = await withClubTimezone(input.orgId, referenceDate, db, (timezone) =>
     buildSixWeekWindows(referenceDate, timezone),
   );
+
+  // Malformed athleteId would make Postgres fail on uuid syntax; treat as no logs
+  if (!isDbId(input.athleteId)) {
+    return aggregateIntoWindows(windows, [], input.includeRpe);
+  }
 
   const windowStart = windows[0].start;
   const windowEnd = windows[WEEKLY_EVOLUTION_WEEKS - 1].end;

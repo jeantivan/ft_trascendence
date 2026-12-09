@@ -500,5 +500,37 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
         db,
       }),
     ).rejects.toThrow(`Organization ${badTzOrgId} has an invalid timezone`);
+
+    await expect(
+      getAthleteWeeklyEvolution({
+        athleteId: ATHLETE_ID,
+        orgId: "not-a-uuid",
+        referenceDate: new Date("2026-11-04T12:00:00.000Z"),
+        includeRpe: false,
+        db,
+      }),
+    ).rejects.toThrow("Organization not-a-uuid not found");
+
+    await expect(calculateVolumeTrend(ATHLETE_ID, new Date("2026-11-04T12:00:00.000Z"), "not-a-uuid", db)).rejects.toThrow(
+      "Organization not-a-uuid not found",
+    );
+
+    const malformedAthleteEvolution = await getAthleteWeeklyEvolution({
+      athleteId: "not-a-uuid",
+      orgId,
+      referenceDate: new Date("2026-11-04T12:00:00.000Z"),
+      includeRpe: true,
+      db,
+    });
+    expect(malformedAthleteEvolution.weeks).toHaveLength(6);
+    expect(malformedAthleteEvolution.weeklyFrequency).toBe(0);
+    expect(
+      await calculateVolumeTrend("not-a-uuid", new Date("2026-11-04T12:00:00.000Z"), orgId, db),
+    ).toEqual({
+      currentWeekMeters: 0,
+      previousWeekMeters: 0,
+      deltaPercent: null,
+      volumeAlertTriggered: false,
+    });
   });
 });

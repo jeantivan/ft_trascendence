@@ -4,6 +4,7 @@
 
 import type { Prisma } from "@/generated/prisma/client";
 import { withClubTimezone } from "@/lib/analytics/club-timezone";
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
 import { addCalendarDays, clubMidnightToUtc, clubWeekMonday } from "@/lib/time/club-time";
 
@@ -64,6 +65,10 @@ export async function calculateVolumeTrend(
   db: Prisma.TransactionClient = prisma,
 ): Promise<VolumeTrend> {
   const weeks = await withClubTimezone(orgId, date, db, (timezone) => clubWeekBounds(date, timezone));
+  // Malformed athleteId would make Postgres fail on uuid syntax; treat as 0 m
+  if (!isDbId(athleteId)) {
+    return trendFromWeeks(0, 0);
+  }
 
   const metersBetween = async (from: Date, to: Date) => {
     const result = await db.sessionLog.aggregate({

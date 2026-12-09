@@ -4,6 +4,7 @@
 // RangeError is wrapped with orgId without leaking Athlete data.
 
 import type { Prisma } from "@/generated/prisma/client";
+import { isDbId } from "@/lib/permissions/is-db-id";
 
 export async function withClubTimezone<T>(
   orgId: string,
@@ -15,6 +16,9 @@ export async function withClubTimezone<T>(
   // below would blame the club's time zone for the caller's date
   if (Number.isNaN(date.getTime())) {
     throw new TypeError("Invalid date");
+  }
+  if (!isDbId(orgId)) {
+    throw new Error(`Organization ${orgId} not found`);
   }
 
   const organization = await db.organization.findUnique({

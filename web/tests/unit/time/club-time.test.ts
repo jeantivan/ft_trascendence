@@ -7,6 +7,7 @@ import {
   clubMidnightToUtc,
   clubWeekMonday,
   clubWeeksWindow,
+  clubWeekWindows,
   formatCalendarDay,
 } from "@/lib/time/club-time";
 
@@ -162,5 +163,25 @@ describe("clubWeekMonday and clubWeeksWindow", () => {
       end: new Date("2026-12-06T23:00:00Z"),
     });
     expect(() => clubWeeksWindow(new Date("2026-12-04T12:00:00Z"), "Europe/Madrid", 0)).toThrow(TypeError);
+  });
+
+  it("computes consecutive per-week windows matching clubWeeksWindow outer bounds", () => {
+    const instant = new Date("2026-12-04T12:00:00Z");
+    const windows = clubWeekWindows(instant, "Europe/Madrid", 2);
+    expect(windows).toEqual([
+      {
+        weekStart: "2026-11-23",
+        start: new Date("2026-11-22T23:00:00Z"),
+        end: new Date("2026-11-29T23:00:00Z"),
+      },
+      {
+        weekStart: "2026-11-30",
+        start: new Date("2026-11-29T23:00:00Z"),
+        end: new Date("2026-12-06T23:00:00Z"),
+      },
+    ]);
+    expect(clubWeekWindows(instant, "Europe/Madrid", 1)).toEqual([windows[1]]);
+    expect(() => clubWeekWindows(instant, "Europe/Madrid", 0)).toThrow(TypeError);
+    expect(() => clubWeekWindows(instant, "Europe/Madrid", 1.5)).toThrow(TypeError);
   });
 });

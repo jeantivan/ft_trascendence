@@ -490,4 +490,40 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
 
     expect(findMany).not.toHaveBeenCalled();
   });
+
+  it("rejects a malformed orgId before querying the database", async () => {
+    const { db, findUnique, findMany } = createFakeDb();
+
+    await expect(
+      getAthleteWeeklyEvolution({
+        athleteId,
+        orgId: "not-a-uuid",
+        referenceDate,
+        includeRpe: false,
+        db,
+      }),
+    ).rejects.toThrow("Organization not-a-uuid not found");
+
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns 6 empty weeks without querying session logs when athleteId is malformed", async () => {
+    const { db, findUnique, findMany } = createFakeDb("Europe/Madrid");
+
+    const result = await getAthleteWeeklyEvolution({
+      athleteId: "not-a-uuid",
+      orgId,
+      referenceDate,
+      includeRpe: true,
+      db,
+    });
+
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(result.weeks).toHaveLength(6);
+    expect(result.weeklyFrequency).toBe(0);
+    expect(result.currentWeek.volumeMeters).toBe(0);
+    expect(result.currentWeek.averageRpe).toBeNull();
+  });
 });
