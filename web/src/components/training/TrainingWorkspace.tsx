@@ -15,11 +15,18 @@ import type {
   GroupOption,
   ScheduleSessionItem,
 } from "@/lib/training/queries";
-import type { TrainingTemplateData } from "@/lib/training/types";
+import type { TrainingTemplateData, VolumeTrend } from "@/lib/training/types";
+import { formatMetersToKm } from "@/lib/training/units";
 import { AssignTemplateModal, type AssignmentFeedback } from "./AssignTemplateModal";
 import { DeleteSessionModal } from "./DeleteSessionModal";
 import { DeleteTemplateModal } from "./DeleteTemplateModal";
 import { SessionFormModal, type SessionFormMode } from "./SessionFormModal";
+import {
+  SessionLogModal,
+  type SessionLogModalMode,
+  type SessionLogSavedFeedback,
+} from "./SessionLogModal";
+import { formatVolumeAlertDelta } from "./session-log-payload";
 import { TemplateFormModal } from "./TemplateFormModal";
 import { TrainingScheduleView } from "./TrainingScheduleView";
 import { TrainingTemplatesView } from "./TrainingTemplatesView";
@@ -35,6 +42,8 @@ interface TrainingWorkspaceProps {
   athletes?: AthleteOption[];
   sessions?: ScheduleSessionItem[];
   defaultStartDate: string;
+  clubTimezone?: string;
+  hasHealthConsent?: boolean;
 }
 
 export function TrainingWorkspace({
@@ -46,6 +55,8 @@ export function TrainingWorkspace({
   athletes = [],
   sessions = [],
   defaultStartDate,
+  clubTimezone = "Europe/Madrid",
+  hasHealthConsent = false,
 }: TrainingWorkspaceProps) {
   const router = useRouter();
   const isManager = role === "manager";
@@ -69,10 +80,29 @@ export function TrainingWorkspace({
   const [deletingSession, setDeletingSession] = useState<ScheduleSessionItem | null>(null);
   const [deleteSessionKey, setDeleteSessionKey] = useState(0);
 
+  const [logModalMode, setLogModalMode] = useState<SessionLogModalMode | null>(null);
+  const [logModalOrgId, setLogModalOrgId] = useState<string | null>(null);
+  const [logModalKey, setLogModalKey] = useState(0);
+
+  const [consentOverride, setConsentOverride] = useState<{
+    baseProp: boolean;
+    value: boolean;
+  } | null>(null);
+
   const [notice, setNotice] = useState<{
     orgId: string;
     message: string;
   } | null>(null);
+
+  const [volumeAlert, setVolumeAlert] = useState<{
+    orgId: string;
+    trend: VolumeTrend;
+  } | null>(null);
+
+  const effectiveHealthConsent =
+    consentOverride !== null && consentOverride.baseProp === hasHealthConsent
+      ? consentOverride.value
+      : hasHealthConsent;
 
   function openCreateTemplateModal() {
     setNotice(null);
@@ -113,6 +143,13 @@ export function TrainingWorkspace({
     setDeleteSessionKey((k) => k + 1);
   }
 
+  function openSessionLog(mode: SessionLogModalMode) {
+    setNotice(null);
+    setLogModalMode(mode);
+    setLogModalOrgId(activeClub.id);
+    setLogModalKey((k) => k + 1);
+  }
+
   function handleAssigned({ templateName, groupName, startDate }: AssignmentFeedback) {
     setNotice({
       orgId: activeClub.id,
@@ -131,6 +168,25 @@ export function TrainingWorkspace({
       orgId: activeClub.id,
       message: "Sesión eliminada correctamente.",
     });
+    router.refresh();
+  }
+
+  function handleSessionLogSaved(feedback: SessionLogSavedFeedback) {
+    setNotice({ orgId: activeClub.id, message: feedback.message });
+    if (feedback.volumeAlertTriggered && feedback.volumeTrend) {
+      setVolumeAlert({ orgId: activeClub.id, trend: feedback.volumeTrend });
+    } else {
+      setVolumeAlert(null);
+    }
+    router.refresh();
+  }
+
+  function handleSessionLogDeleted() {
+    setNotice({
+      orgId: activeClub.id,
+      message: "Registro de métricas eliminado correctamente.",
+    });
+    setVolumeAlert(null);
     router.refresh();
   }
 
@@ -159,6 +215,11 @@ export function TrainingWorkspace({
                   id="club-selector"
                   value={activeClub.id}
                   onChange={(event) => {
+                    setLogModalMode(null);
+                    setSessionFormMode(null);
+                    setDeletingSession(null);
+                    setNotice(null);
+                    setVolumeAlert(null);
                     router.push(
                       `/training?orgId=${encodeURIComponent(event.target.value)}`,
                     );
@@ -170,13 +231,21 @@ export function TrainingWorkspace({
           )}
 
           {!isManager && (
-            <Button
-              className="gap-2"
-              onClick={() => openSessionForm({ kind: "create-free" })}
-            >
-              <Icon name="plus" size={18} />
-              <span>Nueva sesión libre</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                className="gap-2"
+                onClick={() => openSessionLog({ kind: "free-with-log" })}
+              >
+                <Icon name="plus" size={18} />
+                <span>Registrar sesión libre</span>
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => openSessionForm({ kind: "create-free" })}
+              >
+                <span>Planificar sesión libre</span>
+              </Button>
+            </div>
           )}
 
           {isManager && activeTab === "schedule" && (
@@ -201,6 +270,41 @@ export function TrainingWorkspace({
       {notice?.orgId === activeClub.id && (
         <Alert variant="success">
           <p>{notice.message}</p>
+        </Alert>
+      )}
+
+      {volumeAlert?.orgId === activeClub.id && (
+        <Alert variant="warning">
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="warning">
+                  {volumeAlert.trend.deltaPercent !== null
+                    ? `Volume Alert · +${formatVolumeAlertDelta(volumeAlert.trend.deltaPercent)}% vs. semana anterior`
+                    : "Volume Alert"}
+                </Badge>
+              </div>
+              <p>
+                Tu volumen semanal completado ha subido a{" "}
+                <strong className="tabular-nums text-text-primary">
+                  {formatMetersToKm(volumeAlert.trend.currentWeekMeters)} km
+                </strong>{" "}
+                frente a{" "}
+                <strong className="tabular-nums text-text-primary">
+                  {formatMetersToKm(volumeAlert.trend.previousWeekMeters)} km
+                </strong>{" "}
+                la semana anterior (más de un 10 %). Aumenta el kilometraje de forma
+                progresiva para cuidar tu recuperación.
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              className="shrink-0 px-4"
+              onClick={() => setVolumeAlert(null)}
+            >
+              Entendido
+            </Button>
+          </div>
         </Alert>
       )}
 
@@ -236,7 +340,10 @@ export function TrainingWorkspace({
             groups={groups}
             athletes={athletes}
             onCreateFree={() => openSessionForm({ kind: "create-free" })}
+            onCreateFreeWithLog={() => openSessionLog({ kind: "free-with-log" })}
             onEditFree={(session) => openSessionForm({ kind: "edit-free", session })}
+            onLogSession={(session) => openSessionLog({ kind: "create", session })}
+            onEditSessionLog={(session) => openSessionLog({ kind: "edit", session })}
             onCreateCustomized={(sourceSession) =>
               openSessionForm({ kind: "create-customized", sourceSession })
             }
@@ -281,6 +388,29 @@ export function TrainingWorkspace({
         onClose={() => setDeletingSession(null)}
         onDeleted={handleSessionDeleted}
       />
+
+      {!isManager && (
+        <SessionLogModal
+          key={`${activeClub.id}-session-log-${logModalKey}`}
+          open={logModalMode !== null && logModalOrgId === activeClub.id}
+          orgId={activeClub.id}
+          mode={logModalMode}
+          defaultDate={defaultStartDate}
+          clubTimezone={clubTimezone}
+          hasHealthConsent={effectiveHealthConsent}
+          onClose={() => setLogModalMode(null)}
+          onHealthConsentGranted={() =>
+            setConsentOverride({ baseProp: hasHealthConsent, value: true })
+          }
+          onHealthConsentRevoked={() => {
+            setConsentOverride({ baseProp: hasHealthConsent, value: false });
+            router.refresh();
+          }}
+          onRefreshNeeded={() => router.refresh()}
+          onSaved={handleSessionLogSaved}
+          onDeleted={handleSessionLogDeleted}
+        />
+      )}
 
       {isManager && (
         <>

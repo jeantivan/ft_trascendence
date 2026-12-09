@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelEventAction,
   createEventAction,
+  createFeedbackAction,
   deleteEventAction,
   requestSpotAction,
   reviewSpotAction,
@@ -24,6 +25,8 @@ const rejectSpot = vi.hoisted(() => vi.fn());
 const expelFromEvent = vi.hoisted(() => vi.fn());
 const findEventOrg = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
+// The Feedback module: the same idea, what it does is checked against Postgres
+const createFeedback = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn());
 
@@ -47,6 +50,9 @@ vi.mock("@/lib/events/event-repository", () => ({
     findEventOrg,
   },
 }));
+vi.mock("@/lib/events/feedback-repository", () => ({
+  feedbackRepository: { createFeedback },
+}));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -58,6 +64,8 @@ const ATHLETE = { id: "athlete-from-session", email: "t@b.c", nick: "Tres", role
 const ATHLETE_ID = "33333333-3333-4333-8333-333333333333";
 // startsAt on the club's wall clock, as the form sends it
 const FORM = { title: "Series en pista", location: "Pista", startsAt: "2026-12-20T18:30", sessionId: null };
+// What the Feedback form sends: never the Manager nor the club
+const FEEDBACK_FORM = { eventId: EVENT_ID, athleteId: ATHLETE_ID, body: "Buen ritmo en las series" };
 
 // The permission helpers end by throwing a Next signal (forbidden(), notFound());
 // these errors stand for them
@@ -78,6 +86,7 @@ beforeEach(() => {
   approveSpot.mockResolvedValue({ ok: true, changed: true });
   rejectSpot.mockResolvedValue({ ok: true, changed: true });
   expelFromEvent.mockResolvedValue({ ok: true, changed: true });
+  createFeedback.mockResolvedValue({ ok: true, feedbackId: "44444444-4444-4444-8444-444444444444" });
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
@@ -93,6 +102,7 @@ const ACTIONS: [string, () => Promise<unknown>][] = [
   ["requestSpotAction", () => requestSpotAction({ eventId: EVENT_ID })],
   ["withdrawSpotAction", () => withdrawSpotAction({ eventId: EVENT_ID })],
   ["reviewSpotAction", () => reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" })],
+  ["createFeedbackAction", () => createFeedbackAction(FEEDBACK_FORM)],
 ];
 
 describe.each(ACTIONS)("%s", (_name, run) => {
@@ -109,6 +119,7 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(approveSpot).not.toHaveBeenCalled();
     expect(rejectSpot).not.toHaveBeenCalled();
     expect(expelFromEvent).not.toHaveBeenCalled();
+    expect(createFeedback).not.toHaveBeenCalled();
   });
 });
 
@@ -477,5 +488,64 @@ describe("reviewSpotAction", () => {
     const result = await reviewSpotAction({ eventId: EVENT_ID, athleteId: ATHLETE_ID, action: "approve" });
 
     expect(result).toEqual({ success: true });
+  });
+});
+
+describe("createFeedbackAction", () => {
+  // The club comes from the Event and the Manager from the session, as in review
+  it("creates the Feedback as a Manager of the Event's club", async () => {
+    const result = await createFeedbackAction(FEEDBACK_FORM);
+
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["feedback.write"], expect.anything());
+    expect(createFeedback).toHaveBeenCalledWith(MANAGER.id, FEEDBACK_FORM, expect.any(Date));
+    // Only the Event's page shows Feedback: the list in /events does not change
+    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(revalidatePath).not.toHaveBeenCalledWith("/events");
+    expect(result).toEqual({ success: true });
+  });
+
+  it("404: an Event that does not exist gives notFound() and writes nothing", async () => {
+    findEventOrg.mockResolvedValue(null);
+
+    await expect(createFeedbackAction(FEEDBACK_FORM)).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(createFeedback).not.toHaveBeenCalled();
+  });
+
+  // The schema's message, so the form can show it, instead of Next's error page
+  it("returns the schema's message for invalid data and writes nothing", async () => {
+    const result = await createFeedbackAction({ ...FEEDBACK_FORM, body: "   " });
+
+    expect(result).toEqual({ success: false, error: "El Feedback no puede estar vacío" });
+    expect(createFeedback).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // The texts agreed in #348 (spec of #327). The three about the Athlete share one
+  // text: the Manager does not learn from it that the Athlete withdrew their consent
+  it.each([
+    ["cancelled", "Este Event está cancelado"],
+    ["no-session", "Solo los Events que vienen de una Training Template admiten Feedback"],
+    ["not-started", "Podrás dar Feedback cuando empiece este Event"],
+    ["not-approved", "Ya no puedes dar Feedback a este Athlete: recarga la página"],
+    ["not-member", "Ya no puedes dar Feedback a este Athlete: recarga la página"],
+    ["no-consent", "Ya no puedes dar Feedback a este Athlete: recarga la página"],
+    // The 409 of #238: the same page open in two tabs
+    ["duplicate", "Ya has dado Feedback a este Athlete en este Event: recarga la página"],
+  ])("turns %s into its message and refreshes nothing", async (reason, error) => {
+    createFeedback.mockResolvedValue({ ok: false, reason });
+
+    const result = await createFeedbackAction(FEEDBACK_FORM);
+
+    expect(result).toEqual({ success: false, error });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // Deleted between findEventOrg and the transaction: the same 404
+  it("turns not-found into notFound() and refreshes nothing", async () => {
+    createFeedback.mockResolvedValue({ ok: false, reason: "not-found" });
+
+    await expect(createFeedbackAction(FEEDBACK_FORM)).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

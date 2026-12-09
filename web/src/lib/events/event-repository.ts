@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient, SessionType } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import {
   EVENT_CANCELLED,
@@ -264,6 +264,13 @@ function toMemberView({ _count, spotRequests, ...fields }: MemberRow): EventMemb
   };
 }
 
+// The Sessions an Event can be linked to: a Template Session of a Group (no athleteId) of the
+// same club (#147, question f). One where for sessionIsValid and listTemplateSessions, so the
+// /events form never offers a Session that createEvent then rejects with invalid-session
+function linkableSessions(orgId: string) {
+  return { orgId, origin: "template", athleteId: null } satisfies Prisma.TrainingSessionWhereInput;
+}
+
 // The production EventRepository, on Postgres
 export class PrismaEventRepository implements EventRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
@@ -378,14 +385,13 @@ export class PrismaEventRepository implements EventRepository {
     });
   }
 
-  // Whether a Session can be linked to an Event of that club: only a Template
-  // Session of the Group (no athleteId) of the same club (#147, question f).
+  // Whether a Session can be linked to an Event of that club (linkableSessions).
   // Shared by createEvent and updateEvent. Known limit (#238): a Session deleted
   // between this read and the write makes it throw P2003 (foreign key) instead
   // of returning invalid-session
   private async sessionIsValid(orgId: string, sessionId: string): Promise<boolean> {
     const session = await this.db.trainingSession.findFirst({
-      where: { id: sessionId, orgId, origin: "template", athleteId: null },
+      where: { id: sessionId, ...linkableSessions(orgId) },
       select: { id: true },
     });
     return session !== null;
@@ -495,8 +501,9 @@ export class PrismaEventRepository implements EventRepository {
   // transaction. It locks the Event row until the commit, so the operations on one
   // Event go one at a time, and it reads the row after the lock, so it sees what the
   // one before saved: what was read before the lock may already be old.
-  // FOR NO KEY UPDATE and not FOR UPDATE: a Feedback pointing at the Event can still
-  // be inserted. null: no such Event in this club.
+  // FOR NO KEY UPDATE and not FOR UPDATE: the foreign keys pointing at the Event only
+  // take FOR KEY SHARE, which this lock does not block. createFeedback waits for it all
+  // the same: its FOR SHARE collides with this lock (#348). null: no such Event in this club.
   // Every write to spot_requests locks its Event first: here, or withdrawMemberSpots
   // when someone leaves the club. That is why the updates need no where status (rule 3
   // of #238): the state read after the lock cannot change before the update. A new
@@ -896,3 +903,24 @@ export class PrismaEventRepository implements EventRepository {
 
 // The one the Server Actions use: Prisma and the real notify, as in the constructor
 export const eventRepository: EventRepository = new PrismaEventRepository();
+
+// A Session the /events form can link a new Event to. groupName: null when its Group was deleted
+export type TemplateSessionRow = {
+  id: string;
+  scheduledAt: Date;
+  sessionType: SessionType;
+  groupName: string | null;
+};
+
+// The options of the /events form (#349): the club's linkable Sessions from `from` on, by date.
+// Outside the EventRepository interface: only the page reads it, so the in-memory one does not
+// need it. The filter is linkableSessions, already checked by the invalid-session contract tests
+export async function listTemplateSessions(orgId: string, from: Date): Promise<TemplateSessionRow[]> {
+  const sessions = await prisma.trainingSession.findMany({
+    where: { ...linkableSessions(orgId), scheduledAt: { gte: from } },
+    orderBy: { scheduledAt: "asc" },
+    select: { id: true, scheduledAt: true, sessionType: true, group: { select: { name: true } } },
+  });
+  // Rest: session is the row without group
+  return sessions.map(({ group, ...session }) => ({ ...session, groupName: group?.name ?? null }));
+}

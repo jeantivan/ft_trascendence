@@ -135,6 +135,12 @@ export function formatCalendarDay(day: CalendarDay): string {
   return `${year}-${month}-${d}`;
 }
 
+// Formats an instant (Date or ISO string) as YYYY-MM-DD in the club's timezone.
+export function formatClubCalendarDate(instant: Date | string, timezone: string): string {
+  const date = typeof instant === "string" ? new Date(instant) : instant;
+  return formatCalendarDay(clubDateOf(date, timezone));
+}
+
 // The Monday CalendarDay that starts the club's natural week containing instant
 export function clubWeekMonday(instant: Date, timezone: string): CalendarDay {
   if (Number.isNaN(instant.getTime())) {

@@ -60,7 +60,7 @@ async function renderDirectoryView({
 function ClubSwitcher({ myClubs, currentOrgId }: { myClubs: UserClub[]; currentOrgId: string }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <ClubSelector clubs={myClubs} currentOrgId={currentOrgId} />
+      <ClubSelector clubs={myClubs} currentOrgId={currentOrgId} path="/club" />
       <Button variant="ghost" href={`/club?view=directory&orgId=${encodeURIComponent(currentOrgId)}`}>
         Ver todos los clubes
       </Button>

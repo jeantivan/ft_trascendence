@@ -40,6 +40,7 @@ import {
   SESSION_TYPE_OPTIONS,
   formatScheduleDateLabel,
 } from "./format";
+import { parseOptionalMetric } from "./session-log-payload";
 
 export type SessionFormMode =
   | { kind: "create-free" }
@@ -77,7 +78,7 @@ function getSessionFormCopy(mode: SessionFormMode | null): {
   switch (mode.kind) {
     case "create-free":
       return {
-        title: "Nueva sesión libre",
+        title: "Planificar sesión libre",
         submitLabel: "Crear sesión libre",
         savedNotice: "Sesión libre añadida a tu agenda.",
       };
@@ -190,22 +191,6 @@ function buildAthleteSelectOptions(
     }
   }
   return options;
-}
-
-function parseOptionalMetric(
-  rawValue: string,
-  parser: (input: string) => number,
-  onInvalid: (message: string) => void,
-): number | null {
-  if (!rawValue.trim()) {
-    return null;
-  }
-  try {
-    return parser(rawValue);
-  } catch (parseError) {
-    onInvalid(parseError instanceof Error ? parseError.message : "Valor inválido");
-    return null;
-  }
 }
 
 export function SessionFormModal({

@@ -1,0 +1,284 @@
+import type { PrismaClient } from "@/generated/prisma/client";
+import type { MessageReportReason } from "@/generated/prisma/enums";
+import { prisma } from "@/lib/prisma";
+
+// Where a reported message was written: a DM, or the chat of an Event
+export type ReportedChat =
+  | { kind: "dm" }
+  | { kind: "event"; eventId: string; eventTitle: string; orgId: string; orgName: string };
+
+// One row of the Admin's pending list (#105): one per message, not per report.
+// Who reported is not here; only getReportedConversation shows it
+export type PendingReportRow = {
+  messageId: bigint;
+  chat: ReportedChat;
+  // null: the author deleted the account. nick is null until the user sets one
+  author: { nick: string | null; email: string } | null;
+  // Pending reports of this message
+  reportCount: number;
+  firstReportedAt: Date;
+  // Each reason once, in the order it was first given
+  reasons: MessageReportReason[];
+};
+
+// A message of the conversation, as the Admin sees it. deletedAt is set if the
+// author, a Manager or the Admin withdrew it: the Admin still reads the body
+export type ConversationMessage = {
+  id: bigint;
+  // null: the author deleted the account or has no nick yet
+  authorNick: string | null;
+  body: string;
+  createdAt: Date;
+  deletedAt: Date | null;
+};
+
+// What the Admin opens from the list: the whole conversation of the reported
+// message (matrix #2) and every pending report on it
+export type ReportedConversation = {
+  messageId: bigint;
+  chat: ReportedChat;
+  reports: {
+    // null: the reporter deleted the account
+    reporterId: string | null;
+    // null: deleted account, or no nick yet
+    reporterNick: string | null;
+    reason: MessageReportReason;
+    createdAt: Date;
+  }[];
+  // Oldest first
+  messages: ConversationMessage[];
+};
+
+export type CreateReportResult =
+  | { ok: true; reportId: string }
+  // This user already reported this message: 409 (#238)
+  | { ok: false; reason: "duplicate" }
+  | { ok: false; reason: "message-not-found" };
+
+// dismissed: nothing is withdrawn. resolved: the message is withdrawn (deletedAt)
+export type ReportDecision = "dismissed" | "resolved";
+
+export type DecideReportsResult =
+  // reporterIds: who made the reports this call closed, to tell them the
+  // decision (#156). It can include someone who reported after the Admin opened
+  // the conversation. Without the reporters who deleted the account, so it can
+  // be shorter than closedCount. In no fixed order
+  | { ok: true; closedCount: number; reporterIds: string[] }
+  // The message does not exist or never had a report
+  | { ok: false; reason: "not-found" }
+  // No pending report left: another Admin decided first (409, #238)
+  | { ok: false; reason: "already-decided" };
+
+// Reports on messages (#156). Only data: it does not know roles. The caller
+// checks first that the reporter can see the message (PR B) or that the actor
+// is an Admin and writes the audit_log row (#105). now is a parameter, not the
+// clock, so the tests and the seed choose it
+export interface MessageReportRepository {
+  createReport(
+    messageId: bigint,
+    reporterId: string,
+    reason: MessageReportReason,
+    now: Date,
+  ): Promise<CreateReportResult>;
+
+  // Messages with at least one pending report, oldest first report first
+  listPendingReports(): Promise<PendingReportRow[]>;
+
+  // null: the message does not exist or has no pending report
+  getReportedConversation(messageId: bigint): Promise<ReportedConversation | null>;
+
+  // Closes every pending report of the message in one transaction
+  decideReports(
+    messageId: bigint,
+    adminId: string,
+    decision: ReportDecision,
+    now: Date,
+  ): Promise<DecideReportsResult>;
+}
+
+// Prisma errors carry a `code` (P2002: unique index); checked structurally, like
+// organization-repository.ts does
+function hasPrismaCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
+}
+
+// What the views need of the Event of a chat
+const CHAT_EVENT_SELECT = {
+  id: true,
+  title: true,
+  orgId: true,
+  organization: { select: { name: true } },
+} as const;
+
+type ChatEvent = { id: string; title: string; orgId: string; organization: { name: string } };
+
+// A DM has no Event: the conversation's event is null
+function toReportedChat(event: ChatEvent | null): ReportedChat {
+  if (event === null) {
+    return { kind: "dm" };
+  }
+  return {
+    kind: "event",
+    eventId: event.id,
+    eventTitle: event.title,
+    orgId: event.orgId,
+    orgName: event.organization.name,
+  };
+}
+
+// The production MessageReportRepository, on Postgres
+export class PrismaMessageReportRepository implements MessageReportRepository {
+  // The client comes in from outside, like the other repositories: a test can pass its own
+  constructor(private readonly db: PrismaClient = prisma) {}
+
+  async createReport(
+    messageId: bigint,
+    reporterId: string,
+    reason: MessageReportReason,
+    now: Date,
+  ): Promise<CreateReportResult> {
+    const message = await this.db.message.findUnique({ where: { id: messageId }, select: { id: true } });
+    if (message === null) {
+      return { ok: false, reason: "message-not-found" };
+    }
+    // No search for an earlier report before the insert: the unique index
+    // decides, so two clicks at the same time give one report and one duplicate (#238).
+    // Known limit (#238): a message deleted between the read and the insert
+    // throws P2003 (foreign key), a 500.
+    try {
+      const report = await this.db.messageReport.create({
+        data: { messageId, reporterId, reason, createdAt: now },
+        select: { id: true },
+      });
+      return { ok: true, reportId: report.id };
+    } catch (error) {
+      if (hasPrismaCode(error, "P2002")) {
+        return { ok: false, reason: "duplicate" };
+      }
+      throw error;
+    }
+  }
+
+  // Known limit: no pagination; the pending list of the demo is short
+  async listPendingReports(): Promise<PendingReportRow[]> {
+    const pending = await this.db.messageReport.findMany({
+      where: { status: "pending" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        reason: true,
+        createdAt: true,
+        message: {
+          select: {
+            id: true,
+            author: { select: { nick: true, email: true } },
+            conversation: { select: { event: { select: CHAT_EVENT_SELECT } } },
+          },
+        },
+      },
+    });
+    // One row per message. A Map keeps the order rows were added: the reports
+    // come oldest first, so the rows go by their first report
+    const rows = new Map<bigint, PendingReportRow>();
+    for (const report of pending) {
+      const row = rows.get(report.message.id);
+      if (row !== undefined) {
+        row.reportCount++;
+        if (!row.reasons.includes(report.reason)) {
+          row.reasons.push(report.reason);
+        }
+        continue;
+      }
+      rows.set(report.message.id, {
+        messageId: report.message.id,
+        chat: toReportedChat(report.message.conversation.event),
+        author: report.message.author,
+        reportCount: 1,
+        firstReportedAt: report.createdAt,
+        reasons: [report.reason],
+      });
+    }
+    return [...rows.values()];
+  }
+
+  async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
+    const reported = await this.db.message.findUnique({
+      where: { id: messageId },
+      select: {
+        conversation: { select: { id: true, event: { select: CHAT_EVENT_SELECT } } },
+        reports: {
+          where: { status: "pending" },
+          orderBy: { createdAt: "asc" },
+          select: { reporterId: true, reason: true, createdAt: true, reporter: { select: { nick: true } } },
+        },
+      },
+    });
+    if (reported === null || reported.reports.length === 0) {
+      return null;
+    }
+    // Every message of the conversation, oldest first (the bigserial id grows)
+    const messages = await this.db.message.findMany({
+      where: { conversationId: reported.conversation.id },
+      orderBy: { id: "asc" },
+      select: { id: true, body: true, createdAt: true, deletedAt: true, author: { select: { nick: true } } },
+    });
+    return {
+      messageId,
+      chat: toReportedChat(reported.conversation.event),
+      reports: reported.reports.map((report) => ({
+        reporterId: report.reporterId,
+        reporterNick: report.reporter?.nick ?? null,
+        reason: report.reason,
+        createdAt: report.createdAt,
+      })),
+      messages: messages.map((message) => ({
+        id: message.id,
+        authorNick: message.author?.nick ?? null,
+        body: message.body,
+        createdAt: message.createdAt,
+        deletedAt: message.deletedAt,
+      })),
+    };
+  }
+
+  async decideReports(
+    messageId: bigint,
+    adminId: string,
+    decision: ReportDecision,
+    now: Date,
+  ): Promise<DecideReportsResult> {
+    return this.db.$transaction(async (tx): Promise<DecideReportsResult> => {
+      const total = await tx.messageReport.count({ where: { messageId } });
+      if (total === 0) {
+        return { ok: false, reason: "not-found" };
+      }
+      // Conditional update (#238): only rows still pending. If two Admins decide
+      // at once, the second waits for the first one's row locks, reads the
+      // rows again, finds none pending and gets already-decided.
+      // AndReturn: the same UPDATE gives back the rows it changed, so the
+      // reporters returned are exactly the reports closed, a late one included
+      const closed = await tx.messageReport.updateManyAndReturn({
+        where: { messageId, status: "pending" },
+        data: { status: decision, resolvedAt: now, resolvedById: adminId },
+        select: { reporterId: true },
+      });
+      if (closed.length === 0) {
+        return { ok: false, reason: "already-decided" };
+      }
+      if (decision === "resolved") {
+        // Only if not withdrawn yet: an earlier deletedAt stays
+        await tx.message.updateMany({
+          where: { id: messageId, deletedAt: null },
+          data: { deletedAt: now },
+        });
+      }
+      // A deleted account (reporterId null) has no one to tell
+      const reporterIds: string[] = [];
+      for (const report of closed) {
+        if (report.reporterId !== null) {
+          reporterIds.push(report.reporterId);
+        }
+      }
+      return { ok: true, closedCount: closed.length, reporterIds };
+    });
+  }
+}
