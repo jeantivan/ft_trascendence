@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { SpotRequestStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
-import { PrismaEventRepository } from "@/lib/events/event-repository";
+import { listTemplateSessions, PrismaEventRepository } from "@/lib/events/event-repository";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
 import { notify, type NotifyInput } from "@/lib/notifications/notify";
 import {
@@ -786,5 +786,34 @@ describe("withdrawMemberSpots", () => {
     // A rejection is final (CONTEXT.md): leaving the club does not turn it into withdrawn
     expect(withdrawn).toBe(0);
     await expect(statusOf(orgId, eventId, athleteId)).resolves.toBe("rejected");
+  });
+});
+
+// The options of the /events form (#349). Which Sessions can be linked (linkableSessions) is
+// checked by the contract's invalid-session tests; here, what only this read does
+describe("listTemplateSessions", () => {
+  it("lists the club's Template Sessions from the given day, by date, with their Group's name", async () => {
+    const orgId = await createClub();
+    const group = await prisma.group.create({ data: { orgId, name: "Grupo Norte" } });
+    // The club's midnight, as getEventsPage gives it
+    const from = new Date("2030-01-02T23:00:00.000Z");
+    // Created out of date order: the order must come from the query, not from the insert
+    const later = await prisma.trainingSession.create({
+      // Without a Group, as one left by a deleted Group (#310)
+      data: { orgId, origin: "template", sessionType: "tirada_larga", scheduledAt: new Date("2030-01-05T23:00:00.000Z") },
+    });
+    const sameDay = await prisma.trainingSession.create({
+      // Exactly on from: still valid, a Session is a day
+      data: { orgId, origin: "template", sessionType: "rodaje", groupId: group.id, scheduledAt: from },
+    });
+    // The day before: out
+    await prisma.trainingSession.create({
+      data: { orgId, origin: "template", sessionType: "rodaje", groupId: group.id, scheduledAt: new Date("2030-01-01T23:00:00.000Z") },
+    });
+
+    await expect(listTemplateSessions(orgId, from)).resolves.toEqual([
+      { id: sameDay.id, scheduledAt: from, sessionType: "rodaje", groupName: "Grupo Norte" },
+      { id: later.id, scheduledAt: new Date("2030-01-05T23:00:00.000Z"), sessionType: "tirada_larga", groupName: null },
+    ]);
   });
 });
