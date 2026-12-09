@@ -1,0 +1,72 @@
+import Link from "next/link";
+import { attendeesLabel, formatEventTime } from "@/components/events/format";
+import { SPOT_STATES } from "@/components/events/spot-states";
+import { SpotRequestButton } from "@/components/events/SpotRequestButton";
+import { Badge } from "@/components/ui/Badge";
+import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
+import { getEventPage } from "@/lib/events/queries";
+
+// /events/[id] (#350): one Event, the Stitch screen ficha_de_evento. What each role reads (the
+// Manager's lists, the Feedback, started) is decided in getEventPage, on the server. A malformed
+// id, a missing Event and one from another club end there in the same 404
+export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const data = await getEventPage(id);
+  const { event } = data;
+  const cancelled = event.cancelledAt !== null;
+  // The reader's own Spot Request, as in the card. The Manager's read has none; the Admin's
+  // may (an Admin who is also an Athlete of the club), but only the Athlete asks for a spot
+  // (spotRequest.request), and only before the Event starts and while it is not cancelled
+  const spot = data.role === "manager" ? null : SPOT_STATES[data.event.mySpotRequest ?? "withdrawn"];
+  const canAct = data.role === "athlete" && !data.started && !cancelled;
+
+  return (
+    <div className="mx-auto flex w-full max-w-content flex-col gap-6">
+      {/* Stitch's breadcrumb: back to the Events of this Event's club, not the user's first */}
+      <nav aria-label="Ruta de navegación" className="flex flex-wrap items-center gap-2 text-body-sm">
+        <Link
+          href={`/events?orgId=${event.orgId}`}
+          className="rounded text-text-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-volt"
+        >
+          Eventos
+        </Link>
+        <span aria-hidden="true" className="text-text-muted">
+          /
+        </span>
+        <span aria-current="page" className="font-heading text-session-fartlek">
+          {event.title}
+        </span>
+      </nav>
+      <Card as="section" aria-labelledby="event-title" className="flex flex-col gap-3">
+        {/* Red, as in the card: whoever had a spot must see it, so nobody turns up */}
+        {cancelled && (
+          <Badge variant="destructive" className="self-start">
+            Cancelado
+          </Badge>
+        )}
+        <h1 id="event-title" className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
+          {event.title}
+        </h1>
+        <p className="flex items-center gap-2 text-text-secondary">
+          <Icon name="calendar" size={16} />
+          {/* The time on the club's clock, as in the card (format.ts) */}
+          <time dateTime={event.startsAt.toISOString()} className="font-heading text-body-md tabular-nums">
+            {formatEventTime(event.startsAt, data.timezone)}
+          </time>
+        </p>
+        <p className="text-body-md text-text-secondary">{event.location}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+          <p className="font-heading text-body-sm text-text-secondary tabular-nums">
+            {attendeesLabel(event.approvedCount)}
+          </p>
+          {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
+          {!cancelled && spot !== null && spot.badge}
+        </div>
+        {canAct && spot !== null && spot.action !== null && (
+          <SpotRequestButton eventId={event.id} action={spot.action} />
+        )}
+      </Card>
+    </div>
+  );
+}

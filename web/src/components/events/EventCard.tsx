@@ -3,17 +3,9 @@ import { Card } from "@/components/ui/Card";
 import type { EventMemberView } from "@/lib/events/contracts";
 import { cn } from "@/lib/cn";
 import type { OrgRole } from "@/lib/permissions/org-role";
-import { formatEventTime } from "./format";
+import { attendeesLabel, formatEventTime } from "./format";
 import { SPOT_STATES } from "./spot-states";
 import { SpotRequestButton } from "./SpotRequestButton";
-
-// "1 apuntado", "3 apuntados": only how many, never who (#2). No capacity: Events have none
-function attendeesLabel(count: number): string {
-  if (count === 1) {
-    return "1 apuntado";
-  }
-  return `${count} apuntados`;
-}
 
 // An Event in /events (#349), the "Event & Spot Request Module" of DESIGN.md. A Server
 // Component: the time is written on the server, on the club's clock (format.ts)

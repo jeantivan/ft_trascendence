@@ -1,0 +1,131 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import EventPage from "@/app/(app)/events/[id]/page";
+import type { EventMemberView } from "@/lib/events/contracts";
+import { getEventPage, type EventPageData } from "@/lib/events/queries";
+
+// Fake read: what getEventPage decides (role, reads, started) is checked in
+// tests/unit/events/queries.test.ts. Here, only what the page shows with its answer
+vi.mock("@/lib/events/queries", () => ({
+  getEventPage: vi.fn(),
+}));
+// The spot button imports the Server Actions; none is called here
+vi.mock("@/lib/events/actions", () => ({
+  requestSpotAction: vi.fn(),
+  withdrawSpotAction: vi.fn(),
+}));
+
+const ORG_ID = "11111111-1111-4111-8111-111111111111";
+
+// 08:30 UTC: 09:30 in Madrid, 08:30 in the Canary Islands
+const EVENT: EventMemberView = {
+  id: "33333333-3333-4333-8333-333333333333",
+  orgId: ORG_ID,
+  title: "Rodaje del domingo",
+  location: "Parque del Retiro",
+  startsAt: new Date("2026-12-13T08:30:00.000Z"),
+  sessionId: null,
+  cancelledAt: null,
+  approvedCount: 3,
+  mySpotRequest: null,
+};
+
+// What getEventPage answers to an Athlete of a club in the Canary Islands. satisfies keeps
+// role as "athlete", so other tests can copy it
+const ATHLETE_PAGE = {
+  role: "athlete",
+  event: EVENT,
+  feedback: { role: "athlete", feedback: [] },
+  started: false,
+  timezone: "Atlantic/Canary",
+} satisfies EventPageData;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("/events/[id] page", () => {
+  it("shows the Event's header on the club's clock, with a way back to its club's Events", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(ATHLETE_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(getEventPage).toHaveBeenCalledWith(EVENT.id);
+    expect(screen.getByRole("heading", { level: 1, name: "Rodaje del domingo" })).toBeInTheDocument();
+    // The club's clock, not Madrid's nor the server's
+    expect(screen.getByText("dom 13 dic · 08:30")).toBeInTheDocument();
+    expect(screen.getByText("Parque del Retiro")).toBeInTheDocument();
+    // How many, never who (#2)
+    expect(screen.getByText("3 apuntados")).toBeInTheDocument();
+    expect(screen.queryByText("Cancelado")).not.toBeInTheDocument();
+    // Back to the Events of this Event's club, not to the first club of the user
+    const breadcrumb = screen.getByRole("navigation", { name: "Ruta de navegación" });
+    expect(within(breadcrumb).getByRole("link", { name: "Eventos" })).toHaveAttribute(
+      "href",
+      `/events?orgId=${ORG_ID}`,
+    );
+  });
+
+  // Red, as in the card: whoever had a spot must see it, so nobody turns up
+  it("marks a cancelled Event", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...ATHLETE_PAGE,
+      event: { ...EVENT, cancelledAt: new Date("2026-12-10T10:00:00.000Z") },
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.getByText("Cancelado")).toBeInTheDocument();
+  });
+
+  // The Athlete's own Spot Request, as in the card (SPOT_STATES)
+  it("lets the Athlete withdraw a pending Spot Request before the Event starts", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({ ...ATHLETE_PAGE, event: { ...EVENT, mySpotRequest: "pending" } });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.getByText("Plaza Solicitada")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retirar solicitud" })).toBeInTheDocument();
+  });
+
+  // started comes from getEventPage: the actions would reject the button anyway
+  it("shows the Athlete their spot without buttons once the Event has started", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...ATHLETE_PAGE,
+      event: { ...EVENT, mySpotRequest: "approved" },
+      started: true,
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.getByText("Plaza Confirmada")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // A spot in an Event that will not happen means nothing: only "Cancelado"
+  it("shows no spot nor buttons in a cancelled Event", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...ATHLETE_PAGE,
+      event: { ...EVENT, mySpotRequest: "approved", cancelledAt: new Date("2026-12-10T10:00:00.000Z") },
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.queryByText("Plaza Confirmada")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  // Only the Athlete asks for a spot (spotRequest.request)
+  it("gives the Admin no spot button", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      role: "admin",
+      event: EVENT,
+      started: false,
+      timezone: "Atlantic/Canary",
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});

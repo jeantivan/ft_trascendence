@@ -23,6 +23,15 @@ function clubParts(instant: Date, timezone: string): Record<string, string> {
   return parts;
 }
 
+// "1 apuntado", "3 apuntados", in the card and in the Event's page (#350): only how many, never
+// who (#2). No capacity: Events have none
+export function attendeesLabel(count: number): string {
+  if (count === 1) {
+    return "1 apuntado";
+  }
+  return `${count} apuntados`;
+}
+
 // An Event's start: "sáb 13 dic · 09:30"
 export function formatEventTime(instant: Date, timezone: string): string {
   const parts = clubParts(instant, timezone);
