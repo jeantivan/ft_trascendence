@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { organizationRepository } from "@/lib/org/organization-repository";
 import { findOrgResource } from "@/lib/permissions/find-org-resource";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
@@ -124,9 +124,10 @@ export async function cancelEventAction(input: CancelEventInput): Promise<Cancel
   return { success: true };
 }
 
-// The same shape as the others, though no reason has a text yet: the button
-// handles every action alike, and pending reports (ticket 06) will bring one
-export type DeleteEventActionResult = { success: true } | { success: false; error: string };
+// Only failures come back: a deletion that goes through redirects (below). The same failure
+// shape as the others, though no reason has a text yet: the button handles every action
+// alike, and pending reports (ticket 06) will bring one
+export type DeleteEventActionResult = { success: false; error: string };
 
 // As in cancel: the club comes from the Event, and no schema (findOrgResource
 // already checks eventId). event.delete lets the Admin in too
@@ -142,8 +143,9 @@ export async function deleteEventAction(input: { eventId: string }): Promise<Del
     return { success: false, error: reasonMessage(result.reason) };
   }
   revalidatePath("/events");
-  revalidatePath(`/events/${resource.id}`);
-  return { success: true };
+  // The Event's page no longer exists: back to the Events of its club (#350, I4), as
+  // deleteAccountAction. redirect ends by throwing, like notFound(): nothing after it runs
+  redirect(`/events?orgId=${resource.orgId}`);
 }
 
 // As in cancel: a repeated request (a double click) shows nothing different
