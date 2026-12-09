@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import type { EventManagerView } from "@/lib/events/contracts";
-import { reviewSpotAction } from "@/lib/events/actions";
+import { cancelEventAction, deleteEventAction, reviewSpotAction } from "@/lib/events/actions";
 import { getEventPage } from "@/lib/events/queries";
 import type { ReviewSpotInput } from "@/lib/events/schemas";
 
@@ -106,8 +106,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   // (spotRequest.request), and only before the Event starts and while it is not cancelled
   const spot = data.role === "manager" ? null : SPOT_STATES[data.event.mySpotRequest ?? "withdrawn"];
   const canAct = data.role === "athlete" && !data.started && !cancelled;
-  // The same rule for the Manager's buttons: the actions would refuse them anyway
-  const canReview = !data.started && !cancelled;
+  // The same rule for the Manager's buttons, except deleting: the actions would refuse them anyway
+  const canManage = !data.started && !cancelled;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-6">
@@ -154,6 +154,28 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         {canAct && spot !== null && spot.action !== null && (
           <SpotRequestButton eventId={event.id} action={spot.action} />
         )}
+        {/* Not in Stitch. Both final (CONTEXT.md): they ask first. Deleting at any time, as
+            deleteEvent does not look at now; the Admin's deletion stays in /admin */}
+        {data.role === "manager" && (
+          <div className="flex flex-wrap gap-2">
+            {canManage && (
+              <EventActionButton
+                label="Cancelar Event"
+                pendingLabel="Cancelando..."
+                question="¿Cancelar este Event?"
+                failed="No se pudo cancelar el Event. Inténtalo de nuevo."
+                action={cancelEventAction.bind(null, { eventId: event.id })}
+              />
+            )}
+            <EventActionButton
+              label="Borrar Event"
+              pendingLabel="Borrando..."
+              question="¿Borrar este Event?"
+              failed="No se pudo borrar el Event. Inténtalo de nuevo."
+              action={deleteEventAction.bind(null, { eventId: event.id })}
+            />
+          </div>
+        )}
       </Card>
       {/* Who is coming, only for the Manager (#2): the Athlete's read has no nicks, only the count.
           Rejected and withdrawn requests admit no action, so they are left out */}
@@ -165,7 +187,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             emptyText="Nadie tiene plaza todavía"
             eventId={event.id}
             requests={data.event.spotRequests.filter((request) => request.status === "approved")}
-            verbs={canReview ? ["expel"] : []}
+            verbs={canManage ? ["expel"] : []}
           />
           <SpotRequestList
             id="pending"
@@ -173,7 +195,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             emptyText="No hay solicitudes pendientes"
             eventId={event.id}
             requests={data.event.spotRequests.filter((request) => request.status === "pending")}
-            verbs={canReview ? ["approve", "reject"] : []}
+            verbs={canManage ? ["approve", "reject"] : []}
           />
         </>
       )}

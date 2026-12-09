@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventPage from "@/app/(app)/events/[id]/page";
-import { reviewSpotAction } from "@/lib/events/actions";
+import { cancelEventAction, deleteEventAction, reviewSpotAction } from "@/lib/events/actions";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 
@@ -16,6 +16,8 @@ vi.mock("@/lib/events/actions", () => ({
   requestSpotAction: vi.fn(),
   withdrawSpotAction: vi.fn(),
   reviewSpotAction: vi.fn(),
+  cancelEventAction: vi.fn(),
+  deleteEventAction: vi.fn(),
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -84,6 +86,14 @@ function rowsIn(listName: string): string[][] {
     ]);
 }
 
+// The buttons of the Event's header card, named by its title
+function headerButtons(): string[] {
+  const header = screen.getByRole("region", { name: EVENT.title });
+  return within(header)
+    .queryAllByRole("button")
+    .map((button) => button.textContent ?? "");
+}
+
 // The nicks of a list, in the order shown
 function nicksIn(listName: string): string[] {
   return rowsIn(listName).map((row) => row[0]);
@@ -144,7 +154,8 @@ describe("/events/[id] page", () => {
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
     expect(screen.getByText("Plaza Solicitada")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retirar solicitud" })).toBeInTheDocument();
+    // Only their own button: cancelling and deleting are the Manager's
+    expect(headerButtons()).toEqual(["Retirar solicitud"]);
   });
 
   // started comes from getEventPage: the actions would reject the button anyway
@@ -255,6 +266,46 @@ describe("/events/[id] page", () => {
 
     expect(rowsIn("Atletas Confirmados")).toEqual([["lucia"]]);
     expect(rowsIn("Solicitudes de Plaza")).toEqual([["alvaro"]]);
+  });
+
+  it("lets the Manager cancel or delete an Event that has not started", async () => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(headerButtons()).toEqual(["Cancelar Event", "Borrar Event"]);
+  });
+
+  // Cancelling needs an Event that has not started and goes ahead; deleteEvent does not look at now
+  it.each([
+    { state: "started", page: { ...MANAGER_PAGE, started: true } },
+    { state: "cancelled", page: { ...MANAGER_PAGE, event: { ...MANAGER_EVENT, cancelledAt: new Date("2026-12-10T10:00:00.000Z") } } },
+  ])("lets the Manager only delete a $state Event", async ({ page }) => {
+    vi.mocked(getEventPage).mockResolvedValue(page);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(headerButtons()).toEqual(["Borrar Event"]);
+  });
+
+  // Both are final: they go out only after the Modal's question, with this Event
+  it.each([
+    { label: "Cancelar Event", question: "¿Cancelar este Event?", action: cancelEventAction },
+    { label: "Borrar Event", question: "¿Borrar este Event?", action: deleteEventAction },
+  ])("$label asks first and then sends the Event", async ({ label, question, action }) => {
+    vi.mocked(getEventPage).mockResolvedValue(MANAGER_PAGE);
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("region", { name: EVENT.title })).getByRole("button", { name: label }));
+    });
+    expect(action).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog", { name: question })).getByRole("button", { name: label }));
+    });
+
+    expect(action).toHaveBeenCalledWith({ eventId: EVENT.id });
   });
 
   // Who is coming is the Manager's to see, never the Athlete's (#2): the Athlete only gets the count
