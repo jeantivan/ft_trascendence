@@ -824,5 +824,253 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
         expect(JSON.stringify(access)).not.toMatch(/rpe/i);
       }
     });
+
+    it("selects a non-default Athlete by athleteId and isolates RPE and AuditLog strictly to the active club", async () => {
+      await createUser({ id: MANAGER_ID, email: "364-mgr-iso@example.test", nick: "Coach" });
+      await createUser({
+        id: ATHLETE_A_ID,
+        email: "364-ath-first@example.test",
+        nick: "Primera",
+        healthConsent: true,
+      });
+      await createUser({
+        id: ATHLETE_B_ID,
+        email: "364-ath-second@example.test",
+        nick: "Segunda",
+        healthConsent: true,
+      });
+      await createClub({
+        id: CLUB_A_ID,
+        name: "364-iso-club-a",
+        members: [
+          { userId: MANAGER_ID, role: "manager" },
+          { userId: ATHLETE_A_ID, role: "athlete", joinedAt: new Date("2026-09-01T10:00:00.000Z") },
+          { userId: ATHLETE_B_ID, role: "athlete", joinedAt: new Date("2026-09-02T10:00:00.000Z") },
+        ],
+      });
+      await createClub({
+        id: CLUB_B_ID,
+        name: "364-iso-club-b",
+        members: [{ userId: ATHLETE_B_ID, role: "athlete" }],
+      });
+
+      // Default athlete has RPE in Club A; second athlete has null RPE in Club A and RPE 9 only in Club B
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_A_ID,
+        performedAt: "2026-11-03T09:00:00.000Z",
+        distanceM: 8000,
+        rpe: 8,
+      });
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_B_ID,
+        performedAt: "2026-11-03T10:00:00.000Z",
+        distanceM: 5000,
+        rpe: null,
+      });
+      await logSession({
+        orgId: CLUB_B_ID,
+        athleteId: ATHLETE_B_ID,
+        performedAt: "2026-11-03T18:00:00.000Z",
+        distanceM: 14000,
+        rpe: 9,
+      });
+
+      signInAs(MANAGER_ID);
+
+      const pageData = await getDashboardPageData(
+        { orgId: CLUB_A_ID, athleteId: ATHLETE_B_ID, referenceDate: REFERENCE_DATE },
+        deps,
+      );
+      expect(pageData.status).toBe("manager");
+      if (pageData.status !== "manager" || pageData.selectedAthlete === null) {
+        throw new Error("Expected manager page data with selected athlete");
+      }
+
+      expect(pageData.selectedAthlete.id).toBe(ATHLETE_B_ID);
+      expect(pageData.evolution.currentWeek).toEqual({
+        weekStart: "2026-11-02",
+        volumeMeters: 5000,
+        completedSessionsCount: 1,
+        averageRpe: null,
+      });
+      expect(pageData.evolution.weeks.every((week) => week.averageRpe === null)).toBe(true);
+      expect(await countTestAuditRows()).toBe(0);
+    });
+
+    it("writes AuditLog when consented Athlete has RPE only on an incomplete session in an older week of the 6-week window", async () => {
+      await createUser({ id: MANAGER_ID, email: "364-mgr-oldrpe@example.test", nick: "Coach" });
+      await createUser({
+        id: ATHLETE_A_ID,
+        email: "364-ath-oldrpe@example.test",
+        nick: "Antigua",
+        healthConsent: true,
+      });
+      await createClub({
+        id: CLUB_A_ID,
+        name: "364-oldrpe-club",
+        members: [
+          { userId: MANAGER_ID, role: "manager" },
+          { userId: ATHLETE_A_ID, role: "athlete" },
+        ],
+      });
+
+      // Oldest week of the 6-week window (weekStart 2026-09-28), incomplete session with RPE 6
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_A_ID,
+        performedAt: "2026-09-29T10:00:00.000Z",
+        completed: false,
+        distanceM: 7000,
+        rpe: 6,
+      });
+
+      signInAs(MANAGER_ID);
+
+      const metrics = await getClubDashboardMetrics(
+        CLUB_A_ID,
+        { athleteId: ATHLETE_A_ID, referenceDate: REFERENCE_DATE },
+        deps,
+      );
+      expect(metrics.role).toBe("manager");
+      if (metrics.role !== "manager" || metrics.evolution === null) {
+        throw new Error("Expected manager metrics with evolution");
+      }
+
+      expect(metrics.evolution.weeks[0]).toEqual({
+        weekStart: "2026-09-28",
+        volumeMeters: 0,
+        completedSessionsCount: 0,
+        averageRpe: 6,
+      });
+      expect(metrics.evolution.currentWeek.averageRpe).toBeNull();
+
+      const auditRows = await db.auditLog.findMany({
+        where: { subjectId: ATHLETE_A_ID },
+      });
+      expect(auditRows).toHaveLength(1);
+      expect(auditRows[0]).toMatchObject({
+        actorId: MANAGER_ID,
+        actorRole: "manager",
+        subjectId: ATHLETE_A_ID,
+        action: "read",
+        resource: "session_log",
+        resourceId: null,
+      });
+    });
+  });
+
+  describe("Multi-club membership switching", () => {
+    it("switches between Athlete and Manager views across clubs via orgId without leaking metrics or athletes", async () => {
+      await createUser({
+        id: ATHLETE_A_ID,
+        email: "364-dual-role@example.test",
+        nick: "Dual",
+        healthConsent: true,
+      });
+      await createUser({
+        id: ATHLETE_B_ID,
+        email: "364-club-b-runner@example.test",
+        nick: "CorredorB",
+        healthConsent: true,
+      });
+      await createClub({
+        id: CLUB_A_ID,
+        name: "364-alpha-club",
+        timezone: "Europe/Madrid",
+        members: [{ userId: ATHLETE_A_ID, role: "athlete" }],
+      });
+      await createClub({
+        id: CLUB_B_ID,
+        name: "364-beta-club",
+        timezone: "America/Mexico_City",
+        members: [
+          { userId: ATHLETE_A_ID, role: "manager" },
+          { userId: ATHLETE_B_ID, role: "athlete" },
+        ],
+      });
+
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_A_ID,
+        performedAt: "2026-11-03T09:00:00.000Z",
+        distanceM: 8000,
+        rpe: 5,
+      });
+      await logSession({
+        orgId: CLUB_B_ID,
+        athleteId: ATHLETE_B_ID,
+        performedAt: "2026-11-03T15:00:00.000Z",
+        distanceM: 11000,
+        rpe: 7,
+      });
+
+      signInAs(ATHLETE_A_ID);
+
+      // Default club (alphabetical: 364-alpha-club) -> Athlete view, 0 AuditLog
+      const defaultPage = await getDashboardPageData({ referenceDate: REFERENCE_DATE }, deps);
+      expect(defaultPage.status).toBe("athlete");
+      if (defaultPage.status !== "athlete") {
+        throw new Error("Expected athlete view on default club");
+      }
+      expect(defaultPage.clubs).toEqual([
+        { id: CLUB_A_ID, name: "364-alpha-club", role: "athlete", timezone: "Europe/Madrid" },
+        { id: CLUB_B_ID, name: "364-beta-club", role: "manager", timezone: "America/Mexico_City" },
+      ]);
+      expect(defaultPage.activeClub.id).toBe(CLUB_A_ID);
+      expect(defaultPage.evolution.currentWeek).toEqual({
+        weekStart: "2026-11-02",
+        volumeMeters: 8000,
+        completedSessionsCount: 1,
+        averageRpe: 5,
+      });
+      expect(await countTestAuditRows()).toBe(0);
+
+      // As Athlete in Club A, requesting Club B's athleteId must fail with 404
+      await expect(
+        getDashboardPageData(
+          { orgId: CLUB_A_ID, athleteId: ATHLETE_B_ID, referenceDate: REFERENCE_DATE },
+          deps,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundSignal);
+
+      // Switching to Club B via ?orgId= -> Manager view with only Club B's athletes and 1 AuditLog
+      const managerPage = await getDashboardPageData(
+        { orgId: CLUB_B_ID, referenceDate: REFERENCE_DATE },
+        deps,
+      );
+      expect(managerPage.status).toBe("manager");
+      if (managerPage.status !== "manager" || managerPage.selectedAthlete === null) {
+        throw new Error("Expected manager view on Club B");
+      }
+      expect(managerPage.activeClub).toEqual({
+        id: CLUB_B_ID,
+        name: "364-beta-club",
+        role: "manager",
+        timezone: "America/Mexico_City",
+      });
+      expect(managerPage.athletes.map((athlete) => athlete.id)).toEqual([ATHLETE_B_ID]);
+      expect(managerPage.selectedAthlete.id).toBe(ATHLETE_B_ID);
+      expect(managerPage.evolution.currentWeek).toEqual({
+        weekStart: "2026-11-02",
+        volumeMeters: 11000,
+        completedSessionsCount: 1,
+        averageRpe: 7,
+      });
+
+      const auditRows = await db.auditLog.findMany({
+        where: { subjectId: ATHLETE_B_ID },
+      });
+      expect(auditRows).toHaveLength(1);
+      expect(auditRows[0]).toMatchObject({
+        actorId: ATHLETE_A_ID,
+        actorRole: "manager",
+        subjectId: ATHLETE_B_ID,
+        action: "read",
+        resource: "session_log",
+        resourceId: null,
+      });
+    });
   });
 });

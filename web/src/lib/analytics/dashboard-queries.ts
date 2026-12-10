@@ -39,14 +39,23 @@ export type AthleteDashboardMetrics = {
   evolution: WeeklyEvolution;
 };
 
-export type ManagerDashboardMetrics = {
-  role: "manager";
-  orgId: string;
-  athletes: DashboardAthleteOption[];
-  selectedAthlete: DashboardAthleteOption | null;
-  hasHealthConsent: boolean;
-  evolution: WeeklyEvolution | null;
-};
+export type ManagerDashboardMetrics =
+  | {
+      role: "manager";
+      orgId: string;
+      athletes: DashboardAthleteOption[];
+      selectedAthlete: DashboardAthleteOption;
+      hasHealthConsent: boolean;
+      evolution: WeeklyEvolution;
+    }
+  | {
+      role: "manager";
+      orgId: string;
+      athletes: [];
+      selectedAthlete: null;
+      hasHealthConsent: false;
+      evolution: null;
+    };
 
 export type ClubDashboardMetrics = AthleteDashboardMetrics | ManagerDashboardMetrics;
 
