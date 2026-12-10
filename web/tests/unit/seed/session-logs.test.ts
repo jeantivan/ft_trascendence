@@ -9,7 +9,6 @@ import {
 import {
   generateSessionHistory,
   historyStart,
-  type GeneratedLog,
   type SessionHistory,
 } from "../../../prisma/seed/session-logs";
 import { seededRandom } from "../../../prisma/seed/random";
@@ -72,14 +71,6 @@ const USUAL_EFFORT: Record<SessionType, { distance: [number, number]; pace: [num
 // A log's pace is at most this far from its session's target pace
 const PACE_VARIATION_S_PER_KM = 15;
 
-function averageRpe(logs: GeneratedLog[]): number {
-  let total = 0;
-  for (const log of logs) {
-    total += log.rpe;
-  }
-  return total / logs.length;
-}
-
 function sequence(values: number[]): () => number {
   let index = 0;
 
@@ -106,14 +97,35 @@ describe("generateSessionHistory", () => {
     }
   });
 
-  it("gives every log an integer RPE between 1 and 10", () => {
+  it("gives every completed log an integer RPE between 1 and 10", () => {
+    let completed = 0;
     for (const random of randomSources()) {
       for (const log of generateWith(random).logs) {
+        if (!log.completed) {
+          continue;
+        }
+        completed++;
         expect(Number.isInteger(log.rpe)).toBe(true);
         expect(log.rpe).toBeGreaterThanOrEqual(1);
         expect(log.rpe).toBeLessThanOrEqual(10);
       }
     }
+    // A history with no completed log would pass the loop without checking anything
+    expect(completed).toBeGreaterThan(0);
+  });
+
+  it("gives no RPE to an abandoned log, like the app (#142)", () => {
+    let abandoned = 0;
+    for (const random of randomSources()) {
+      for (const log of generateWith(random).logs) {
+        if (log.completed) {
+          continue;
+        }
+        abandoned++;
+        expect(log.rpe).toBeNull();
+      }
+    }
+    expect(abandoned).toBeGreaterThan(0);
   });
 
   it("links every log to a generated session, at most one log per session and Athlete", () => {
@@ -245,6 +257,10 @@ describe("generateSessionHistory", () => {
     for (let seed = 1; seed <= 100; seed++) {
       const generated = generateWith(seededRandom(seed));
       for (const log of generated.logs) {
+        // An abandoned log has no RPE
+        if (log.rpe === null) {
+          continue;
+        }
         const session = generated.sessions.find((s) => s.id === log.sessionId);
         const range = usual[session!.sessionType];
         seen.add(session!.sessionType + "/" + log.rpe);
@@ -327,10 +343,6 @@ describe("generateSessionHistory", () => {
     // Possible, but about 0.4 % of the logs
     expect(extremes).toBeGreaterThan(0);
     expect(extremes / total).toBeLessThan(0.02);
-  });
-
-  it("gives a lower average RPE when random always returns low values", () => {
-    expect(averageRpe(low.logs)).toBeLessThan(averageRpe(high.logs));
   });
 
   it("returns the same history for the same random sequence", () => {

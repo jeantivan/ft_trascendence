@@ -10,7 +10,8 @@
 // Half of the sessions are easy runs (rodaje). Each session has a target
 // (distance, pace and time) from EFFORT_RANGES, and each log an RPE from
 // RPE_RANGES. A completed log runs the target distance at about the target
-// pace; a few logs are abandoned midway: shorter, not completed, with a reason.
+// pace; a few logs are abandoned midway: shorter, not completed, with a reason
+// and no RPE (#142).
 // Every amount and day comes from random: the same random sequence (seed)
 // gives the same history. Changing the order of the random() calls changes it.
 import { SessionOrigin, SessionType } from "../../src/generated/prisma/enums";
@@ -53,8 +54,8 @@ export interface GeneratedLog {
   sessionId: string;
   athleteId: string;
   performedAt: Date;
-  // 1-10, like SessionLog.rpe
-  rpe: number;
+  // 1-10, like SessionLog.rpe; null in an abandoned log, like in the app (#142)
+  rpe: number | null;
   // Metres, rounded to 100 m
   distanceM: number;
   // Seconds
@@ -107,7 +108,7 @@ const EFFORT_RANGES: Record<SessionType, { distance: [number, number]; pace: [nu
 const PACE_VARIATION_S_PER_KM = 15;
 // How often a log is an odd day, with any RPE from 1 to 10
 const ODD_DAY_CHANCE = 0.02;
-// How often an Athlete abandons a session midway (#23: option a, RPE kept)
+// How often an Athlete abandons a session midway (#23); it gets no RPE (#383)
 const INCOMPLETE_CHANCE = 0.05;
 // Reasons that fit an abandoned session, from the closed list of
 // docs/gdpr/export-spec.md 3.3
@@ -181,11 +182,12 @@ function pickRpe(sessionType: SessionType, random: () => number): number {
 }
 
 // What one Athlete did in one session: the RPE depends on its type, the
-// distance and time on its target; an abandoned log keeps its RPE and gets a
-// shorter distance and time
+// distance and time on its target; an abandoned log gets no RPE and a shorter
+// distance and time
 function makeLog(athleteId: string, session: GeneratedSession, random: () => number): GeneratedLog {
-  // Order of the random() calls: RPE, pace, then whether they abandon
-  const rpe = pickRpe(session.sessionType, random);
+  // Order of the random() calls: RPE, pace, then whether they abandon. The RPE
+  // is picked even if they abandon, so that order (and the history) stays the same.
+  let rpe: number | null = pickRpe(session.sessionType, random);
   // Same distance as the target, so only an abandoned log runs less
   const paceSPerKm = randomInt(
     session.targetPaceSPerKm - PACE_VARIATION_S_PER_KM,
@@ -202,6 +204,8 @@ function makeLog(athleteId: string, session: GeneratedSession, random: () => num
   let incompletionReason: string | null = null;
   if (random() < INCOMPLETE_CHANCE) {
     completed = false;
+    // No RPE on a session that was not completed: the app does not allow it (#142)
+    rpe = null;
     incompletionReason = INCOMPLETION_REASONS[randomInt(0, INCOMPLETION_REASONS.length - 1, random)];
     // They ran 20 to 80 % of it, rounded to 100 m like a completed log
     const percent = randomInt(20, 80, random);

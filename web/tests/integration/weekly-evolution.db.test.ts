@@ -428,8 +428,16 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       );
       const completed = inWeek.filter((log) => log.completed);
       const volumeMeters = completed.reduce((sum, log) => sum + (log.distanceM > 0 ? log.distanceM : 0), 0);
-      const averageRpe =
-        inWeek.length > 0 ? inWeek.reduce((sum, log) => sum + log.rpe, 0) / inWeek.length : null;
+      // Only completed logs carry RPE (#142)
+      let rpeSum = 0;
+      let rpeCount = 0;
+      for (const log of completed) {
+        if (log.rpe !== null) {
+          rpeSum += log.rpe;
+          rpeCount++;
+        }
+      }
+      const averageRpe = rpeCount > 0 ? rpeSum / rpeCount : null;
       return {
         weekStart: window.weekStart,
         volumeMeters,
