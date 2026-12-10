@@ -110,6 +110,12 @@ function FeedbackHeader({ who, createdAt, timezone }: { who: string; createdAt: 
   );
 }
 
+// The Feedback's text as it was written in the Textarea: pre-wrap keeps its line breaks, which
+// HTML would join into one line, and wrap-break-word splits a word too long for the line (a URL)
+function FeedbackBody({ body }: { body: string }) {
+  return <p className="text-body-md text-text-primary whitespace-pre-wrap wrap-break-word">{body}</p>;
+}
+
 // Not in Stitch (spec, Q8). Health data: what getEventFeedback gave this reader after checking
 // feedback.read, and only on the server. The Manager reads what they wrote, the Athlete what
 // they received
@@ -140,7 +146,7 @@ function FeedbackSection({
               createdAt={item.createdAt}
               timezone={timezone}
             />
-            <p className="text-body-md text-text-primary">{item.body}</p>
+            <FeedbackBody body={item.body} />
           </li>
         ))}
       </ul>
@@ -165,7 +171,7 @@ function FeedbackSection({
                   createdAt={athlete.feedback.createdAt}
                   timezone={timezone}
                 />
-                <p className="text-body-md text-text-primary">{athlete.feedback.body}</p>
+                <FeedbackBody body={athlete.feedback.body} />
               </>
             )}
           </li>
