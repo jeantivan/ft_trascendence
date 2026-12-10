@@ -42,7 +42,8 @@ export type WeeklyEvolutionPoint = {
   volumeMeters: number;
   // Number of completed logs in this club week
   completedSessionsCount: number;
-  // Mean of non-null rpe in this club week when includeRpe is true; null otherwise
+  // Mean of non-null rpe of completed logs in this club week when includeRpe is
+  // true; null otherwise. RPE only exists on completed Sessions (#142)
   averageRpe: number | null;
 };
 
@@ -100,7 +101,8 @@ function aggregateIntoWindows(
       }
     }
 
-    if (includeRpe && log.rpe !== undefined && log.rpe !== null) {
+    // An incomplete log never counts, even if a direct write left it an RPE
+    if (includeRpe && log.completed && log.rpe !== undefined && log.rpe !== null) {
       bucket.rpeSum += log.rpe;
       bucket.rpeCount += 1;
     }

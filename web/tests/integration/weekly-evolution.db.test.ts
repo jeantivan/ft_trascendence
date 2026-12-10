@@ -235,7 +235,8 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     expect(evolution.weeklyFrequency).toBe(0.5);
   });
 
-  it("excludes completed:false from volume and completed count, and ignores null/zero/negative distances", async () => {
+  it("excludes completed:false from volume, completed count and averageRpe, and ignores null/zero/negative distances", async () => {
+    // Incomplete with RPE: the app does not allow it (#142), but a direct write still can
     await logSession("2026-11-02T09:00:00.000Z", { completed: false, distanceM: 8000, rpe: 8 });
     await logSession("2026-11-02T15:00:00.000Z", { completed: true, distanceM: null, rpe: null });
     await logSession("2026-11-03T09:00:00.000Z", { completed: true, distanceM: 0, rpe: 4 });
@@ -250,11 +251,12 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       db,
     });
 
+    // RPE of completed logs: 4, 6 -> mean 5 (the 8 of the incomplete log does not count)
     expect(withRpe.currentWeek).toEqual({
       weekStart: "2026-11-02",
       volumeMeters: 6000,
       completedSessionsCount: 4,
-      averageRpe: 6,
+      averageRpe: 5,
     });
 
     const withoutRpe = await getAthleteWeeklyEvolution({
