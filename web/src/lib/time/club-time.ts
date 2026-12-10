@@ -70,18 +70,53 @@ function clubWallClockAsUtc(instant: Date, timezone: string): number {
   );
 }
 
+// The zone's offset at that instant (milliseconds): +2 h in Madrid in summer, -5 h in New York in winter
+function clubOffsetAt(instant: number, timezone: string): number {
+  return clubWallClockAsUtc(new Date(instant), timezone) - instant;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// The UTC instant when the club's wall clock shows that time, given as if it were
+// UTC (milliseconds): the inverse of clubWallClockAsUtc. Shared by the two below.
+// One day before and one day after are on each side of a clock change that night,
+// east or west of UTC (assumes at most one change in those two days). Same rule everywhere (#327):
+// - the offset after is right for any time after the change, and a time that happens
+//   twice (02:30 on the autumn night in Madrid) takes the second
+// - the offset before is right for any time before the change, and a time that does
+//   not exist (02:30 on the spring night in Madrid) moves forward as far as the clock jumps
+function clubWallClockToUtc(wallClockAsUtc: number, timezone: string): Date {
+  const offsetBefore = clubOffsetAt(wallClockAsUtc - DAY_MS, timezone);
+  const offsetAfter = clubOffsetAt(wallClockAsUtc + DAY_MS, timezone);
+  const withOffsetAfter = new Date(wallClockAsUtc - offsetAfter);
+  // Read back on the club's clock: the same time means the offset after is right
+  if (clubWallClockAsUtc(withOffsetAfter, timezone) === wallClockAsUtc) {
+    return withOffsetAfter;
+  }
+  return new Date(wallClockAsUtc - offsetBefore);
+}
+
 // The UTC instant of 00:00 in the club on that calendar day.
-// Not defined for zones where some day has no 00:00 (the clock jumps from 23:59
-// to 01:00, e.g. America/Santiago): not the case of Europe/Madrid. Untested there
+// In zones where some day has no 00:00 (the clock jumps from 23:59 to 01:00, e.g.
+// America/Santiago) it gives 01:00, by the rule above: not the case of Europe/Madrid
 export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
   // 00:00 of that day as if the club were in UTC. Date.UTC counts months from 0
-  const midnightAsUtc = Date.UTC(date.year, date.month - 1, date.day);
-  // First guess: minus the offset at that moment
-  const firstOffset = clubWallClockAsUtc(new Date(midnightAsUtc), timezone) - midnightAsUtc;
-  const firstGuess = midnightAsUtc - firstOffset;
-  // Checked again at the guess: a clock change in between changes the offset
-  const offset = clubWallClockAsUtc(new Date(firstGuess), timezone) - firstGuess;
-  return new Date(midnightAsUtc - offset);
+  return clubWallClockToUtc(Date.UTC(date.year, date.month - 1, date.day), timezone);
+}
+
+// The UTC instant of that wall-clock time in the club.
+// dateTime: "YYYY-MM-DDTHH:MM", as createEventSchema leaves it
+export function clubDateTimeToUtc(dateTime: string, timezone: string): Date {
+  // That time as if the club were in UTC. The "Z" makes Date.parse read it as UTC,
+  // like timegm; without it, it would use the server's zone, like mktime
+  return clubWallClockToUtc(Date.parse(`${dateTime}Z`), timezone);
+}
+
+// The club's wall-clock time at that instant, as "YYYY-MM-DDTHH:MM" for the edit form.
+// The mirror of clubDateTimeToUtc: there a "Z" is added and read as UTC; here the wall
+// clock written as UTC is printed and cut before the seconds (the form has no seconds)
+export function clubDateTimeOf(instant: Date, timezone: string): string {
+  return new Date(clubWallClockAsUtc(instant, timezone)).toISOString().slice(0, 16);
 }
 
 // The calendar day that many days after (or before, if negative) that day.
@@ -90,4 +125,39 @@ export function clubMidnightToUtc(date: CalendarDay, timezone: string): Date {
 export function addCalendarDays(date: CalendarDay, days: number): CalendarDay {
   const moved = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
+}
+
+// Formats an instant (Date or ISO string) as YYYY-MM-DD in the club's timezone.
+export function formatClubCalendarDate(instant: Date | string, timezone: string): string {
+  const date = typeof instant === "string" ? new Date(instant) : instant;
+  const day = clubDateOf(date, timezone);
+  const year = String(day.year).padStart(4, "0");
+  const month = String(day.month).padStart(2, "0");
+  const dayNum = String(day.day).padStart(2, "0");
+  return `${year}-${month}-${dayNum}`;
+}
+
+// The Monday CalendarDay that starts the club's natural week containing instant
+export function clubWeekMonday(instant: Date, timezone: string): CalendarDay {
+  if (Number.isNaN(instant.getTime())) {
+    throw new TypeError("Invalid date");
+  }
+  const today = clubDateOf(instant, timezone);
+  return addCalendarDays(today, 1 - today.weekday);
+}
+
+// UTC [start, end) bounds for weekCount natural club weeks ending with instant's week
+export function clubWeeksWindow(
+  instant: Date,
+  timezone: string,
+  weekCount: number,
+): { start: Date; end: Date } {
+  if (!Number.isInteger(weekCount) || weekCount < 1) {
+    throw new TypeError("weekCount must be a positive integer");
+  }
+  const monday = clubWeekMonday(instant, timezone);
+  return {
+    start: clubMidnightToUtc(addCalendarDays(monday, -(weekCount - 1) * 7), timezone),
+    end: clubMidnightToUtc(addCalendarDays(monday, 7), timezone),
+  };
 }

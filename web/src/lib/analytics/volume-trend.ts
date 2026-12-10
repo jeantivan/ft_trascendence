@@ -4,7 +4,7 @@
 
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { addCalendarDays, clubDateOf, clubMidnightToUtc } from "@/lib/time/club-time";
+import { addCalendarDays, clubMidnightToUtc, clubWeekMonday } from "@/lib/time/club-time";
 
 export type VolumeTrend = {
   currentWeekMeters: number;
@@ -23,20 +23,26 @@ type ClubWeeks = {
 };
 
 function clubWeekBounds(instant: Date, timezone: string): ClubWeeks {
-  const today = clubDateOf(instant, timezone);
+  const monday = clubWeekMonday(instant, timezone);
   // Days are counted on the calendar, not in hours: a week with a clock change
   // lasts 167 or 169 hours
-  const mondayAt = (daysFromToday: number) => clubMidnightToUtc(addCalendarDays(today, daysFromToday), timezone);
-  const toMonday = 1 - today.weekday;
+  const mondayAt = (daysFromMonday: number) => clubMidnightToUtc(addCalendarDays(monday, daysFromMonday), timezone);
   return {
-    previousStart: mondayAt(toMonday - 7),
-    currentStart: mondayAt(toMonday),
-    nextStart: mondayAt(toMonday + 7),
+    previousStart: mondayAt(-7),
+    currentStart: mondayAt(0),
+    nextStart: mondayAt(7),
   };
 }
 
 // The alert is decided on integers: current > previous * 1.1 is current * 10 > previous * 11,
 // so a rise of exactly 10 % never raises it because of floating point
+export function isAboveVolumeAlertThreshold(
+  currentWeekMeters: number,
+  previousWeekMeters: number,
+): boolean {
+  return previousWeekMeters > 0 && currentWeekMeters * 10 > previousWeekMeters * 11;
+}
+
 function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
   if (previousWeekMeters === 0) {
     return { currentWeekMeters, previousWeekMeters, deltaPercent: null, volumeAlertTriggered: false };
@@ -45,7 +51,7 @@ function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): 
     currentWeekMeters,
     previousWeekMeters,
     deltaPercent: ((currentWeekMeters - previousWeekMeters) / previousWeekMeters) * 100,
-    volumeAlertTriggered: currentWeekMeters * 10 > previousWeekMeters * 11,
+    volumeAlertTriggered: isAboveVolumeAlertThreshold(currentWeekMeters, previousWeekMeters),
   };
 }
 

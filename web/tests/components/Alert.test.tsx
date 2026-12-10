@@ -32,6 +32,14 @@ describe("Alert", () => {
     expect(screen.getByRole("status")).toHaveClass("border-session-rodaje");
   });
 
+  it("announces a warning as a status with the volume-alert border and warning icon", () => {
+    const { container } = render(<Alert variant="warning">Volumen semanal superior al 10 %</Alert>);
+    const alert = screen.getByRole("status");
+    expect(alert).toHaveTextContent("Volumen semanal superior al 10 %");
+    expect(alert).toHaveClass("border-volume-alert");
+    expect(container.querySelector("path")).toHaveAttribute("d", icons.warning);
+  });
+
   it("shows the warning icon on an error", () => {
     const { container } = render(<Alert variant="error">Credenciales incorrectas</Alert>);
     expect(container.querySelector("path")).toHaveAttribute("d", icons.warning);

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { MembershipRole, PrismaClient } from "@/generated/prisma/client";
+import { compareManagersFirst } from "./member-order";
 import { normalizeId } from "./schemas";
 
 export interface ClubMemberItem {
@@ -77,7 +78,7 @@ export async function listClubMembersAndPending(
       role: row.role,
       joinedAt: row.joinedAt,
     }))
-    .sort((a, b) => (a.role === b.role ? 0 : a.role === "manager" ? -1 : 1));
+    .sort(compareManagersFirst);
 
   const pendingRequests: ClubPendingItem[] = [];
   const pendingInvitations: ClubPendingInvitationItem[] = [];

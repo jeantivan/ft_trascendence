@@ -47,14 +47,14 @@ export type AthleteFeedbackView = {
   createdAt: Date;
 };
 
-// What the Manager reads: only the Feedback they wrote, from the Event's page.
-// No author field: it is always the Manager reading it
+// What the Manager reads on the Event's page: one row per Athlete who can receive
+// Feedback (approved spot, still in the club, health consent kept), with the Feedback
+// this Manager wrote them (#348). No eventId: it is the page's Event. No author field:
+// it is always the Manager reading it
 export type ManagerFeedbackView = {
-  id: string;
-  // Never null: without the Event the Manager has no page to read it from
-  eventId: string;
   athleteId: string;
+  // "" if the Athlete has no nick
   athleteNick: string;
-  body: string;
-  createdAt: Date;
+  // null: this Manager has not written one yet, so the page shows the form
+  feedback: { id: string; body: string; createdAt: Date } | null;
 };

@@ -47,10 +47,18 @@ describe("ClubMembersSection", () => {
 
     const selfRow = screen.getByText("Marta (manager@demo.local)").closest("li")!;
     expect(within(selfRow).getByText("Manager")).toBeInTheDocument();
+    expect(within(selfRow).getByRole("link", { name: "Ver perfil" })).toHaveAttribute(
+      "href",
+      `/club/members/${SELF_ID}?orgId=${ORG_ID}`,
+    );
     expect(within(selfRow).queryByRole("button", { name: "Expulsar" })).not.toBeInTheDocument();
 
     const athleteRow = screen.getByText("atleta@demo.local").closest("li")!;
     expect(within(athleteRow).getByText("Atleta")).toBeInTheDocument();
+    expect(within(athleteRow).getByRole("link", { name: "Ver perfil" })).toHaveAttribute(
+      "href",
+      `/club/members/${ATHLETE_ID}?orgId=${ORG_ID}`,
+    );
     expect(within(athleteRow).getByRole("button", { name: "Expulsar" })).toBeInTheDocument();
   });
 

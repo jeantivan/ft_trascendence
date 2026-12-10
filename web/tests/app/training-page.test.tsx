@@ -22,6 +22,11 @@ vi.mock("@/lib/training/actions", () => ({
   createFreeSessionAction: vi.fn(),
   updateFreeSessionAction: vi.fn(),
   deleteFreeSessionAction: vi.fn(),
+  createSessionLogAction: vi.fn(),
+  updateSessionLogAction: vi.fn(),
+  deleteSessionLogAction: vi.fn(),
+  createFreeSessionWithLogAction: vi.fn(),
+  getSessionLogAction: vi.fn(),
 }));
 
 import TrainingPage from "@/app/(app)/training/page";
@@ -94,13 +99,17 @@ describe("/training page", () => {
         },
       ],
       defaultStartDate: "2026-11-24",
+      clubTimezone: "Europe/Madrid",
+      hasHealthConsent: false,
     });
 
     render(await TrainingPage({ searchParams: Promise.resolve({ orgId: CLUB_2.id }) }));
 
     expect(getTrainingPageData).toHaveBeenCalledWith(CLUB_2.id);
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(CLUB_2.id);
-    expect(screen.getByRole("button", { name: /nueva sesión libre/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /registrar sesión libre/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /planificar sesión libre/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /registrar métricas/i })).toBeInTheDocument();
     expect(screen.getByText(/Grupo · Trail Medio/)).toBeInTheDocument();
     expect(screen.getByText(/8 km · 4:40 \/km · 37:20/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /nueva plantilla/i })).toBeNull();

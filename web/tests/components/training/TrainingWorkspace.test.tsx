@@ -6,12 +6,17 @@ import {
   assignTrainingTemplateAction,
   createCustomizedSessionAction,
   createFreeSessionAction,
+  createFreeSessionWithLogAction,
+  createSessionLogAction,
   createTrainingTemplateAction,
   deleteFreeSessionAction,
   deleteManagerSessionAction,
+  deleteSessionLogAction,
   deleteTrainingTemplateAction,
+  getSessionLogAction,
   updateFreeSessionAction,
   updateManagerSessionAction,
+  updateSessionLogAction,
   updateTrainingTemplateAction,
 } from "@/lib/training/actions";
 
@@ -32,6 +37,11 @@ vi.mock("@/lib/training/actions", () => ({
   createFreeSessionAction: vi.fn(),
   updateFreeSessionAction: vi.fn(),
   deleteFreeSessionAction: vi.fn(),
+  createSessionLogAction: vi.fn(),
+  updateSessionLogAction: vi.fn(),
+  deleteSessionLogAction: vi.fn(),
+  createFreeSessionWithLogAction: vi.fn(),
+  getSessionLogAction: vi.fn(),
 }));
 
 function openTemplatesTab() {
@@ -924,8 +934,8 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     );
 
     // 1. Crear Free Session
-    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
-    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    fireEvent.click(screen.getByRole("button", { name: /planificar sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /planificar sesión libre/i });
     fireEvent.change(within(createDialog).getByLabelText(/fecha/i), {
       target: { value: "2026-11-28" },
     });
@@ -1366,8 +1376,8 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /nueva sesión libre/i }));
-    const createDialog = screen.getByRole("dialog", { name: /nueva sesión libre/i });
+    fireEvent.click(screen.getByRole("button", { name: /planificar sesión libre/i }));
+    const createDialog = screen.getByRole("dialog", { name: /planificar sesión libre/i });
     const form = within(createDialog).getByLabelText(/fecha/i).closest("form");
     expect(form).not.toBeNull();
 
@@ -1381,5 +1391,287 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     });
 
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("permite al Athlete registrar sesión libre en un paso, editar/eliminar logs, otorgar consentimiento in-situ y ver Volume Alert", async () => {
+    vi.mocked(createFreeSessionWithLogAction).mockResolvedValue({
+      success: true,
+      data: {
+        session: {} as never,
+        log: {} as never,
+        volumeTrend: {
+          currentWeekMeters: 22000,
+          previousWeekMeters: 16000,
+          deltaPercent: 37.5,
+          volumeAlertTriggered: true,
+        },
+        volumeAlertCrossed: true,
+      },
+    });
+    vi.mocked(createSessionLogAction).mockResolvedValue({
+      success: true,
+      data: {
+        log: {} as never,
+        volumeTrend: null,
+        volumeAlertCrossed: false,
+      },
+    });
+    vi.mocked(getSessionLogAction).mockResolvedValue({
+      success: true,
+      data: {
+        id: "log-1",
+        sessionId: "sess-group-1",
+        athleteId: "ath-1",
+        completed: true,
+        rpe: 6,
+        distanceM: 10000,
+        durationS: 3000,
+        performedAt: new Date("2026-11-24T10:00:00.000Z"),
+        extra: null,
+      },
+    });
+    vi.mocked(updateSessionLogAction).mockResolvedValue({
+      success: true,
+      data: {
+        log: {} as never,
+        volumeTrend: null,
+        volumeAlertCrossed: false,
+      },
+    });
+    vi.mocked(deleteSessionLogAction).mockResolvedValue({
+      success: true,
+      data: undefined,
+    });
+
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+        clubTimezone="Europe/Madrid"
+        hasHealthConsent={false}
+      />,
+    );
+
+    // 1. + Registrar sesión libre en 1 paso otorgando consentimiento in-situ y disparando Volume Alert
+    fireEvent.click(screen.getByRole("button", { name: /registrar sesión libre/i }));
+    const freeLogDialog = screen.getByRole("dialog", { name: /registrar sesión libre/i });
+    fireEvent.click(
+      within(freeLogDialog).getByRole("switch", {
+        name: /otorgar consentimiento de salud ahora/i,
+      }),
+    );
+    fireEvent.click(within(freeLogDialog).getByRole("radio", { name: /RPE 7/i }));
+    fireEvent.change(within(freeLogDialog).getByLabelText(/distancia/i), {
+      target: { value: "12" },
+    });
+
+    await act(async () => {
+      fireEvent.click(
+        within(freeLogDialog).getByRole("button", { name: /guardar sesión libre/i }),
+      );
+    });
+
+    expect(createFreeSessionWithLogAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      expect.objectContaining({
+        completed: true,
+        rpe: 7,
+        distanceM: 12000,
+        grantHealthConsent: true,
+      }),
+    );
+    expect(screen.getByText(/Volume Alert · \+38%/i)).toBeInTheDocument();
+    expect(screen.getByText(/22 km/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /entendido/i }));
+    expect(screen.queryByText(/Volume Alert/i)).toBeNull();
+
+    // 2. El consentimiento otorgado in-situ queda activo para la siguiente apertura del modal
+    const logButtons = screen.getAllByRole("button", { name: /registrar métricas/i });
+    fireEvent.click(logButtons[0]);
+    const createLogDialog = screen.getByRole("dialog", {
+      name: /registrar métricas de sesión/i,
+    });
+    expect(
+      within(createLogDialog).queryByRole("switch", {
+        name: /otorgar consentimiento de salud ahora/i,
+      }),
+    ).toBeNull();
+    expect(
+      within(createLogDialog).getByRole("radio", { name: /RPE 5/i }),
+    ).not.toBeDisabled();
+    fireEvent.click(within(createLogDialog).getByRole("radio", { name: /RPE 5/i }));
+
+    await act(async () => {
+      fireEvent.click(
+        within(createLogDialog).getByRole("button", { name: /guardar métricas/i }),
+      );
+    });
+    expect(createSessionLogAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "sess-free-1",
+      expect.objectContaining({ completed: true, rpe: 5, grantHealthConsent: false }),
+    );
+
+    // 3. Editar y borrar registro existente desde Editar registro
+    fireEvent.click(screen.getByRole("button", { name: /editar registro/i }));
+    const editLogDialog = screen.getByRole("dialog", {
+      name: /editar métricas de sesión/i,
+    });
+    expect(await within(editLogDialog).findByDisplayValue("10")).toBeInTheDocument();
+
+    fireEvent.change(within(editLogDialog).getByLabelText(/distancia/i), {
+      target: { value: "11" },
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(editLogDialog).getByRole("button", { name: /guardar cambios/i }),
+      );
+    });
+    expect(updateSessionLogAction).toHaveBeenCalledWith(
+      CLUB_A.id,
+      "sess-group-1",
+      expect.objectContaining({ distanceM: 11000 }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /editar registro/i }));
+    const deleteLogDialog = screen.getByRole("dialog", {
+      name: /editar métricas de sesión/i,
+    });
+    expect(await within(deleteLogDialog).findByDisplayValue("10")).toBeInTheDocument();
+    fireEvent.click(
+      within(deleteLogDialog).getByRole("button", { name: /eliminar registro/i }),
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(deleteLogDialog).getByRole("button", { name: /confirmar eliminación/i }),
+      );
+    });
+    expect(deleteSessionLogAction).toHaveBeenCalledWith(CLUB_A.id, "sess-group-1");
+    expect(refresh).toHaveBeenCalledTimes(4);
+  });
+
+  it("no muestra acciones de registro de métricas ni sesión libre en un paso al Manager", () => {
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="manager"
+        templates={[]}
+        groups={SAMPLE_GROUPS}
+        athletes={SAMPLE_ATHLETES}
+        sessions={MANAGER_CLUB_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /registrar sesión libre/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /registrar métricas/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /editar registro/i })).toBeNull();
+  });
+
+  it("formatea Volume Alert entre 10.01% y 10.49% sin redondear a +10%, limpia estado al cambiar de club y resetea consentimiento revocado", async () => {
+    vi.mocked(createFreeSessionWithLogAction).mockResolvedValueOnce({
+      success: true,
+      data: {
+        session: {} as never,
+        log: {} as never,
+        volumeTrend: {
+          currentWeekMeters: 11020,
+          previousWeekMeters: 10000,
+          deltaPercent: 10.2,
+          volumeAlertTriggered: true,
+        },
+        // Second log in a week already >10% does not re-notify (volumeAlertCrossed: false),
+        // yet TrainingWorkspace still displays the banner from volumeTrend.volumeAlertTriggered.
+        volumeAlertCrossed: false,
+      },
+    });
+    vi.mocked(createSessionLogAction).mockResolvedValueOnce({
+      success: false,
+      error: "Necesitas otorgar tu consentimiento explícito de datos de salud",
+      code: "HEALTH_CONSENT_REQUIRED",
+    });
+
+    const { rerender } = render(
+      <TrainingWorkspace
+        clubs={[CLUB_A, CLUB_B]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+        clubTimezone="Europe/Madrid"
+        hasHealthConsent={false}
+      />,
+    );
+
+    // 1. Dispara Volume Alert con +10.2% (nunca +10%) y otorga consentimiento in-situ
+    fireEvent.click(screen.getByRole("button", { name: /registrar sesión libre/i }));
+    const freeDialog = screen.getByRole("dialog", { name: /registrar sesión libre/i });
+    fireEvent.click(
+      within(freeDialog).getByRole("switch", {
+        name: /otorgar consentimiento de salud ahora/i,
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(
+        within(freeDialog).getByRole("button", { name: /guardar sesión libre/i }),
+      );
+    });
+    expect(screen.getByText(/Volume Alert · \+10\.2%/i)).toBeInTheDocument();
+
+    // 2. Si luego el servidor devuelve HEALTH_CONSENT_REQUIRED (revocado en otra pestaña),
+    // se limpia el override local de consentimiento en TrainingWorkspace
+    const logButtons = screen.getAllByRole("button", { name: /registrar métricas/i });
+    fireEvent.click(logButtons[0]);
+    const createDialog = screen.getByRole("dialog", {
+      name: /registrar métricas de sesión/i,
+    });
+    await act(async () => {
+      fireEvent.click(
+        within(createDialog).getByRole("button", { name: /guardar métricas/i }),
+      );
+    });
+    fireEvent.click(within(createDialog).getByRole("button", { name: /^cancelar$/i }));
+
+    // Reabrir modal debe mostrar nuevamente el aviso/switch de consentimiento
+    fireEvent.click(screen.getAllByRole("button", { name: /registrar métricas/i })[0]);
+    expect(
+      within(screen.getByRole("dialog")).getByRole("switch", {
+        name: /otorgar consentimiento de salud ahora/i,
+      }),
+    ).toBeInTheDocument();
+
+    // 3. Cambiar de club cierra el modal y limpia el banner Volume Alert (volver a CLUB_A no lo reabre)
+    fireEvent.change(screen.getByLabelText(/club activo/i), {
+      target: { value: CLUB_B.id },
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(/Volume Alert/i)).toBeNull();
+
+    rerender(
+      <TrainingWorkspace
+        clubs={[CLUB_A, CLUB_B]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[]}
+        groups={[]}
+        athletes={[]}
+        sessions={ATHLETE_SCHEDULE_SESSIONS}
+        defaultStartDate={DEFAULT_START_DATE}
+        clubTimezone="Europe/Madrid"
+        hasHealthConsent={false}
+      />,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -1,8 +1,24 @@
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient, SessionType } from "@/generated/prisma/client";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
+import {
+  EVENT_CANCELLED,
+  EVENT_DELETED,
+  EVENT_SPOT_APPROVED,
+  EVENT_SPOT_EXPELLED,
+  EVENT_SPOT_REJECTED,
+  EVENT_SPOT_REQUESTED,
+  EVENT_UPDATED,
+} from "@/lib/notifications/catalog";
+import { notify as realNotify } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
 import { prisma } from "@/lib/prisma";
 import type { EventManagerView, EventMemberView } from "./contracts";
+
+// What the repository calls besides the database (#327): the real functions in
+// production, fake ones in the tests, which record what they receive
+export interface EventDependencies {
+  notify: typeof realNotify;
+}
 
 // What the repository receives to create or edit an Event: already validated by
 // Zod and with startsAt already converted from the club's time zone (Fase 3)
@@ -92,7 +108,8 @@ export type ReviewSpotResult =
   // No Spot Request: the Athlete deleted their account after the list was loaded
   | { ok: false; reason: "no-request" }
   // The request is not in the state the decision starts from: another Manager
-  // or the Athlete got there first. The Server Action turns it into a 409
+  // or the Athlete got there first. The Server Action shows its message, which asks
+  // to reload the page: a Server Action has no HTTP status, so this is the 409 of #238
   | { ok: false; reason: "status-changed" };
 
 // Who deletes: only the Admin's deletion is audited (Marta, question e of #147:
@@ -130,9 +147,14 @@ export interface EventRepository {
   // still { ok: true, changed: false }
   cancelEvent(orgId: string, eventId: string, now: Date): Promise<CancelEventResult>;
 
-  // At any moment, started or cancelled too: no now. Its chat and Spot Requests
-  // go with it; its Feedback stays, without the Event
-  deleteEvent(orgId: string, eventId: string, actor: DeleteEventActor): Promise<DeleteEventResult>;
+  // At any moment, started or cancelled too: now never stops the deletion. Its chat
+  // and Spot Requests go with it; its Feedback stays, without the Event
+  deleteEvent(
+    orgId: string,
+    eventId: string,
+    actor: DeleteEventActor,
+    now: Date,
+  ): Promise<DeleteEventResult>;
 
   // The Athlete's Spot Request becomes pending. athleteId comes from the session
   requestSpot(
@@ -242,10 +264,20 @@ function toMemberView({ _count, spotRequests, ...fields }: MemberRow): EventMemb
   };
 }
 
+// The Sessions an Event can be linked to: a Template Session of a Group (no athleteId) of the
+// same club (#147, question f). One where for sessionIsValid and listTemplateSessions, so the
+// /events form never offers a Session that createEvent then rejects with invalid-session
+function linkableSessions(orgId: string) {
+  return { orgId, origin: "template", athleteId: null } satisfies Prisma.TrainingSessionWhereInput;
+}
+
 // The production EventRepository, on Postgres
 export class PrismaEventRepository implements EventRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
-  constructor(private readonly db: PrismaClient = prisma) {}
+  constructor(
+    private readonly db: PrismaClient = prisma,
+    private readonly deps: EventDependencies = { notify: realNotify },
+  ) {}
 
   async createEvent(
     orgId: string,
@@ -290,54 +322,76 @@ export class PrismaEventRepository implements EventRepository {
     } else if (data.sessionId !== null && !(await this.sessionIsValid(orgId, data.sessionId))) {
       dataReason = "invalid-session";
     }
-    if (dataReason === null) {
-      // The same compare-and-swap as cancelEvent: a cancel that lands between a
-      // check and the write can never let the edit through
-      const { count } = await this.db.event.updateMany({
-        where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
-        // Field by field and not data whole: an object may carry more fields than
-        // its type says, and cancelledAt must never change here
-        data: {
-          title: data.title,
-          location: data.location,
-          startsAt: data.startsAt,
-          sessionId: data.sessionId,
-        },
-      });
-      if (count === 1) {
-        return { ok: true };
+    // The write and its notifications in one transaction, as in cancelEvent (#327).
+    // The checks above only read and do not need the Event row: they stay outside
+    return this.db.$transaction(async (tx): Promise<UpdateEventResult> => {
+      if (dataReason === null) {
+        // Locked first, then read: of two saves at once, the second waits here for the
+        // first one's commit and compares with what it saved, so it tells nobody again.
+        // before is null when there is no such Event: the updateMany then writes nothing
+        await this.lockEvent(tx, orgId, eventId);
+        const before = await tx.event.findFirst({
+          where: { id: eventId, orgId },
+          select: { title: true, location: true, startsAt: true, sessionId: true },
+        });
+        // A Date is an object: !== would compare which object, getTime() the moment
+        const changed =
+          before !== null &&
+          (before.title !== data.title ||
+            before.location !== data.location ||
+            before.startsAt.getTime() !== data.startsAt.getTime() ||
+            before.sessionId !== data.sessionId);
+        // The same compare-and-swap as cancelEvent: a cancel that lands between a
+        // check and the write can never let the edit through
+        const { count } = await tx.event.updateMany({
+          where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
+          // Field by field and not data whole: an object may carry more fields than
+          // its type says, and cancelledAt must never change here
+          data: {
+            title: data.title,
+            location: data.location,
+            startsAt: data.startsAt,
+            sessionId: data.sessionId,
+          },
+        });
+        if (count === 1) {
+          // Saving the same data again tells nobody. Known limit (#238): the same as in cancelEvent
+          if (changed) {
+            await this.notifyEventAthletes(tx, orgId, eventId, EVENT_UPDATED);
+          }
+          return { ok: true };
+        }
       }
-    }
-    // Nothing written: read why. The state of the Event comes before the new
-    // data in the fixed order. startsAt too: the updateMany may not have run
-    const event = await this.db.event.findFirst({
-      where: { id: eventId, orgId },
-      select: { cancelledAt: true, startsAt: true },
+      // Nothing written: read why. The state of the Event comes before the new
+      // data in the fixed order. startsAt too: the updateMany may not have run
+      const event = await tx.event.findFirst({
+        where: { id: eventId, orgId },
+        select: { cancelledAt: true, startsAt: true },
+      });
+      if (!event) {
+        return { ok: false, reason: "not-found" };
+      }
+      if (event.cancelledAt !== null) {
+        return { ok: false, reason: "cancelled" };
+      }
+      if (event.startsAt <= now) {
+        return { ok: false, reason: "started" };
+      }
+      if (dataReason !== null) {
+        return { ok: false, reason: dataReason };
+      }
+      // The updateMany wrote nothing, yet every check passes: it should never happen
+      throw new Error(`updateEvent wrote nothing for Event ${eventId} without a reason`);
     });
-    if (!event) {
-      return { ok: false, reason: "not-found" };
-    }
-    if (event.cancelledAt !== null) {
-      return { ok: false, reason: "cancelled" };
-    }
-    if (event.startsAt <= now) {
-      return { ok: false, reason: "started" };
-    }
-    if (dataReason !== null) {
-      return { ok: false, reason: dataReason };
-    }
-    // The updateMany wrote nothing, yet every check passes: it should never happen
-    throw new Error(`updateEvent wrote nothing for Event ${eventId} without a reason`);
   }
 
-  // Whether a Session can be linked to an Event of that club: only a Template
-  // Session of the Group (no athleteId) of the same club (#147, question f).
+  // Whether a Session can be linked to an Event of that club (linkableSessions).
   // Shared by createEvent and updateEvent. Known limit (#238): a Session deleted
   // between this read and the write makes it throw P2003 (foreign key) instead
   // of returning invalid-session
   private async sessionIsValid(orgId: string, sessionId: string): Promise<boolean> {
     const session = await this.db.trainingSession.findFirst({
-      where: { id: sessionId, orgId, origin: "template", athleteId: null },
+      where: { id: sessionId, ...linkableSessions(orgId) },
       select: { id: true },
     });
     return session !== null;
@@ -347,44 +401,69 @@ export class PrismaEventRepository implements EventRepository {
     // Check and write in one UPDATE ... WHERE, like a compare-and-swap: of two
     // cancels at the same time (a double click) only one finds cancelledAt null,
     // so the second can never overwrite the first date. updateMany and not
-    // update: the where has fields that are not unique, and 0 rows is no error
-    const { count } = await this.db.event.updateMany({
-      where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
-      data: { cancelledAt: now },
+    // update: the where has fields that are not unique, and 0 rows is no error.
+    // In a transaction with the notifications: if one fails, the cancel is undone too (#327)
+    return this.db.$transaction(async (tx): Promise<CancelEventResult> => {
+      const { count } = await tx.event.updateMany({
+        where: { id: eventId, orgId, cancelledAt: null, startsAt: { gt: now } },
+        data: { cancelledAt: now },
+      });
+      if (count === 1) {
+        // The UPDATE keeps the Event row locked until the commit, and every write to
+        // spot_requests locks its Event first: the list notifyEventAthletes reads cannot
+        // change before the commit.
+        // Known limit (#238): an Athlete who deletes their account between notify's read
+        // of their users row and its insert makes the insert fail on the foreign key
+        // (P2003). No deadlock: this only reads the Spot Requests and holds no lock the
+        // deletion waits for. Nothing is saved and the Manager cancels again
+        await this.notifyEventAthletes(tx, orgId, eventId, EVENT_CANCELLED);
+        return { ok: true, changed: true };
+      }
+      // Nothing changed: read why, in the fixed order
+      const event = await tx.event.findFirst({
+        where: { id: eventId, orgId },
+        select: { cancelledAt: true },
+      });
+      if (!event) {
+        return { ok: false, reason: "not-found" };
+      }
+      if (event.cancelledAt !== null) {
+        return { ok: true, changed: false };
+      }
+      return { ok: false, reason: "started" };
     });
-    if (count === 1) {
-      return { ok: true, changed: true };
-    }
-    // Nothing changed: read why, in the fixed order
-    const event = await this.db.event.findFirst({
-      where: { id: eventId, orgId },
-      select: { cancelledAt: true },
-    });
-    if (!event) {
-      return { ok: false, reason: "not-found" };
-    }
-    if (event.cancelledAt !== null) {
-      return { ok: true, changed: false };
-    }
-    return { ok: false, reason: "started" };
   }
 
   async deleteEvent(
     orgId: string,
     eventId: string,
     actor: DeleteEventActor,
+    now: Date,
   ): Promise<DeleteEventResult> {
-    // The deletion and the Admin's audit row in one transaction: if the row
-    // cannot be written, the rollback brings the Event back and the error goes up
+    // The deletion, the notifications and the Admin's audit row in one transaction:
+    // if one fails, the rollback brings the Event back and the error goes up
     return this.db.$transaction(async (tx): Promise<DeleteEventResult> => {
-      // deleteMany and not delete: delete throws (P2025) when no row matches,
-      // deleteMany returns count. Postgres deletes its chat and Spot Requests too
-      // (onDelete: Cascade) and sets event_id to null in its Feedback (SetNull)
-      const { count } = await tx.event.deleteMany({ where: { id: eventId, orgId } });
-      if (count === 0) {
+      // The lock first: no Spot Request can change until the commit
+      const event = await this.lockEvent(tx, orgId, eventId);
+      if (event === null) {
         // A deletion that did not happen is not audited
         return { ok: false, reason: "not-found" };
       }
+      // Only an Event still to come and not cancelled is told: once it started (startsAt
+      // <= now, as in cancelEvent) its deletion changes nothing for the Athletes, and the
+      // cancel already told them
+      if (event.cancelledAt === null && event.startsAt > now) {
+        // Before the DELETE: the Spot Requests go with the Event, and the DELETE locks them.
+        // After it, an Athlete deleting their account would hold their users row and wait
+        // for their Spot Request, while the insert of notify waits for that users row: a
+        // deadlock. Known limit (#238): if the account deletion gets to the users row first,
+        // the insert fails on the foreign key (P2003). Nothing is saved and the Manager deletes again
+        await this.notifyEventAthletes(tx, orgId, eventId, EVENT_DELETED);
+      }
+      // delete and not deleteMany: the lock above found the row. Postgres deletes its chat
+      // and Spot Requests too (onDelete: Cascade) and sets event_id to null in its
+      // Feedback (SetNull)
+      await tx.event.delete({ where: { id: eventId } });
       if (actor.kind === "admin") {
         await recordAdminAction(tx, {
           adminId: actor.adminId,
@@ -400,12 +479,31 @@ export class PrismaEventRepository implements EventRepository {
     });
   }
 
-  // The first step of every Spot Request operation, inside its transaction. It locks
-  // the Event row until the commit, so the operations on one Event go one at a time,
-  // and it reads the row after the lock, so it sees what the one before saved: what
-  // was read before the lock may already be old.
-  // FOR NO KEY UPDATE and not FOR UPDATE: a Feedback pointing at the Event can still
-  // be inserted. null: no such Event in this club.
+  // Tells every Athlete whose Spot Request of the Event is approved or pending, inside
+  // the caller's transaction: if one notify fails, the change is undone too (#327).
+  // Shared by updateEvent, cancelEvent and deleteEvent, which tell the same people
+  private async notifyEventAthletes(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    eventId: string,
+    type: string,
+  ): Promise<void> {
+    const requests = await tx.spotRequest.findMany({
+      where: { eventId, status: { in: ["approved", "pending"] } },
+      select: { userId: true },
+    });
+    for (const request of requests) {
+      await this.deps.notify(tx, { userId: request.userId, type, payload: { orgId, eventId } });
+    }
+  }
+
+  // The first step of every Spot Request operation and of updateEvent, inside its
+  // transaction. It locks the Event row until the commit, so the operations on one
+  // Event go one at a time, and it reads the row after the lock, so it sees what the
+  // one before saved: what was read before the lock may already be old.
+  // FOR NO KEY UPDATE and not FOR UPDATE: the foreign keys pointing at the Event only
+  // take FOR KEY SHARE, which this lock does not block. createFeedback waits for it all
+  // the same: its FOR SHARE collides with this lock (#348). null: no such Event in this club.
   // Every write to spot_requests locks its Event first: here, or withdrawMemberSpots
   // when someone leaves the club. That is why the updates need no where status (rule 3
   // of #238): the state read after the lock cannot change before the update. A new
@@ -473,6 +571,23 @@ export class PrismaEventRepository implements EventRepository {
         await tx.spotRequest.update({
           where: { eventId_userId: { eventId, userId: athleteId } },
           data: { status: "pending", createdAt: now },
+        });
+      }
+      // The club's Managers, told in the same transaction: if a notification fails, the
+      // request is undone too (#327).
+      // Known limit (#238): notify locks each Manager's users row (KEY SHARE, foreign key)
+      // after the Event's lock; deleting an account goes the other way (users, then the
+      // Events it created). A Manager deleting their account at that moment makes this
+      // throw, a deadlock (40P01) or a foreign key error: nothing is saved, the Athlete asks again
+      const managers = await tx.membership.findMany({
+        where: { orgId, role: "manager" },
+        select: { userId: true },
+      });
+      for (const manager of managers) {
+        await this.deps.notify(tx, {
+          userId: manager.userId,
+          type: EVENT_SPOT_REQUESTED,
+          payload: { orgId, eventId },
         });
       }
       return { ok: true, changed: true };
@@ -592,6 +707,13 @@ export class PrismaEventRepository implements EventRepository {
         create: { conversationId: chat.id, userId: athleteId, removedAt: null },
         update: { removedAt: null },
       });
+      // In the same transaction, as in requestSpot. No new lock: the upsert above
+      // already holds the Athlete's users row (foreign key)
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_APPROVED,
+        payload: { orgId, eventId },
+      });
       return { ok: true, changed: true };
     });
   }
@@ -635,6 +757,16 @@ export class PrismaEventRepository implements EventRepository {
       await tx.spotRequest.update({
         where: { eventId_userId: { eventId, userId: athleteId } },
         data: { status: "rejected" },
+      });
+      // Known limit (#238): here notify takes the first lock on the Athlete's users row
+      // (KEY SHARE, foreign key). If the Athlete deletes their account at the same moment,
+      // it can deadlock: notify waits for their users row, which the deletion holds, and
+      // the deletion's cascade waits for this Spot Request. Postgres aborts one of them
+      // (40P01) and the Manager tries again
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_REJECTED,
+        payload: { orgId, eventId },
       });
       return { ok: true, changed: true };
     });
@@ -686,6 +818,13 @@ export class PrismaEventRepository implements EventRepository {
       await tx.conversationParticipant.updateMany({
         where: { userId: athleteId, conversation: { eventId } },
         data: { removedAt: now },
+      });
+      // Known limit (#238): the same deadlock as in rejectSpot. Neither write above
+      // changes a user_id, so notify takes the first lock on the Athlete's users row
+      await this.deps.notify(tx, {
+        userId: athleteId,
+        type: EVENT_SPOT_EXPELLED,
+        payload: { orgId, eventId },
       });
       return { ok: true, changed: true };
     });
@@ -760,4 +899,40 @@ export class PrismaEventRepository implements EventRepository {
       select: { id: true, orgId: true },
     });
   }
+}
+
+// The one the Server Actions use: Prisma and the real notify, as in the constructor
+export const eventRepository: EventRepository = new PrismaEventRepository();
+
+// A Session the /events form can link a new Event to. groupName: null when its Group was deleted
+export type TemplateSessionRow = {
+  id: string;
+  scheduledAt: Date;
+  sessionType: SessionType;
+  groupName: string | null;
+};
+
+// The options of the Event form (#349, #350): the club's linkable Sessions from `from` on, by date.
+// Outside the EventRepository interface: only the pages read it, so the in-memory one does not
+// need it. The filter is linkableSessions, already checked by the invalid-session contract tests.
+// includeId: the Session of the Event being edited, listed even if it is before `from`
+export async function listTemplateSessions(
+  orgId: string,
+  from: Date,
+  includeId?: string,
+): Promise<TemplateSessionRow[]> {
+  const when: Prisma.TrainingSessionWhereInput[] = [{ scheduledAt: { gte: from } }];
+  // Only with includeId. Prisma drops an undefined field, and in Prisma 7.10 the empty {} left
+  // inside an OR matches nothing (checked by hand): the if does not depend on that rule
+  if (includeId !== undefined) {
+    when.push({ id: includeId });
+  }
+  // One query with OR: a row that matches both comes once, and in its date order
+  const sessions = await prisma.trainingSession.findMany({
+    where: { ...linkableSessions(orgId), OR: when },
+    orderBy: { scheduledAt: "asc" },
+    select: { id: true, scheduledAt: true, sessionType: true, group: { select: { name: true } } },
+  });
+  // Rest: session is the row without group
+  return sessions.map(({ group, ...session }) => ({ ...session, groupName: group?.name ?? null }));
 }

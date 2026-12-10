@@ -10,7 +10,7 @@ Una cookie es un pequeño archivo que un sitio web guarda en tu navegador. Sirve
 
 Esta política explica qué cookies usa **StrideSync** (en adelante, "la plataforma"), para qué sirven y cómo puedes controlarlas. Complementa la Política de Privacidad.
 
-- **Responsable:** TRANSCENDENCE RUNNING HUB HOLDING SL, CIF B42424242. Calle De La Trancendencia, 42. 28042 Madrid, España. Teléfono +34 642 42 42 42
+- **Responsable:** StrideSync, CIF B42424242. Calle De La Trancendencia, 42. 28042 Madrid, España. Teléfono +34 642 42 42 42
 - **Contacto:** legal@stridesync.fit
 
 ## 2. Qué cookies usamos
