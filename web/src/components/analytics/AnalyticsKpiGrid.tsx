@@ -1,0 +1,150 @@
+import Link from "next/link";
+import { Badge, type BadgeVariant } from "@/components/ui/Badge";
+import { Card } from "@/components/ui/Card";
+import { RpeBadge } from "@/components/ui/RpeBadge";
+import type { VolumeTrend } from "@/lib/analytics/volume-trend";
+import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
+import { RPE_DESCRIPTORS } from "@/lib/training/rpe";
+import {
+  formatAverageRpe,
+  formatDeltaPercent,
+  formatVolumeKm,
+  formatWeeklyFrequency,
+  toRpeBadgeValue,
+} from "./format";
+
+export interface AnalyticsKpiGridProps {
+  evolution: WeeklyEvolution;
+  hasHealthConsent: boolean;
+  noConsentDescription?: string;
+  noConsentActionHref?: string;
+  noConsentActionLabel?: string;
+}
+
+function getVariationBadge(volumeTrend: VolumeTrend): {
+  variant: BadgeVariant;
+  label: string;
+} {
+  if (volumeTrend.volumeAlertTriggered) {
+    return { variant: "warning", label: "Subida >10%" };
+  }
+  if (volumeTrend.deltaPercent === null) {
+    return { variant: "neutral", label: "Sin referencia" };
+  }
+  if (volumeTrend.deltaPercent > 0) {
+    return { variant: "success", label: "En progreso" };
+  }
+  return { variant: "neutral", label: "Estable" };
+}
+
+/**
+ * Renders the 4 current-week KPI cards (volume, delta, sessions, average RPE)
+ * while omitting all RPE values when health consent is absent.
+ */
+export function AnalyticsKpiGrid({
+  evolution,
+  hasHealthConsent,
+  noConsentDescription = "Activa el consentimiento de salud para ver tu RPE medio.",
+  noConsentActionHref = "/settings?tab=privacidad",
+  noConsentActionLabel = "Gestionar en Ajustes",
+}: AnalyticsKpiGridProps) {
+  const { currentWeek, volumeTrend } = evolution;
+  const variationBadge = getVariationBadge(volumeTrend);
+  const rpeBadgeValue =
+    hasHealthConsent && currentWeek.averageRpe !== null
+      ? toRpeBadgeValue(currentWeek.averageRpe)
+      : null;
+
+  return (
+    <section aria-labelledby="dashboard-kpis-heading">
+      <h2 id="dashboard-kpis-heading" className="sr-only">
+        Indicadores de la semana actual
+      </h2>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="flex flex-col gap-2">
+          <span className="font-heading text-label-caps uppercase text-text-secondary">
+            Volumen semanal
+          </span>
+          <p className="font-heading text-metric-huge tabular-nums text-text-primary">
+            {formatVolumeKm(currentWeek.volumeMeters)}
+          </p>
+          <p className="mt-auto text-body-sm tabular-nums text-text-secondary">
+            Semana anterior: {formatVolumeKm(volumeTrend.previousWeekMeters)}
+          </p>
+        </Card>
+
+        <Card className="flex flex-col gap-2">
+          <span className="font-heading text-label-caps uppercase text-text-secondary">
+            Variación semanal
+          </span>
+          <p className="font-heading text-metric-huge tabular-nums text-text-primary">
+            {formatDeltaPercent(volumeTrend.deltaPercent, volumeTrend.volumeAlertTriggered)}
+          </p>
+          <Badge variant={variationBadge.variant} className="self-start">
+            {variationBadge.label}
+          </Badge>
+          <p className="mt-auto text-body-sm text-text-secondary">
+            {volumeTrend.deltaPercent === null
+              ? "Sin datos en la semana anterior"
+              : "Respecto a la semana anterior"}
+          </p>
+        </Card>
+
+        <Card className="flex flex-col gap-2">
+          <span className="font-heading text-label-caps uppercase text-text-secondary">
+            Sesiones completadas
+          </span>
+          <p className="font-heading text-metric-huge tabular-nums text-text-primary">
+            {currentWeek.completedSessionsCount.toLocaleString("es-ES")}
+          </p>
+          <p className="mt-auto text-body-sm tabular-nums text-text-secondary">
+            Media 6 sem.: {formatWeeklyFrequency(evolution.weeklyFrequency)} ses./sem.
+          </p>
+        </Card>
+
+        <Card className="flex flex-col gap-2">
+          <span className="font-heading text-label-caps uppercase text-text-secondary">
+            RPE medio
+          </span>
+          {hasHealthConsent ? (
+            currentWeek.averageRpe !== null && rpeBadgeValue !== null ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <RpeBadge value={rpeBadgeValue} shape="pill" />
+                  <span className="font-heading text-headline-md tabular-nums text-text-primary">
+                    {formatAverageRpe(currentWeek.averageRpe)} / 10
+                  </span>
+                </div>
+                <p className="mt-auto text-body-sm text-text-secondary">
+                  {RPE_DESCRIPTORS[rpeBadgeValue].label}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-heading text-metric-huge tabular-nums text-text-muted">—</p>
+                <p className="mt-auto text-body-sm text-text-secondary">
+                  Sin RPE registrado esta semana
+                </p>
+              </>
+            )
+          ) : (
+            <>
+              <Badge variant="neutral" className="self-start">
+                No disponible
+              </Badge>
+              <p className="text-body-sm text-text-secondary">{noConsentDescription}</p>
+              {noConsentActionHref && (
+                <Link
+                  href={noConsentActionHref}
+                  className="mt-auto text-body-sm font-medium text-volt underline underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
+                >
+                  {noConsentActionLabel}
+                </Link>
+              )}
+            </>
+          )}
+        </Card>
+      </div>
+    </section>
+  );
+}

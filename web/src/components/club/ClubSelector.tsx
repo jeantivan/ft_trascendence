@@ -13,7 +13,7 @@ export function ClubSelector({
   currentOrgId,
   path,
 }: {
-  clubs: UserClub[];
+  clubs: readonly Pick<UserClub, "orgId" | "name">[];
   currentOrgId: string;
   path: string;
 }) {
