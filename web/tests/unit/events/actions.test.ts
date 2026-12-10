@@ -29,9 +29,10 @@ const findOrganization = vi.hoisted(() => vi.fn());
 const createFeedback = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn());
+const redirect = vi.hoisted(() => vi.fn());
 
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("next/navigation", () => ({ notFound }));
+vi.mock("next/navigation", () => ({ notFound, redirect }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
@@ -71,6 +72,7 @@ const FEEDBACK_FORM = { eventId: EVENT_ID, athleteId: ATHLETE_ID, body: "Buen ri
 // these errors stand for them
 class ForbiddenSignal extends Error {}
 class NotFoundSignal extends Error {}
+class RedirectSignal extends Error {}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -90,6 +92,10 @@ beforeEach(() => {
   // notFound() is not async: it throws on the spot
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
+  });
+  // Nor is redirect(): nothing after it runs, and the action returns nothing
+  redirect.mockImplementation(() => {
+    throw new RedirectSignal();
   });
 });
 
@@ -270,24 +276,24 @@ describe("cancelEventAction", () => {
 });
 
 describe("deleteEventAction", () => {
-  // Only the Admin's deletion is audited (#147), so a Manager carries no id
-  it("deletes the Event as a Manager of the Event's club", async () => {
-    const result = await deleteEventAction({ eventId: EVENT_ID });
+  // Only the Admin's deletion is audited (#147), so a Manager carries no id. The Event's page no
+  // longer exists: the action leaves it for the Events of the club the Event was in (I4)
+  it("deletes the Event as a Manager of the Event's club and goes back to that club's Events", async () => {
+    await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(RedirectSignal);
 
     expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.delete"], expect.anything());
     expect(deleteEvent).toHaveBeenCalledWith(ORG_ID, EVENT_ID, { kind: "manager" }, expect.any(Date));
     expect(revalidatePath).toHaveBeenCalledWith("/events");
-    // So no cache keeps showing an Event that no longer exists
-    expect(revalidatePath).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
-    expect(result).toEqual({ success: true });
+    expect(revalidatePath).not.toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(redirect).toHaveBeenCalledWith(`/events?orgId=${ORG_ID}`);
   });
 
   // The role read from the database says who deletes, never the browser
   it("deletes the Event as the Admin, with the Admin's id for the audit", async () => {
     vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
 
-    await deleteEventAction({ eventId: EVENT_ID });
+    await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(RedirectSignal);
 
     const actor = { kind: "admin", adminId: ADMIN.id };
     expect(deleteEvent).toHaveBeenCalledWith(ORG_ID, EVENT_ID, actor, expect.any(Date));
@@ -306,6 +312,7 @@ describe("deleteEventAction", () => {
 
     await expect(deleteEventAction({ eventId: EVENT_ID })).rejects.toBeInstanceOf(NotFoundSignal);
     expect(revalidatePath).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
   });
 });
 

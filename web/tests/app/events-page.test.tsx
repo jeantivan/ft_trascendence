@@ -103,9 +103,9 @@ describe("/events page", () => {
     expect(within(upcoming).getByRole("heading", { level: 3, name: "Rodaje del domingo" })).toBeInTheDocument();
     expect(within(upcoming).getByText("dom 13 dic · 08:30")).toBeInTheDocument();
     expect(within(upcoming).getByRole("button", { name: "Solicitar Plaza" })).toBeInTheDocument();
-    // Pasados: the Event has started, the label stays without buttons
+    // Pasados: the Event has started. The admitted Athlete's label changes, without buttons
     const recent = screen.getByRole("region", { name: "Pasados" });
-    expect(within(recent).getByText("Plaza Confirmada")).toBeInTheDocument();
+    expect(within(recent).getByText("Evento realizado")).toBeInTheDocument();
     expect(within(recent).queryByRole("button")).not.toBeInTheDocument();
     // Only the Manager creates Events (event.write)
     expect(screen.queryByRole("heading", { name: "Crear Event" })).not.toBeInTheDocument();
