@@ -66,6 +66,8 @@ export function FeedbackForm({
         maxLength={2000}
         required
         disabled={pending}
+        // Red border while the Alert shows an error (Textarea.md); the next try clears both
+        aria-invalid={Boolean(error)}
       />
       <Button type="submit" disabled={pending} className="self-start">
         {pending ? "Enviando..." : "Enviar Feedback"}

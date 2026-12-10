@@ -103,6 +103,26 @@ describe("FeedbackForm", () => {
     expect(textarea()).toHaveValue("Buen ritmo en las series");
   });
 
+  // Textarea.md: aria-invalid paints the red border, and screen readers say the field has an error.
+  // Not toBeInvalid(): an empty required field is already invalid for it, before any answer
+  it("marks the field as invalid while an error is shown, and clears it on the next try", async () => {
+    vi.mocked(createFeedbackAction)
+      .mockResolvedValueOnce({ success: false, error: "Ya no puedes dar Feedback a este Athlete: recarga la página" })
+      .mockResolvedValueOnce({ success: true });
+    renderForm();
+
+    expect(textarea()).not.toHaveAttribute("aria-invalid", "true");
+
+    type("Buen ritmo en las series");
+    await send();
+
+    expect(textarea()).toHaveAttribute("aria-invalid", "true");
+
+    await send();
+
+    expect(textarea()).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   // A network failure or a server error throws instead of answering: the Manager may try again
   it("shows a generic text when the action throws, and lets the Manager try again", async () => {
     vi.mocked(createFeedbackAction)
