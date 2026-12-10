@@ -3,8 +3,11 @@
 
 import { Client } from "pg";
 import { dispatch, RealtimeEvent } from "@/lib/realtime/hub";
+import { resolveRecipients } from "@/lib/realtime/recipients";
 
 const RETRY_DELAY_MS = 2000;
+// Longest wait for the recipients of one event (#336)
+export const RECIPIENTS_TIMEOUT_MS = 5000;
 
 // JSON.parse returns whatever was sent: check it really is an event before dispatching.
 function isRealtimeEvent(value: unknown): value is RealtimeEvent {
@@ -18,6 +21,35 @@ function isRealtimeEvent(value: unknown): value is RealtimeEvent {
     event.payload !== null &&
     !Array.isArray(event.payload)
   );
+}
+
+// Fails the lookup instead of waiting forever: a lookup that never answers (a
+// connection left half open) would otherwise hold every later event in the queue
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Looks up once who may get the event (ADR 0001) and hands it to the hub. Events
+// wait in one queue, so a slow lookup never lets a later event overtake it and
+// streams keep the commit order. If the lookup fails or takes too long the event
+// reaches nobody: better lost than sent to the wrong user. Any error ends only
+// this event, so the queue never stops.
+function deliver(event: RealtimeEvent) {
+  globalForListener.deliveries = (globalForListener.deliveries ?? Promise.resolve())
+    .then(async () => {
+      const canReceive = await withTimeout(resolveRecipients(event), RECIPIENTS_TIMEOUT_MS);
+      dispatch(event, canReceive);
+    })
+    .catch((error: unknown) => {
+      console.error(
+        `Realtime ${event.channel} event not delivered:`,
+        error instanceof Error ? error.message : error,
+      );
+    });
 }
 
 // prisma does not allow LISTEN
@@ -58,7 +90,7 @@ async function startListener(afterFailure = false) {
       console.error("Ignoring an ft_events payload that is not an event");
       return;
     }
-    dispatch(parsed);
+    deliver(parsed);
   });
 
   client.on("error", (err) => {
@@ -86,7 +118,7 @@ async function startListener(afterFailure = false) {
   // Events published while the listener was down are lost: tell every open stream
   // to fetch its open resources again (ADR 0001).
   if (afterFailure) {
-    dispatch({ channel: "resync", payload: {} });
+    deliver({ channel: "resync", payload: {} });
   }
 }
 
@@ -97,6 +129,8 @@ const globalForListener = globalThis as unknown as {
   listenerClient?: Client;
   listenerRetryTimer?: ReturnType<typeof setTimeout>;
   listenerClosing?: boolean;
+  // The queue of deliver(): one per process, like the listener
+  deliveries?: Promise<void>;
 };
 
 // The Promise also resolves when the first connect fails: the listener keeps retrying
