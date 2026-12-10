@@ -1,12 +1,14 @@
 // @vitest-environment node
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
 import type { SpotRequestStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import { listTemplateSessions, PrismaEventRepository } from "@/lib/events/event-repository";
+import { publishEventAttendees } from "@/lib/events/publish-event-attendees";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
 import { notify, type NotifyInput } from "@/lib/notifications/notify";
+import { closeListener, ensureListener } from "@/lib/realtime/listener";
 import {
   eventIdOf,
   runEventRepositoryContract,
@@ -14,6 +16,7 @@ import {
   type NewSession,
   type SpotOperation,
 } from "../support/event-repository-contract";
+import { listenToAttendees } from "../support/listen-to-attendees";
 import { withLockHarness } from "../support/lock-harness";
 
 // Delegates to the real function; a test replaces it once to make the audit
@@ -37,12 +40,18 @@ const DATA = {
 };
 // What the fake notify received. One repository for the whole file, so afterEach empties it
 const sentNotifications: NotifyInput[] = [];
+// What the fake publishEventAttendees received, emptied the same way
+const publishedEvents: { orgId: string; eventId: string }[] = [];
 const repository = new PrismaEventRepository(prisma, {
   // Records the call instead of writing to notifications. null: what the real one
   // returns when it sends nothing; the repository does not look at it
   notify: async (_tx, input) => {
     sentNotifications.push(input);
     return null;
+  },
+  // Records the call instead of announcing: the real one is tested with the hub
+  publishEventAttendees: async (_tx, orgId, eventId) => {
+    publishedEvents.push({ orgId, eventId });
   },
 });
 let count = 0;
@@ -123,6 +132,7 @@ afterEach(async () => {
   // mockReset drops it and goes back to the real recordAdminAction
   vi.mocked(recordAdminAction).mockReset();
   sentNotifications.length = 0;
+  publishedEvents.length = 0;
   // audit_log has no foreign key to users: its rows stay behind unless deleted by actor
   const users = await prisma.user.findMany({
     where: { email: { startsWith: PREFIX } },
@@ -150,6 +160,7 @@ runEventRepositoryContract("Prisma", () => ({
   addSpotRequest,
   chatParticipant,
   sent: () => sentNotifications,
+  published: () => publishedEvents,
 }));
 
 // What the contract cannot see: the interface has no read for an Event's chat
@@ -393,6 +404,7 @@ describe("PrismaEventRepository when notify fails", () => {
       await notify(tx, input);
       throw new Error("notify failed");
     },
+    publishEventAttendees,
   });
 
   it("approveSpot leaves the request pending, nobody in the chat and no notification", async () => {
@@ -460,6 +472,78 @@ describe("PrismaEventRepository when notify fails", () => {
     const view = await repository.getEventForMember(orgId, eventId, athleteId);
     expect(view?.mySpotRequest).toBe("approved");
     await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
+});
+
+// What the contract cannot see: the number itself, read by the real
+// publishEventAttendees in Postgres and received by the hub (#351)
+describe("PrismaEventRepository announces the number of attendees", () => {
+  // The real dependencies, as in production
+  const realRepository = new PrismaEventRepository(prisma);
+  // notify fails after the announcement is already in the transaction. The real
+  // publishEventAttendees, but it writes down each Event it announces
+  const announcedBeforeFailing: string[] = [];
+  const failingNotifyRepository = new PrismaEventRepository(prisma, {
+    notify: async () => {
+      throw new Error("notify failed");
+    },
+    publishEventAttendees: async (tx, orgId, eventId) => {
+      announcedBeforeFailing.push(eventId);
+      await publishEventAttendees(tx, orgId, eventId);
+    },
+  });
+  let listener: ReturnType<typeof listenToAttendees> | undefined;
+
+  beforeAll(async () => {
+    await ensureListener();
+  });
+  afterEach(() => {
+    listener?.unsubscribe();
+  });
+  afterAll(async () => {
+    await closeListener();
+  });
+
+  it("approving A, approving B and expelling A announce 1, 2 and 1", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteA = await addMember(orgId, "athlete");
+    const athleteB = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteA, "pending");
+    await addSpotRequest(eventId, athleteB, "pending");
+    listener = listenToAttendees();
+
+    await realRepository.approveSpot(orgId, eventId, athleteA, NOW);
+    await realRepository.approveSpot(orgId, eventId, athleteB, NOW);
+    await realRepository.expelFromEvent(orgId, eventId, athleteA, NOW);
+
+    const announced = await listener.waitForEvent(eventId, 3);
+    expect(announced.map((event) => event.payload.approvedCount)).toEqual([1, 2, 1]);
+  });
+
+  it("announces nothing when notify fails and the approval rolls back", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    const otherEventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "pending");
+    await addSpotRequest(otherEventId, athleteId, "pending");
+    listener = listenToAttendees();
+
+    await expect(failingNotifyRepository.approveSpot(orgId, eventId, athleteId, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+    // It did announce, before notify: so nothing arriving means the rollback discarded it,
+    // not that the announcement was never made
+    expect(announcedBeforeFailing).toEqual([eventId]);
+    // A committed announcement after it: once this one arrives, the rolled-back one
+    // would have arrived before it if it had been sent
+    await realRepository.approveSpot(orgId, otherEventId, athleteId, NOW);
+    await listener.waitForEvent(otherEventId, 1);
+
+    expect(listener.received.filter((event) => event.payload.eventId === eventId)).toEqual([]);
   });
 });
 

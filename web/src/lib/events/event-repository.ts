@@ -13,11 +13,15 @@ import { notify as realNotify } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
 import { prisma } from "@/lib/prisma";
 import type { EventManagerView, EventMemberView } from "./contracts";
+import { publishEventAttendees as realPublishEventAttendees } from "./publish-event-attendees";
 
 // What the repository calls besides the database (#327): the real functions in
-// production, fake ones in the tests, which record what they receive
+// production; in the tests, fakes that record what they receive, or the real ones
+// when the test needs Postgres to send the announcement (#351)
 export interface EventDependencies {
   notify: typeof realNotify;
+  // Announces the Event's number of attendees to the club, live (#351)
+  publishEventAttendees: typeof realPublishEventAttendees;
 }
 
 // What the repository receives to create or edit an Event: already validated by
@@ -276,7 +280,10 @@ export class PrismaEventRepository implements EventRepository {
   // The client comes in from outside, like the other repositories: a test can pass its own
   constructor(
     private readonly db: PrismaClient = prisma,
-    private readonly deps: EventDependencies = { notify: realNotify },
+    private readonly deps: EventDependencies = {
+      notify: realNotify,
+      publishEventAttendees: realPublishEventAttendees,
+    },
   ) {}
 
   async createEvent(
@@ -640,6 +647,9 @@ export class PrismaEventRepository implements EventRepository {
           where: { userId: athleteId, conversation: { eventId } },
           data: { removedAt: now },
         });
+        // One attendee less, after the writes and in the same transaction, as in
+        // approveSpot. Only here: a pending one was never counted
+        await this.deps.publishEventAttendees(tx, orgId, eventId);
       }
       return { ok: true, changed: true };
     });
@@ -707,6 +717,9 @@ export class PrismaEventRepository implements EventRepository {
         create: { conversationId: chat.id, userId: athleteId, removedAt: null },
         update: { removedAt: null },
       });
+      // One more attendee. After the writes, so the count includes this approval, and
+      // in the same transaction: Postgres sends it on commit, never on a rollback
+      await this.deps.publishEventAttendees(tx, orgId, eventId);
       // In the same transaction, as in requestSpot. No new lock: the upsert above
       // already holds the Athlete's users row (foreign key)
       await this.deps.notify(tx, {
@@ -819,6 +832,8 @@ export class PrismaEventRepository implements EventRepository {
         where: { userId: athleteId, conversation: { eventId } },
         data: { removedAt: now },
       });
+      // One attendee less, after the writes and in the same transaction, as in approveSpot
+      await this.deps.publishEventAttendees(tx, orgId, eventId);
       // Known limit (#238): the same deadlock as in rejectSpot. Neither write above
       // changes a user_id, so notify takes the first lock on the Athlete's users row
       await this.deps.notify(tx, {
@@ -901,7 +916,7 @@ export class PrismaEventRepository implements EventRepository {
   }
 }
 
-// The one the Server Actions use: Prisma and the real notify, as in the constructor
+// The one the Server Actions use: Prisma and the real dependencies, as in the constructor
 export const eventRepository: EventRepository = new PrismaEventRepository();
 
 // A Session the /events form can link a new Event to. groupName: null when its Group was deleted

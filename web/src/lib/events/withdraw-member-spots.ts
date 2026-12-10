@@ -1,9 +1,11 @@
 import type { Prisma } from "@/generated/prisma/client";
+import { publishEventAttendees } from "./publish-event-attendees";
 
 // For leaving or being expelled from a club (#150): withdraws the user's pending and
 // approved Spot Requests in the club's Events that have not started and are not
-// cancelled, and takes them out of those chats (removedAt = now). Inside the caller's
-// transaction: it does not open its own. Returns how many it withdrew
+// cancelled, takes them out of those chats (removedAt = now) and announces the new
+// number of attendees of each Event where the spot was approved (#351). Inside the
+// caller's transaction: it does not open its own. Returns how many it withdrew
 export async function withdrawMemberSpots(
   tx: Prisma.TransactionClient,
   orgId: string,
@@ -50,6 +52,13 @@ export async function withdrawMemberSpots(
     where: { userId, conversation: { eventId: { in: approvedEventIds } } },
     data: { removedAt: now },
   });
+
+  // 5. One announcement per Event that lost an attendee, after the writes and in the
+  // caller's transaction: sent on its commit, never on a rollback. A pending one was
+  // never counted, so its Event keeps the same number
+  for (const eventId of approvedEventIds) {
+    await publishEventAttendees(tx, orgId, eventId);
+  }
 
   return count;
 }
