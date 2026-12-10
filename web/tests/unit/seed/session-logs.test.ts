@@ -334,6 +334,10 @@ describe("generateSessionHistory", () => {
     let total = 0;
     for (let seed = 1; seed <= 100; seed++) {
       for (const log of generateWith(seededRandom(seed)).logs) {
+        // An abandoned log has no RPE (#142), so it is not part of the share
+        if (log.rpe === null) {
+          continue;
+        }
         if (log.rpe === 1 || log.rpe === 10) {
           extremes++;
         }

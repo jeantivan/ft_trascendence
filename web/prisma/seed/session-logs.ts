@@ -8,8 +8,8 @@
 // Sometimes the Manager adapts a group session for one Athlete: that copy
 // replaces it for them (#68), so their log goes on the copy, never on both.
 // Half of the sessions are easy runs (rodaje). Each session has a target
-// (distance, pace and time) from EFFORT_RANGES, and each log an RPE from
-// RPE_RANGES. A completed log runs the target distance at about the target
+// (distance, pace and time) from EFFORT_RANGES, and each completed log an RPE
+// from RPE_RANGES. A completed log runs the target distance at about the target
 // pace; a few logs are abandoned midway: shorter, not completed, with a reason
 // and no RPE (#142).
 // Every amount and day comes from random: the same random sequence (seed)
