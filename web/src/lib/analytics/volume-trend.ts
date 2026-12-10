@@ -3,6 +3,8 @@
 // Reads distances only, never RPE.
 
 import type { Prisma } from "@/generated/prisma/client";
+import { withClubTimezone } from "@/lib/analytics/club-timezone";
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
 import { addCalendarDays, clubMidnightToUtc, clubWeekMonday } from "@/lib/time/club-time";
 
@@ -43,7 +45,7 @@ export function isAboveVolumeAlertThreshold(
   return previousWeekMeters > 0 && currentWeekMeters * 10 > previousWeekMeters * 11;
 }
 
-function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
+export function trendFromWeeks(currentWeekMeters: number, previousWeekMeters: number): VolumeTrend {
   if (previousWeekMeters === 0) {
     return { currentWeekMeters, previousWeekMeters, deltaPercent: null, volumeAlertTriggered: false };
   }
@@ -62,26 +64,10 @@ export async function calculateVolumeTrend(
   orgId: string,
   db: Prisma.TransactionClient = prisma,
 ): Promise<VolumeTrend> {
-  // Checked first: Intl throws RangeError for an invalid date too, and the catch
-  // below would blame the club's time zone for the caller's date
-  if (Number.isNaN(date.getTime())) {
-    throw new TypeError("Invalid date");
-  }
-  const organization = await db.organization.findUnique({ where: { id: orgId }, select: { timezone: true } });
-  // The caller decides what a failure means (#143): nothing is swallowed here.
-  // The message carries the club id only, never data about the Athlete
-  if (!organization) {
-    throw new Error(`Organization ${orgId} not found`);
-  }
-  let weeks: ClubWeeks;
-  try {
-    weeks = clubWeekBounds(date, organization.timezone);
-  } catch (error) {
-    // Intl's RangeError names the zone but not the club: #143 needs to know which one
-    if (error instanceof RangeError) {
-      throw new Error(`Organization ${orgId} has an invalid timezone`, { cause: error });
-    }
-    throw error;
+  const weeks = await withClubTimezone(orgId, date, db, (timezone) => clubWeekBounds(date, timezone));
+  // Malformed athleteId would make Postgres fail on uuid syntax; treat as 0 m
+  if (!isDbId(athleteId)) {
+    return trendFromWeeks(0, 0);
   }
 
   const metersBetween = async (from: Date, to: Date) => {

@@ -127,14 +127,18 @@ export function addCalendarDays(date: CalendarDay, days: number): CalendarDay {
   return { year: moved.getUTCFullYear(), month: moved.getUTCMonth() + 1, day: moved.getUTCDate() };
 }
 
+// Formats a CalendarDay as an ISO 8601 calendar date ("YYYY-MM-DD")
+export function formatCalendarDay(day: CalendarDay): string {
+  const year = String(day.year).padStart(4, "0");
+  const month = String(day.month).padStart(2, "0");
+  const d = String(day.day).padStart(2, "0");
+  return `${year}-${month}-${d}`;
+}
+
 // Formats an instant (Date or ISO string) as YYYY-MM-DD in the club's timezone.
 export function formatClubCalendarDate(instant: Date | string, timezone: string): string {
   const date = typeof instant === "string" ? new Date(instant) : instant;
-  const day = clubDateOf(date, timezone);
-  const year = String(day.year).padStart(4, "0");
-  const month = String(day.month).padStart(2, "0");
-  const dayNum = String(day.day).padStart(2, "0");
-  return `${year}-${month}-${dayNum}`;
+  return formatCalendarDay(clubDateOf(date, timezone));
 }
 
 // The Monday CalendarDay that starts the club's natural week containing instant
@@ -146,15 +150,54 @@ export function clubWeekMonday(instant: Date, timezone: string): CalendarDay {
   return addCalendarDays(today, 1 - today.weekday);
 }
 
+// One natural club week [start, end) from Monday 00:00 to the next Monday 00:00
+export type ClubWeekWindow = {
+  // ISO calendar date (YYYY-MM-DD) of the Monday starting this club week
+  weekStart: string;
+  // Inclusive UTC instant of Monday 00:00 in the club's timezone
+  start: Date;
+  // Exclusive UTC instant of the following Monday 00:00 in the club's timezone
+  end: Date;
+};
+
+function assertPositiveWeekCount(weekCount: number): void {
+  if (!Number.isInteger(weekCount) || weekCount < 1) {
+    throw new TypeError("weekCount must be a positive integer");
+  }
+}
+
+// weekCount consecutive natural club weeks ending with instant's week, ordered oldest to newest
+export function clubWeekWindows(
+  instant: Date,
+  timezone: string,
+  weekCount: number,
+): ClubWeekWindow[] {
+  assertPositiveWeekCount(weekCount);
+  const currentMonday = clubWeekMonday(instant, timezone);
+  const mondayDays: CalendarDay[] = [];
+  for (let i = 0; i <= weekCount; i++) {
+    mondayDays.push(addCalendarDays(currentMonday, (i - (weekCount - 1)) * 7));
+  }
+  const boundaries = mondayDays.map((day) => clubMidnightToUtc(day, timezone));
+
+  const windows: ClubWeekWindow[] = [];
+  for (let i = 0; i < weekCount; i++) {
+    windows.push({
+      weekStart: formatCalendarDay(mondayDays[i]),
+      start: boundaries[i],
+      end: boundaries[i + 1],
+    });
+  }
+  return windows;
+}
+
 // UTC [start, end) bounds for weekCount natural club weeks ending with instant's week
 export function clubWeeksWindow(
   instant: Date,
   timezone: string,
   weekCount: number,
 ): { start: Date; end: Date } {
-  if (!Number.isInteger(weekCount) || weekCount < 1) {
-    throw new TypeError("weekCount must be a positive integer");
-  }
+  assertPositiveWeekCount(weekCount);
   const monday = clubWeekMonday(instant, timezone);
   return {
     start: clubMidnightToUtc(addCalendarDays(monday, -(weekCount - 1) * 7), timezone),
