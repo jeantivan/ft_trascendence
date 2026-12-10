@@ -21,7 +21,7 @@ export function WeeklyVolumeChart({ weeks, volumeAlertTriggered }: WeeklyVolumeC
 
   return (
     <Card as="section" aria-labelledby="weekly-volume-chart-heading" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h2
           id="weekly-volume-chart-heading"
           className="font-heading text-headline-sm text-text-primary"
@@ -30,14 +30,14 @@ export function WeeklyVolumeChart({ weeks, volumeAlertTriggered }: WeeklyVolumeC
         </h2>
         <ul className="flex flex-wrap items-center gap-4 text-body-sm text-text-secondary">
           <li className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className="size-2.5 rounded-sm bg-session-rodaje" />
+            <span aria-hidden="true" className="size-2 rounded-sm bg-session-rodaje" />
             <span>Semanas anteriores</span>
           </li>
           <li className="inline-flex items-center gap-2">
             <span
               aria-hidden="true"
               className={cn(
-                "size-2.5 rounded-sm",
+                "size-2 rounded-sm",
                 volumeAlertTriggered ? "bg-volume-alert" : "bg-volt",
               )}
             />
@@ -46,7 +46,7 @@ export function WeeklyVolumeChart({ weeks, volumeAlertTriggered }: WeeklyVolumeC
         </ul>
       </div>
 
-      <figure className="flex flex-col gap-3">
+      <figure className="flex flex-col gap-2">
         <figcaption className="sr-only">
           {`Evolución del volumen semanal de las últimas ${weeks.length} semanas: ${weeks
             .map((w) => `${formatWeekRangeLabel(w.weekStart)}: ${formatVolumeKm(w.volumeMeters)}`)
@@ -54,7 +54,7 @@ export function WeeklyVolumeChart({ weeks, volumeAlertTriggered }: WeeklyVolumeC
         </figcaption>
 
         {maxMeters > 0 && (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <span className="shrink-0 font-heading text-body-sm text-text-muted tabular-nums">
               {formatVolumeKm(maxMeters)}
             </span>
@@ -113,7 +113,7 @@ export function WeeklyVolumeChart({ weeks, volumeAlertTriggered }: WeeklyVolumeC
                   )}
                 </div>
 
-                <div className="flex min-h-9 flex-col items-center justify-start gap-0.5 text-center">
+                <div className="flex min-h-9 flex-col items-center justify-start gap-1 text-center">
                   <span
                     className={cn(
                       "font-heading text-body-sm tabular-nums",

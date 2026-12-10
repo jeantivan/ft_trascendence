@@ -18,7 +18,7 @@ export function VolumeAlertBanner({ volumeTrend }: VolumeAlertBannerProps) {
 
   return (
     <Alert variant="warning">
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="warning">
             Volume Alert · {formatDeltaPercent(volumeTrend.deltaPercent, true)} vs. semana anterior

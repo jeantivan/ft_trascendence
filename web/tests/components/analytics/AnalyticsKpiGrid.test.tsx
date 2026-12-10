@@ -191,20 +191,4 @@ describe("AnalyticsKpiGrid", () => {
     const link = screen.getByRole("link", { name: "Gestionar en Ajustes" });
     expect(link).toHaveAttribute("href", "/settings?tab=privacidad");
   });
-
-  it("respects custom noConsent props and omits link when noConsentActionHref is empty", () => {
-    const evolution = makeEvolution();
-
-    render(
-      <AnalyticsKpiGrid
-        evolution={evolution}
-        hasHealthConsent={false}
-        noConsentDescription="El atleta no ha activado el consentimiento."
-        noConsentActionHref=""
-      />,
-    );
-
-    expect(screen.getByText("El atleta no ha activado el consentimiento.")).toBeInTheDocument();
-    expect(screen.queryByRole("link")).toBeNull();
-  });
 });

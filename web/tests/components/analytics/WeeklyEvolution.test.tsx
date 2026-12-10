@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { hasEvolutionActivity } from "@/components/analytics/AthleteDashboardView";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
-import type { WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
+import type { WeeklyEvolution, WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
 
 const sampleWeeks: WeeklyEvolutionPoint[] = [
   { weekStart: "2026-09-28", volumeMeters: 10000, completedSessionsCount: 2, averageRpe: 5.5 },
@@ -134,5 +135,39 @@ describe("WeeklyEvolutionTable", () => {
     expect(screen.queryByText("5,5")).not.toBeInTheDocument();
     expect(screen.queryByText("8,6")).not.toBeInTheDocument();
     expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
+});
+
+describe("hasEvolutionActivity", () => {
+  function makeEvolution(weeks: WeeklyEvolutionPoint[]): WeeklyEvolution {
+    return {
+      weeks,
+      currentWeek: weeks[weeks.length - 1],
+      weeklyFrequency: 0,
+      volumeTrend: {
+        currentWeekMeters: weeks[weeks.length - 1].volumeMeters,
+        previousWeekMeters: weeks[weeks.length - 2].volumeMeters,
+        deltaPercent: null,
+        volumeAlertTriggered: false,
+      },
+    };
+  }
+
+  it("returns false when all weeks have zero sessions, zero volume, and null RPE", () => {
+    expect(hasEvolutionActivity(makeEvolution(zeroWeeks))).toBe(false);
+  });
+
+  it("returns true when any week has sessions, volume, or RPE", () => {
+    const withSession = zeroWeeks.map((w, idx) =>
+      idx === 2 ? { ...w, completedSessionsCount: 1 } : w,
+    );
+    const withVolume = zeroWeeks.map((w, idx) =>
+      idx === 3 ? { ...w, volumeMeters: 5000 } : w,
+    );
+    const withRpe = zeroWeeks.map((w, idx) => (idx === 5 ? { ...w, averageRpe: 6 } : w));
+
+    expect(hasEvolutionActivity(makeEvolution(withSession))).toBe(true);
+    expect(hasEvolutionActivity(makeEvolution(withVolume))).toBe(true);
+    expect(hasEvolutionActivity(makeEvolution(withRpe))).toBe(true);
   });
 });

@@ -16,9 +16,6 @@ import {
 export interface AnalyticsKpiGridProps {
   evolution: WeeklyEvolution;
   hasHealthConsent: boolean;
-  noConsentDescription?: string;
-  noConsentActionHref?: string;
-  noConsentActionLabel?: string;
 }
 
 function getVariationBadge(volumeTrend: VolumeTrend): {
@@ -44,9 +41,6 @@ function getVariationBadge(volumeTrend: VolumeTrend): {
 export function AnalyticsKpiGrid({
   evolution,
   hasHealthConsent,
-  noConsentDescription = "Activa el consentimiento de salud para ver tu RPE medio.",
-  noConsentActionHref = "/settings?tab=privacidad",
-  noConsentActionLabel = "Gestionar en Ajustes",
 }: AnalyticsKpiGridProps) {
   const { currentWeek, volumeTrend } = evolution;
   const variationBadge = getVariationBadge(volumeTrend);
@@ -109,7 +103,7 @@ export function AnalyticsKpiGrid({
           {hasHealthConsent ? (
             currentWeek.averageRpe !== null && rpeBadgeValue !== null ? (
               <>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <RpeBadge value={rpeBadgeValue} shape="pill" />
                   <span className="font-heading text-headline-md tabular-nums text-text-primary">
                     {formatAverageRpe(currentWeek.averageRpe)} / 10
@@ -132,15 +126,15 @@ export function AnalyticsKpiGrid({
               <Badge variant="neutral" className="self-start">
                 No disponible
               </Badge>
-              <p className="text-body-sm text-text-secondary">{noConsentDescription}</p>
-              {noConsentActionHref && (
-                <Link
-                  href={noConsentActionHref}
-                  className="mt-auto text-body-sm font-medium text-volt underline underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
-                >
-                  {noConsentActionLabel}
-                </Link>
-              )}
+              <p className="text-body-sm text-text-secondary">
+                Activa el consentimiento de salud para ver tu RPE medio.
+              </p>
+              <Link
+                href="/settings?tab=privacidad"
+                className="mt-auto text-body-sm font-medium text-volt underline underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
+              >
+                Gestionar en Ajustes
+              </Link>
             </>
           )}
         </Card>

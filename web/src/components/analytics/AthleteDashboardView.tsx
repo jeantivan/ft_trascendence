@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
-import { hasEvolutionActivity } from "@/components/analytics/format";
+import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
 import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
-import { ClubSelector } from "@/components/club/ClubSelector";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -19,6 +18,15 @@ export type AthleteDashboardViewProps = {
 };
 
 /**
+ * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
+ */
+export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
+  return evolution.weeks.some(
+    (w) => w.completedSessionsCount > 0 || w.volumeMeters > 0 || w.averageRpe !== null,
+  );
+}
+
+/**
  * Athlete dashboard view showing club selector, KPIs, 6-week volume chart, and weekly table.
  */
 export function AthleteDashboardView({
@@ -27,33 +35,20 @@ export function AthleteDashboardView({
   hasHealthConsent,
   evolution,
 }: AthleteDashboardViewProps) {
-  const trainingHref = `/training?orgId=${encodeURIComponent(activeClub.id)}`;
+  const trainingHref = buildClubScopedHref("/training", activeClub.id);
   const hasActivity = hasEvolutionActivity(evolution);
 
   return (
-    <div className="mx-auto flex w-full max-w-content flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-6">
-        <div>
-          <h1 className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
-            Dashboard
-          </h1>
-          <p className="mt-1 text-body-sm text-text-secondary">
-            {activeClub.name} · Últimas 6 semanas
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <ClubSelector
-            clubs={clubs.map((c) => ({ orgId: c.id, name: c.name }))}
-            currentOrgId={activeClub.id}
-            path="/dashboard"
-          />
-          <Button variant="ghost" href={trainingHref}>
-            Entrenamiento
-          </Button>
-        </div>
-      </header>
-
+    <DashboardShell
+      subtitle={`${activeClub.name} · Últimas 6 semanas`}
+      clubs={clubs}
+      activeClub={activeClub}
+      actions={
+        <Button variant="ghost" href={trainingHref}>
+          Entrenamiento
+        </Button>
+      }
+    >
       {!hasActivity ? (
         <>
           <EmptyState
@@ -88,6 +83,6 @@ export function AthleteDashboardView({
           <WeeklyEvolutionTable weeks={evolution.weeks} hasHealthConsent={hasHealthConsent} />
         </>
       )}
-    </div>
+    </DashboardShell>
   );
 }

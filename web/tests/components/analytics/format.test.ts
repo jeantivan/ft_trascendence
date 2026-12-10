@@ -7,35 +7,8 @@ import {
   formatWeeklyFrequency,
   formatWeekRangeLabel,
   formatWeekShortLabel,
-  hasEvolutionActivity,
   toRpeBadgeValue,
 } from "@/components/analytics/format";
-import type { WeeklyEvolution, WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
-
-function makePoint(overrides: Partial<WeeklyEvolutionPoint> = {}): WeeklyEvolutionPoint {
-  return {
-    weekStart: "2026-11-02",
-    volumeMeters: 0,
-    completedSessionsCount: 0,
-    averageRpe: null,
-    ...overrides,
-  };
-}
-
-function makeEvolution(weeks: WeeklyEvolutionPoint[]): WeeklyEvolution {
-  const currentWeek = weeks[weeks.length - 1];
-  return {
-    weeks,
-    currentWeek,
-    weeklyFrequency: 0,
-    volumeTrend: {
-      currentWeekMeters: currentWeek.volumeMeters,
-      previousWeekMeters: weeks[weeks.length - 2].volumeMeters,
-      deltaPercent: null,
-      volumeAlertTriggered: false,
-    },
-  };
-}
 
 describe("analytics format helpers", () => {
   describe("formatVolumeKmNumber", () => {
@@ -135,60 +108,6 @@ describe("analytics format helpers", () => {
       expect(formatWeekRangeLabel("2026-11-02")).toBe("2 nov – 8 nov");
       expect(formatWeekRangeLabel("2026-11-30")).toBe("30 nov – 6 dic");
       expect(formatWeekRangeLabel("2025-12-29")).toBe("29 dic – 4 ene");
-    });
-  });
-
-  describe("hasEvolutionActivity", () => {
-    it("returns false when all weeks have zero sessions, zero volume, and null RPE", () => {
-      const empty = makeEvolution([
-        makePoint({ weekStart: "2026-09-28" }),
-        makePoint({ weekStart: "2026-10-05" }),
-        makePoint({ weekStart: "2026-10-12" }),
-        makePoint({ weekStart: "2026-10-19" }),
-        makePoint({ weekStart: "2026-10-26" }),
-        makePoint({ weekStart: "2026-11-02" }),
-      ]);
-
-      expect(hasEvolutionActivity(empty)).toBe(false);
-    });
-
-    it("returns true when any week has completedSessionsCount > 0", () => {
-      const evolution = makeEvolution([
-        makePoint(),
-        makePoint(),
-        makePoint({ completedSessionsCount: 1 }),
-        makePoint(),
-        makePoint(),
-        makePoint(),
-      ]);
-
-      expect(hasEvolutionActivity(evolution)).toBe(true);
-    });
-
-    it("returns true when any week has volumeMeters > 0", () => {
-      const evolution = makeEvolution([
-        makePoint(),
-        makePoint(),
-        makePoint(),
-        makePoint({ volumeMeters: 5000 }),
-        makePoint(),
-        makePoint(),
-      ]);
-
-      expect(hasEvolutionActivity(evolution)).toBe(true);
-    });
-
-    it("returns true when any week has non-null averageRpe", () => {
-      const evolution = makeEvolution([
-        makePoint(),
-        makePoint(),
-        makePoint(),
-        makePoint(),
-        makePoint(),
-        makePoint({ averageRpe: 6 }),
-      ]);
-
-      expect(hasEvolutionActivity(evolution)).toBe(true);
     });
   });
 });
