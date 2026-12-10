@@ -94,17 +94,16 @@ function aggregateIntoWindows(
       continue;
     }
 
+    // An incomplete log never counts, even if a direct write left it an RPE
     if (log.completed) {
       bucket.completedSessionsCount += 1;
       if (log.distanceM !== null && log.distanceM > 0) {
         bucket.volumeMeters += log.distanceM;
       }
-    }
-
-    // An incomplete log never counts, even if a direct write left it an RPE
-    if (includeRpe && log.completed && log.rpe !== undefined && log.rpe !== null) {
-      bucket.rpeSum += log.rpe;
-      bucket.rpeCount += 1;
+      if (includeRpe && log.rpe !== undefined && log.rpe !== null) {
+        bucket.rpeSum += log.rpe;
+        bucket.rpeCount += 1;
+      }
     }
   }
 
@@ -160,10 +159,12 @@ export async function getAthleteWeeklyEvolution(
     athleteId: input.athleteId,
     session: { orgId: input.orgId },
     performedAt: { gte: windowStart, lt: windowEnd },
+    // Incomplete logs count for nothing, so their RPE is never read (#383)
+    completed: true,
   };
 
   // Data minimization (#363, CODING_STANDARDS.md): when includeRpe is false,
-  // never select rpe from session_logs and filter to completed logs only.
+  // never select rpe from session_logs.
   const logs: WeeklyEvolutionLogInput[] = input.includeRpe
     ? await db.sessionLog.findMany({
         where: baseWhere,
@@ -175,7 +176,7 @@ export async function getAthleteWeeklyEvolution(
         },
       })
     : await db.sessionLog.findMany({
-        where: { ...baseWhere, completed: true },
+        where: baseWhere,
         select: {
           performedAt: true,
           completed: true,

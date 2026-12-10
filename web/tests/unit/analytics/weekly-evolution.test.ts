@@ -388,7 +388,7 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
     expect(result.weeks.every((w) => w.averageRpe === null)).toBe(true);
   });
 
-  it("selects rpe and queries all logs in the 6-week window when includeRpe is true", async () => {
+  it("selects rpe and queries only completed logs in the 6-week window when includeRpe is true", async () => {
     const { db, findMany } = createFakeDb("Europe/Madrid", [
       { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 8000, rpe: 6 },
     ]);
@@ -409,8 +409,10 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       distanceM: true,
       rpe: true,
     });
+    // Incomplete logs count for nothing, so their RPE is never read (#383)
     expect(queryArg.where).toEqual({
       athleteId,
+      completed: true,
       session: { orgId },
       performedAt: {
         gte: new Date("2026-09-27T22:00:00.000Z"),
