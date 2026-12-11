@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { resolveRecipients } from "@/lib/realtime/recipients";
+import { EVENT_MESSAGE_CREATED_CHANNEL, EVENT_MESSAGE_DELETED_CHANNEL } from "@/lib/realtime/channels";
 
 // Recipients are looked up in the database when the event is delivered (ADR 0001),
 // so these tests need a real Postgres (the rules without a query are in
@@ -24,6 +25,11 @@ const attendeesEvent = {
   channel: "event_attendees_updated",
   payload: { orgId: CLUB, eventId: EVENT, approvedCount: 3 },
 };
+
+// One Prisma client for the whole file: closed after both describes
+afterAll(async () => {
+  await prisma.$disconnect();
+});
 
 describe("resolveRecipients (#336)", () => {
   beforeAll(async () => {
@@ -58,7 +64,6 @@ describe("resolveRecipients (#336)", () => {
   afterAll(async () => {
     await prisma.organization.deleteMany({ where: { id: { in: [CLUB, OTHER_CLUB] } } });
     await prisma.user.deleteMany({ where: { id: { in: USERS } } });
-    await prisma.$disconnect();
   });
 
   it("delivers the number of attendees to the current Managers and Athletes of the club", async () => {
@@ -83,5 +88,104 @@ describe("resolveRecipients (#336)", () => {
     });
     expect(canReceive(MANAGER)).toBe(false);
     expect(canReceive(OTHER_CLUB_ATHLETE)).toBe(false);
+  });
+});
+
+// A message of an Event's chat was posted or deleted (#337): the club's current
+// Managers and the Athletes admitted now (answer a of #147). Who withdrew keeps
+// reading the history, but is not told live
+describe("resolveRecipients for the chat of an Event (#337)", () => {
+  const CID = (n: string) => `33700000-0000-4000-8000-0000000001${n}`;
+  const MANAGER_337 = CID("01");
+  const ADMITTED = CID("02");
+  const WITHDREW = CID("03");
+  const NOT_ADMITTED = CID("04");
+  const LEFT_CLUB = CID("05");
+  const BLOCKED = CID("06");
+  const OTHER_CLUB_MANAGER = CID("07");
+  const ADMIN_337 = CID("08");
+  const USERS_337 = [MANAGER_337, ADMITTED, WITHDREW, NOT_ADMITTED, LEFT_CLUB, BLOCKED, OTHER_CLUB_MANAGER, ADMIN_337];
+  const CLUB_337 = CID("a1");
+  const OTHER_CLUB_337 = CID("a2");
+  const EVENT_337 = CID("e1");
+  const messageEvent = (channel: string) => ({
+    channel,
+    payload: { orgId: CLUB_337, eventId: EVENT_337, messageId: "1" },
+  });
+
+  beforeAll(async () => {
+    await prisma.user.createMany({
+      data: USERS_337.map((id, i) => ({
+        id,
+        email: `rcp337-${i}@example.test`,
+        roleGlobal: id === ADMIN_337 ? "admin" : "user",
+        blockedAt: id === BLOCKED ? new Date("2026-12-01T00:00:00Z") : null,
+      })),
+    });
+    await prisma.organization.createMany({
+      data: [
+        { id: CLUB_337, name: "Club Rcp 337", timezone: "Europe/Madrid" },
+        { id: OTHER_CLUB_337, name: "Club Rcp 337 B", timezone: "Europe/Madrid" },
+      ],
+    });
+    await prisma.membership.createMany({
+      data: [
+        { userId: MANAGER_337, orgId: CLUB_337, role: "manager" },
+        { userId: ADMITTED, orgId: CLUB_337, role: "athlete" },
+        { userId: WITHDREW, orgId: CLUB_337, role: "athlete" },
+        { userId: NOT_ADMITTED, orgId: CLUB_337, role: "athlete" },
+        { userId: BLOCKED, orgId: CLUB_337, role: "athlete" },
+        { userId: OTHER_CLUB_MANAGER, orgId: OTHER_CLUB_337, role: "manager" },
+      ],
+    });
+    // LEFT_CLUB has no membership any more, but kept an active row in the chat
+    await prisma.event.create({
+      data: {
+        id: EVENT_337,
+        orgId: CLUB_337,
+        title: "Rodaje",
+        location: "Parque",
+        startsAt: new Date("2030-01-02T10:00:00Z"),
+        conversation: {
+          create: {
+            kind: "event",
+            participants: {
+              create: [
+                { userId: ADMITTED, removedAt: null },
+                { userId: WITHDREW, removedAt: new Date("2026-12-02T00:00:00Z") },
+                { userId: LEFT_CLUB, removedAt: null },
+                { userId: BLOCKED, removedAt: null },
+              ],
+            },
+          },
+        },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.organization.deleteMany({ where: { id: { in: [CLUB_337, OTHER_CLUB_337] } } });
+    await prisma.user.deleteMany({ where: { id: { in: USERS_337 } } });
+  });
+
+  for (const channel of [EVENT_MESSAGE_CREATED_CHANNEL, EVENT_MESSAGE_DELETED_CHANNEL]) {
+    it(`delivers ${channel} to the club's Managers and the admitted Athletes`, async () => {
+      const canReceive = await resolveRecipients(messageEvent(channel));
+      expect(canReceive(MANAGER_337)).toBe(true);
+      expect(canReceive(ADMITTED)).toBe(true);
+    });
+    it(`does not deliver ${channel} to who withdrew, was never admitted, left the club, is blocked, another club or the Admin`, async () => {
+      const canReceive = await resolveRecipients(messageEvent(channel));
+      expect(canReceive(WITHDREW)).toBe(false);
+      expect(canReceive(NOT_ADMITTED)).toBe(false);
+      expect(canReceive(LEFT_CLUB)).toBe(false);
+      expect(canReceive(BLOCKED)).toBe(false);
+      expect(canReceive(OTHER_CLUB_MANAGER)).toBe(false);
+      expect(canReceive(ADMIN_337)).toBe(false);
+    });
+  }
+  it("delivers a chat notice without its club or Event to nobody", async () => {
+    const canReceive = await resolveRecipients({ channel: EVENT_MESSAGE_CREATED_CHANNEL, payload: { orgId: CLUB_337 } });
+    expect(canReceive(MANAGER_337)).toBe(false);
   });
 });
