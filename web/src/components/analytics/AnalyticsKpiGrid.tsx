@@ -16,6 +16,7 @@ import {
 export interface AnalyticsKpiGridProps {
   evolution: WeeklyEvolution;
   hasHealthConsent: boolean;
+  viewerRole?: "athlete" | "manager";
 }
 
 function getVariationBadge(volumeTrend: VolumeTrend): {
@@ -44,6 +45,7 @@ function getVariationBadge(volumeTrend: VolumeTrend): {
 export function AnalyticsKpiGrid({
   evolution,
   hasHealthConsent,
+  viewerRole = "athlete",
 }: AnalyticsKpiGridProps) {
   const { currentWeek, volumeTrend } = evolution;
   const variationBadge = getVariationBadge(volumeTrend);
@@ -124,6 +126,15 @@ export function AnalyticsKpiGrid({
                 </p>
               </>
             )
+          ) : viewerRole === "manager" ? (
+            <>
+              <Badge variant="neutral" className="self-start">
+                No disponible
+              </Badge>
+              <p className="mt-auto text-body-sm text-text-secondary">
+                Este atleta no ha activado el consentimiento de salud para mostrar su RPE.
+              </p>
+            </>
           ) : (
             <>
               <Badge variant="neutral" className="self-start">

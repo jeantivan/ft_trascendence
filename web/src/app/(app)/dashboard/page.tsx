@@ -1,9 +1,9 @@
 import { AthleteDashboardView } from "@/components/analytics/AthleteDashboardView";
 import {
   AdminDashboardView,
-  ManagerDashboardPlaceholderView,
   NoClubDashboardView,
 } from "@/components/analytics/DashboardStatusViews";
+import { ManagerDashboardView } from "@/components/analytics/ManagerDashboardView";
 import { getDashboardPageData } from "@/lib/analytics/dashboard-queries";
 
 interface DashboardPageProps {
@@ -18,8 +18,6 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const data = await getDashboardPageData({
     orgId: resolvedParams?.orgId,
     athleteId: resolvedParams?.athleteId,
-    // Until #366 renders the Manager analytics view, avoid reading an Athlete's RPE and logging a phantom AuditLog entry.
-    loadManagerMetrics: false,
   });
 
   switch (data.status) {
@@ -38,9 +36,13 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       );
     case "manager":
       return (
-        <ManagerDashboardPlaceholderView
+        <ManagerDashboardView
           clubs={data.clubs}
           activeClub={data.activeClub}
+          athletes={data.athletes}
+          selectedAthlete={data.selectedAthlete}
+          hasHealthConsent={data.hasHealthConsent}
+          evolution={data.evolution}
         />
       );
   }

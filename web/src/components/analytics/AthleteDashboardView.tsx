@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
+import { hasEvolutionActivity } from "@/components/analytics/format";
 import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
@@ -17,14 +18,7 @@ export type AthleteDashboardViewProps = {
   evolution: WeeklyEvolution;
 };
 
-/**
- * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
- */
-export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
-  return evolution.weeks.some(
-    (w) => w.completedSessionsCount > 0 || w.volumeMeters > 0 || w.averageRpe !== null,
-  );
-}
+export { hasEvolutionActivity };
 
 /**
  * Athlete dashboard view showing club selector, KPIs, 6-week volume chart, and weekly table.

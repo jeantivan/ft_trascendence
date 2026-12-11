@@ -1,10 +1,9 @@
-import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
+import { DashboardShell } from "@/components/analytics/DashboardShell";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
-import type { DashboardClubOption } from "@/lib/analytics/dashboard-queries";
 
 /**
  * Dashboard landing view for platform Admin accounts without health telemetry.
@@ -58,39 +57,6 @@ export function NoClubDashboardView() {
         title="No perteneces a ningún club activo"
         description="Explora los clubes disponibles o acepta una invitación pendiente para empezar a registrar entrenamientos y seguir tu evolución semanal."
         action={<Button href="/club">Explorar clubes</Button>}
-      />
-    </DashboardShell>
-  );
-}
-
-export interface ManagerDashboardPlaceholderViewProps {
-  clubs: DashboardClubOption[];
-  activeClub: DashboardClubOption;
-}
-
-/**
- * Safe placeholder view for Manager role until full athlete-selector analytics land in #366.
- */
-export function ManagerDashboardPlaceholderView({
-  clubs,
-  activeClub,
-}: ManagerDashboardPlaceholderViewProps) {
-  return (
-    <DashboardShell subtitle={activeClub.name} clubs={clubs} activeClub={activeClub}>
-      <EmptyState
-        icon="dashboard"
-        title="Analítica de Manager en preparación"
-        description="El selector de Athletes y el seguimiento semanal por corredor se habilitarán próximamente. Mientras tanto puedes gestionar las sesiones o el club."
-        action={
-          <div className="flex flex-wrap justify-center gap-4">
-            <Button href={buildClubScopedHref("/training", activeClub.id)}>
-              Ir a Entrenamiento
-            </Button>
-            <Button variant="ghost" href={buildClubScopedHref("/club", activeClub.id)}>
-              Ir al club
-            </Button>
-          </div>
-        }
       />
     </DashboardShell>
   );

@@ -80,6 +80,45 @@ describe("VolumeAlertBanner", () => {
     expect(alert).toHaveTextContent("20 km");
     expect(alert).toHaveTextContent("progresiva");
   });
+
+  it("renders third-person manager copy with athleteLabel and km values when viewerRole is manager", () => {
+    const trend: VolumeTrend = {
+      currentWeekMeters: 24500,
+      previousWeekMeters: 20000,
+      deltaPercent: 22.5,
+      volumeAlertTriggered: true,
+    };
+
+    render(
+      <VolumeAlertBanner
+        volumeTrend={trend}
+        viewerRole="manager"
+        athleteLabel="Elena"
+      />,
+    );
+
+    const alert = screen.getByRole("status");
+    expect(alert).toHaveTextContent("Volume Alert · +22,5% vs. semana anterior");
+    expect(alert).toHaveTextContent(
+      "El volumen semanal completado de Elena ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+    );
+  });
+
+  it("renders fallback third-person manager copy when viewerRole is manager without athleteLabel", () => {
+    const trend: VolumeTrend = {
+      currentWeekMeters: 24500,
+      previousWeekMeters: 20000,
+      deltaPercent: 22.5,
+      volumeAlertTriggered: true,
+    };
+
+    render(<VolumeAlertBanner volumeTrend={trend} viewerRole="manager" />);
+
+    const alert = screen.getByRole("status");
+    expect(alert).toHaveTextContent(
+      "El volumen semanal completado de este atleta ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+    );
+  });
 });
 
 describe("AnalyticsKpiGrid", () => {
@@ -201,5 +240,30 @@ describe("AnalyticsKpiGrid", () => {
 
     const link = screen.getByRole("link", { name: "Gestionar en Ajustes" });
     expect(link).toHaveAttribute("href", "/settings?tab=privacidad");
+  });
+
+  it("renders manager consent message without privacy settings link or RPE values when viewerRole is manager and hasHealthConsent is false", () => {
+    const evolution = makeEvolution();
+
+    render(
+      <AnalyticsKpiGrid
+        evolution={evolution}
+        hasHealthConsent={false}
+        viewerRole="manager"
+      />,
+    );
+
+    expect(screen.queryByLabelText(/RPE \d+/)).toBeNull();
+    expect(screen.queryByText(/\/ 10/)).toBeNull();
+    expect(screen.queryByText("6,8")).toBeNull();
+    expect(screen.queryByText("Duro / Intenso")).toBeNull();
+
+    expect(screen.getByText("No disponible")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Este atleta no ha activado el consentimiento de salud para mostrar su RPE.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Gestionar en Ajustes" })).toBeNull();
   });
 });
