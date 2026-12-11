@@ -123,16 +123,21 @@ export class PrismaFeedbackRepository {
   ): Promise<CreateFeedbackResult> {
     return this.db.$transaction(
       async (tx): Promise<CreateFeedbackResult> => {
+        // FOR UPDATE on the Athlete's row, the one that purgeHealthData and withdrawing the health
+        // consent lock: if they come first, this waits and reads the consent already removed; if this
+        // comes first, they wait for the Feedback. Before reading the spot and the membership, so that
+        // leaving the club (which locks this row first) or deleting the account cannot happen in between.
+        // Before the Event too (ADR 0004, #389): sending a message to its chat locks this row and then
+        // the Event, and in the other order the two would wait for each other (40P01).
+        // Known limit (#238): with an Event that has not started, an operation on it or on its Spot
+        // Requests that tells the Athlete waits for this row while it holds the Event, and Postgres
+        // aborts one of the two (40P01). The form only shows once the Event started, when none tells anyone
+        const athletes = await tx.$queryRaw<{ healthConsentAt: Date | null }[]>`
+          SELECT health_consent_at AS "healthConsentAt" FROM users WHERE id = ${input.athleteId}::uuid FOR UPDATE`;
         const event = await checkEventAdmitsFeedback(tx, input.eventId, now);
         if (!event.ok) {
           return event;
         }
-        // FOR UPDATE on the Athlete's row, the one that purgeHealthData and withdrawing the health
-        // consent lock: if they come first, this waits and reads the consent already removed; if this
-        // comes first, they wait for the Feedback. Before reading the spot and the membership, so that
-        // leaving the club (which locks this row first) or deleting the account cannot happen in between
-        const athletes = await tx.$queryRaw<{ healthConsentAt: Date | null }[]>`
-          SELECT health_consent_at AS "healthConsentAt" FROM users WHERE id = ${input.athleteId}::uuid FOR UPDATE`;
         // No lock: once the Event has started, no operation changes its spots
         // (approving, withdrawing, expelling and leaving the club refuse it)
         const spot = await tx.spotRequest.findUnique({
