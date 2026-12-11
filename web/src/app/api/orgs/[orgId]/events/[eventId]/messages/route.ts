@@ -1,7 +1,10 @@
 // GET /api/orgs/<orgId>/events/<eventId>/messages?after=<id>: the messages of an Event's
-// chat after that id, oldest first (#337). A tab calls it when an event_message_*
-// notice arrives: the notice carries ids only (ADR 0001), and this read checks access
-// again. Ids as strings: JSON has no BigInt. A deleted message comes without its text.
+// chat after that id, oldest first (#337). A tab calls it with ?after on an
+// event_message_created notice. ?after never returns an older message again: on
+// event_message_deleted the tab hides the messageId of the notice, and after an SSE
+// reconnect it reads the whole chat again, since it may have missed deletions.
+// The notice carries ids only (ADR 0001), and this read checks access again.
+// Ids as strings: JSON has no BigInt. A deleted message comes without its text.
 
 import { eventChatRepository } from "@/lib/events/chat-repository";
 import { messageIdSchema } from "@/lib/events/schemas";
