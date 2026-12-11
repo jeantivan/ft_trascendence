@@ -125,8 +125,7 @@ export async function cancelEventAction(input: CancelEventInput): Promise<Cancel
 }
 
 // Only failures come back: a deletion that goes through redirects (below). The same failure
-// shape as the others: the button handles every action alike. Today the only text is
-// pending-reports (#352)
+// shape as the others: the button handles every action alike (pending-reports, #352)
 export type DeleteEventActionResult = { success: false; error: string };
 
 // As in cancel: the club comes from the Event, and no schema (findOrgResource

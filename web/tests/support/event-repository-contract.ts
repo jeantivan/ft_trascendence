@@ -33,8 +33,8 @@ const EXPEL_AT = new Date("2030-01-01T16:00:00.000Z");
 const EXPEL_AGAIN_AT = new Date("2030-01-01T17:00:00.000Z");
 // A deletion after CANCEL_AT and before TOMORROW: a cancelled Event that has not started
 const DELETE_AT = new Date("2030-01-01T18:00:00.000Z");
-// The actor of the contract's deletions. The Admin is audited, and only Prisma
-// writes audit rows: its tests are in event-repository.db.test.ts
+// The actor of the contract's deletions that go through. The Admin's are audited, and
+// only Prisma writes audit rows: those tests are in event-repository.db.test.ts
 const MANAGER: DeleteEventActor = { kind: "manager" };
 // An Admin, only for deletions that must be refused (#352): no user has this id, so
 // a deletion that went through would leave in Postgres an audit row nobody cleans up

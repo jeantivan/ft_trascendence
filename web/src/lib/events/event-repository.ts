@@ -465,7 +465,9 @@ export class PrismaEventRepository implements EventRepository {
         return { ok: false, reason: "not-found" };
       }
       // For everyone, the Admin too, and at any time (#352). Before the notifications
-      // and the audit: a refused deletion tells nobody and is not audited
+      // and the audit: a refused deletion tells nobody and is not audited.
+      // Known limit (#238): a report created after this check goes with the chat in the
+      // cascade (see hasPendingReports)
       if (await this.deps.hasPendingReports(tx, eventId)) {
         return { ok: false, reason: "pending-reports" };
       }
