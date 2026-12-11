@@ -1,10 +1,13 @@
 // @vitest-environment node
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { CannotExpelSelfError, NotMemberError, PrismaClubExit, type CancelPendingContacts } from "@/lib/org/club-exit";
 import { PrismaEventRepository } from "@/lib/events/event-repository";
+import { publishEventAttendees } from "@/lib/events/publish-event-attendees";
+import { closeListener, ensureListener } from "@/lib/realtime/listener";
 import { eventIdOf } from "../support/event-repository-contract";
 import { orderedPair } from "@/lib/social/contact-pair";
+import { listenToAttendees } from "../support/listen-to-attendees";
 import { withLockHarness } from "../support/lock-harness";
 import type { Notify } from "@/lib/org/club-without-manager";
 
@@ -412,5 +415,43 @@ describe("PrismaClubExit races", () => {
     expect(await prisma.membership.count({ where: { orgId: club.orgId } })).toBe(0);
     const warnings = await prisma.notification.findMany({ where: { type: "club_without_manager", userId: admin } });
     expect(warnings.filter((row) => (row.payload as { orgId: string }).orgId === club.orgId)).toHaveLength(1);
+  });
+});
+
+// What withdrawMemberSpots announces when a member leaves (#351): the real
+// publishEventAttendees, received by the hub. One test is enough for leave and
+// expel: both go through the same removeMember
+describe("PrismaClubExit announces the number of attendees", () => {
+  let listener: ReturnType<typeof listenToAttendees> | undefined;
+
+  beforeAll(async () => {
+    await ensureListener();
+  });
+  afterEach(() => {
+    listener?.unsubscribe();
+  });
+  afterAll(async () => {
+    await closeListener();
+  });
+
+  it("announces the lowered number where the spot was approved, and nothing where it was pending", async () => {
+    const [manager, athlete] = [await createUser(), await createUser()];
+    const club = await createClub([[manager, "manager"], [athlete, "athlete"]]);
+    // Listening before the seed: its approval announces too, and waiting for that
+    // announcement keeps it from arriving in the middle of what the test checks
+    listener = listenToAttendees();
+    const approved = await seedSpot(club.orgId, manager, athlete, "approved");
+    const pending = await seedSpot(club.orgId, manager, athlete, "pending");
+    await listener.waitForEvent(approved, 1);
+
+    await new PrismaClubExit(prisma).leave(athlete, club.orgId);
+    // A committed announcement after the exit: once it arrives, any announcement of
+    // the exit has arrived before it
+    await prisma.$transaction((tx) => publishEventAttendees(tx, club.orgId, approved));
+
+    // 1: the seed's approval. 0: the exit. 0: the witness
+    const announced = await listener.waitForEvent(approved, 3);
+    expect(announced.map((event) => event.payload.approvedCount)).toEqual([1, 0, 0]);
+    expect(listener.received.filter((event) => event.payload.eventId === pending)).toEqual([]);
   });
 });

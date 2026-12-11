@@ -9,14 +9,20 @@ import { InMemoryEventRepository } from "../support/in-memory-event-repository";
 runEventRepositoryContract("in memory", () => {
   // What the fake notify received: a new list per test, like the repository
   const sent: NotifyInput[] = [];
+  // What the fake publishEventAttendees received, the same way
+  const published: { orgId: string; eventId: string }[] = [];
   const repo = new InMemoryEventRepository({
     notify: async (_tx, input) => {
       sent.push(input);
       return null;
     },
+    publishEventAttendees: async (_tx, orgId, eventId) => {
+      published.push({ orgId, eventId });
+    },
   });
   return {
     sent: () => sent,
+    published: () => published,
     repo,
     createClub: async () => randomUUID(),
     addManager: async (orgId) => repo.addManager(orgId),

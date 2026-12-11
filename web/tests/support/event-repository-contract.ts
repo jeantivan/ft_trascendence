@@ -65,6 +65,10 @@ export interface EventFixture {
   chatParticipant(eventId: string, userId: string): Promise<{ removedAt: Date | null } | null>;
   // The notifications the repository has sent so far, read from a fake notify()
   sent(): NotifyInput[];
+  // The Events whose number of attendees the repository has announced so far (#351),
+  // read from a fake publishEventAttendees(). The number is read by that function
+  // in Postgres, so only the Postgres tests check it
+  published(): { orgId: string; eventId: string }[];
 }
 
 export interface NewSession {
@@ -1660,6 +1664,83 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       expect(sent()).toEqual([
         { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
       ]);
+    });
+
+    // The live number of attendees (#351): announced once each time it changes
+    it("approveSpot publishes the number of attendees once", async () => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn("pending");
+
+      await repo.approveSpot(orgId, eventId, athleteId, NOW);
+
+      expect(published()).toEqual([{ orgId, eventId }]);
+    });
+
+    it("withdrawSpot of an approved spot publishes the number of attendees once", async () => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn("approved");
+      // Only what the withdrawal publishes: the approval already published once
+      const before = published().length;
+
+      await repo.withdrawSpot(orgId, eventId, athleteId, NOW);
+
+      expect(published().slice(before)).toEqual([{ orgId, eventId }]);
+    });
+
+    // A pending one was never counted: the number does not change
+    it("withdrawSpot of a pending spot publishes nothing", async () => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn("pending");
+
+      await repo.withdrawSpot(orgId, eventId, athleteId, NOW);
+
+      expect(published()).toEqual([]);
+    });
+
+    it("expelFromEvent publishes the number of attendees once", async () => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn("approved");
+      // Only what the expulsion publishes: the approval already published once
+      const before = published().length;
+
+      await repo.expelFromEvent(orgId, eventId, athleteId, NOW);
+
+      expect(published().slice(before)).toEqual([{ orgId, eventId }]);
+    });
+
+    // The Manager's no: a pending one was never counted, so the number does not change
+    it("rejectSpot publishes nothing", async () => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn("pending");
+
+      await repo.rejectSpot(orgId, eventId, athleteId, NOW);
+
+      expect(published()).toEqual([]);
+    });
+
+    // The three that change the number, each from the state where it does
+    const CHANGE_THE_NUMBER: { name: string; from: SpotOperation["from"]; run: SpotOperation["run"] }[] = [
+      {
+        name: "approveSpot",
+        from: "pending",
+        run: (repo, orgId, eventId, athleteId, now) => repo.approveSpot(orgId, eventId, athleteId, now),
+      },
+      {
+        name: "withdrawSpot",
+        from: "approved",
+        run: (repo, orgId, eventId, athleteId, now) => repo.withdrawSpot(orgId, eventId, athleteId, now),
+      },
+      {
+        name: "expelFromEvent",
+        from: "approved",
+        run: (repo, orgId, eventId, athleteId, now) => repo.expelFromEvent(orgId, eventId, athleteId, now),
+      },
+    ];
+
+    it.each(CHANGE_THE_NUMBER)("$name again does not publish the number twice", async ({ run, from }) => {
+      const { repo, published, orgId, eventId, athleteId } = await withRequestIn(from);
+      const before = published().length;
+
+      // A double click, or the same action sent twice at once: changed false the second time
+      await run(repo, orgId, eventId, athleteId, NOW);
+      await run(repo, orgId, eventId, athleteId, NOW);
+
+      expect(published().slice(before)).toEqual([{ orgId, eventId }]);
     });
   });
 }
