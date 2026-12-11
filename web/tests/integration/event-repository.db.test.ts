@@ -522,6 +522,22 @@ describe("PrismaEventRepository announces the number of attendees", () => {
     expect(announced.map((event) => event.payload.approvedCount)).toEqual([1, 2, 1]);
   });
 
+  it("approving an Athlete and that Athlete withdrawing announce 1 and 0", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    const athleteId = await addMember(orgId, "athlete");
+    const eventId = eventIdOf(await repository.createEvent(orgId, managerId, DATA, NOW));
+    await addSpotRequest(eventId, athleteId, "pending");
+    listener = listenToAttendees();
+
+    await realRepository.approveSpot(orgId, eventId, athleteId, NOW);
+    await realRepository.withdrawSpot(orgId, eventId, athleteId, NOW);
+
+    // 0: counted after the withdrawal is written, not before
+    const announced = await listener.waitForEvent(eventId, 2);
+    expect(announced.map((event) => event.payload.approvedCount)).toEqual([1, 0]);
+  });
+
   it("announces nothing when notify fails and the approval rolls back", async () => {
     const orgId = await createClub();
     const managerId = await addMember(orgId, "manager");
