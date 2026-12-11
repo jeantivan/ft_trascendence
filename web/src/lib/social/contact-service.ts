@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { CONTACT_REQUEST_CREATED } from "@/lib/notifications/catalog";
+import { CONTACT_REQUEST_ACCEPTED, CONTACT_REQUEST_CREATED } from "@/lib/notifications/catalog";
 import type { NotifyInput } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
 import type { ContactRepository } from "./contact-repository";
@@ -39,6 +39,48 @@ export class ContactService {
     });
     if (!result.ok) {
       throw new ContactAlreadyExistsError();
+    }
+  }
+
+  // Only the target accepts: the repository looks for a request asked BY requesterId.
+  // No club or Group check: leaving them cancels the pending requests (#150)
+  async accept(userId: string, requesterId: string): Promise<void> {
+    const me = normalizeId(userId);
+    const requester = normalizeId(requesterId);
+    if (me === requester) {
+      throw new ContactNotFoundError();
+    }
+    const result = await this.repo.acceptPending(requester, me, async (tx) => {
+      await this.notifier(tx, {
+        userId: requester,
+        type: CONTACT_REQUEST_ACCEPTED,
+        payload: { accepterId: me },
+      });
+    });
+    if (!result.ok) {
+      throw new ContactNotFoundError();
+    }
+  }
+
+  // The target says no: the row is deleted, without telling the requester
+  async reject(userId: string, requesterId: string): Promise<void> {
+    await this.deletePending(requesterId, userId);
+  }
+
+  // The requester takes back their own request
+  async cancel(userId: string, targetId: string): Promise<void> {
+    await this.deletePending(userId, targetId);
+  }
+
+  private async deletePending(requesterId: string, targetId: string): Promise<void> {
+    const requester = normalizeId(requesterId);
+    const target = normalizeId(targetId);
+    if (requester === target) {
+      throw new ContactNotFoundError();
+    }
+    const result = await this.repo.deletePending(requester, target);
+    if (!result.ok) {
+      throw new ContactNotFoundError();
     }
   }
 }

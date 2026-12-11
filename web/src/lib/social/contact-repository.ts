@@ -5,6 +5,12 @@ export type CreatePendingContactResult =
   | { ok: true }
   | { ok: false; reason: "already-exists" };
 
+// not-found: no pending request from requesterId to targetId (never existed,
+// already answered, or the caller is not the right side of it)
+export type ChangePendingContactResult =
+  | { ok: true }
+  | { ok: false; reason: "not-found" };
+
 export interface ContactRepository {
   isInAnyClub(userId: string): Promise<boolean>;
   // Both in group_members of the same Group (#154)
@@ -15,4 +21,12 @@ export interface ContactRepository {
     targetId: string,
     afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<CreatePendingContactResult>;
+  // pending -> accepted, only if requesterId asked targetId. afterWrite as in createPending
+  acceptPending(
+    requesterId: string,
+    targetId: string,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<ChangePendingContactResult>;
+  // Deletes the pending request from requesterId to targetId (reject and cancel)
+  deletePending(requesterId: string, targetId: string): Promise<ChangePendingContactResult>;
 }

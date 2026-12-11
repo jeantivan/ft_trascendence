@@ -146,5 +146,99 @@ export function runContactRepositoryContract(name: string, createFixture: () => 
       ).rejects.toThrow("notify failed");
       await expect(fixture.findContact(requester, target)).resolves.toBeNull();
     });
+
+    it("acceptPending turns the request accepted and keeps who asked", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      await expect(fixture.repo.acceptPending(requester, target)).resolves.toEqual({ ok: true });
+      const row = await fixture.findContact(requester, target);
+      expect(row?.status).toBe("accepted");
+      expect(row?.requestedBy).toBe(requester);
+    });
+
+    it("the requester cannot accept their own request", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      // Swapped: as if target had asked requester
+      await expect(fixture.repo.acceptPending(target, requester)).resolves.toEqual({
+        ok: false,
+        reason: "not-found",
+      });
+      const row = await fixture.findContact(requester, target);
+      expect(row?.status).toBe("pending");
+    });
+
+    it("acceptPending twice is not-found and runs afterWrite only once", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+      let calls = 0;
+      const countCall = async () => {
+        calls++;
+      };
+
+      await fixture.repo.acceptPending(requester, target, countCall);
+      await expect(fixture.repo.acceptPending(requester, target, countCall)).resolves.toEqual({
+        ok: false,
+        reason: "not-found",
+      });
+      expect(calls).toBe(1);
+    });
+
+    it("acceptPending with no request is not-found", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+
+      await expect(fixture.repo.acceptPending(u1, u2)).resolves.toEqual({ ok: false, reason: "not-found" });
+    });
+
+    it("a failing afterWrite leaves the request pending", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      await expect(
+        fixture.repo.acceptPending(requester, target, async () => {
+          throw new Error("notify failed");
+        }),
+      ).rejects.toThrow("notify failed");
+      const row = await fixture.findContact(requester, target);
+      expect(row?.status).toBe("pending");
+    });
+
+    it("deletePending removes the request", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      await expect(fixture.repo.deletePending(requester, target)).resolves.toEqual({ ok: true });
+      await expect(fixture.findContact(requester, target)).resolves.toBeNull();
+    });
+
+    it("deletePending with the pair swapped is not-found and keeps the request", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      await expect(fixture.repo.deletePending(target, requester)).resolves.toEqual({
+        ok: false,
+        reason: "not-found",
+      });
+      await expect(fixture.findContact(requester, target)).resolves.not.toBeNull();
+    });
+
+    it("deletePending does not delete an accepted Contact", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+      await fixture.addAcceptedContact(u1, u2);
+
+      await expect(fixture.repo.deletePending(u1, u2)).resolves.toEqual({ ok: false, reason: "not-found" });
+      const row = await fixture.findContact(u1, u2);
+      expect(row?.status).toBe("accepted");
+    });
   });
 }

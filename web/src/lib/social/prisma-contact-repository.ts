@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
-import type { CreatePendingContactResult, ContactRepository } from "@/lib/social/contact-repository";
+import type {
+  ChangePendingContactResult,
+  CreatePendingContactResult,
+  ContactRepository,
+} from "@/lib/social/contact-repository";
 import { orderedPair } from "@/lib/social/contact-pair";
 
 // ContactRepository on Postgres. Runs the same contract as the in-memory one
@@ -46,6 +50,38 @@ export class PrismaContactRepository implements ContactRepository {
         return { ok: false, reason: "already-exists" };
       }
       throw error;
+    }
+    return { ok: true };
+  }
+
+  // One conditional UPDATE: two accepts at once cannot both see the row pending
+  // (Postgres locks it, the second one re-reads it as accepted and updates 0 rows)
+  async acceptPending(
+    requesterId: string,
+    targetId: string,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<ChangePendingContactResult> {
+    const { userA, userB } = orderedPair(requesterId, targetId);
+    return this.db.$transaction(async (tx) => {
+      const { count } = await tx.contact.updateMany({
+        where: { userA, userB, status: "pending", requestedBy: requesterId.toLowerCase() },
+        data: { status: "accepted" },
+      });
+      if (count === 0) {
+        return { ok: false, reason: "not-found" } as const;
+      }
+      await afterWrite?.(tx);
+      return { ok: true } as const;
+    });
+  }
+
+  async deletePending(requesterId: string, targetId: string): Promise<ChangePendingContactResult> {
+    const { userA, userB } = orderedPair(requesterId, targetId);
+    const { count } = await this.db.contact.deleteMany({
+      where: { userA, userB, status: "pending", requestedBy: requesterId.toLowerCase() },
+    });
+    if (count === 0) {
+      return { ok: false, reason: "not-found" };
     }
     return { ok: true };
   }

@@ -42,3 +42,46 @@ export async function requestContactAction(input: { targetId: string }): Promise
   revalidatePath("/contacts");
   return { success: true };
 }
+
+// The other user of the request: who acts is always the session's user
+const otherUserSchema = z.strictObject({ userId: z.guid() });
+
+export type AnswerContactActionResult = { success: true } | { success: false; error: string };
+
+// The session's user accepts a request that userId sent them
+export async function acceptContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
+  return answerRequest(input, (me, other) => contactService.accept(me, other));
+}
+
+// The session's user says no to a request that userId sent them
+export async function rejectContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
+  return answerRequest(input, (me, other) => contactService.reject(me, other));
+}
+
+// The session's user takes back the request they sent to userId
+export async function cancelContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
+  return answerRequest(input, (me, other) => contactService.cancel(me, other));
+}
+
+// Same door for the three: session, input, and the answer for the button
+async function answerRequest(
+  input: { userId: string },
+  run: (me: string, other: string) => Promise<void>,
+): Promise<AnswerContactActionResult> {
+  const user = await requireAuth();
+  const parsed = otherUserSchema.safeParse(input);
+  if (!parsed.success) {
+    notFound();
+  }
+  try {
+    await run(user.id, parsed.data.userId);
+  } catch (error) {
+    // Already answered on another tab, or a double click: a message, not a 404 page
+    if (error instanceof ContactNotFoundError) {
+      return { success: false, error: "La solicitud ya no existe" };
+    }
+    throw error;
+  }
+  revalidatePath("/contacts");
+  return { success: true };
+}
