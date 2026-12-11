@@ -34,7 +34,11 @@ export async function cleanupInterruptedExports(
   });
 
   const exportsDir = path.join(uploadsDir, EXPORTS_DIR);
-  const files = await readdir(exportsDir).catch(() => []);
+  // Only a missing folder is normal; any other error is left to the caller
+  const files = await readdir(exportsDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
   const interruptedFiles = new Set([...interrupted, ...undelivered].map((row) => path.basename(exportZipPath(row.id))));
   for (const file of files) {
     if (file.endsWith(".tmp") || interruptedFiles.has(file)) {

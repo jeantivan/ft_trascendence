@@ -81,4 +81,12 @@ describe("cleanupInterruptedExports", () => {
 
     await expect(cleanupInterruptedExports(db, uploadsDir)).resolves.toBeUndefined();
   });
+
+  it("does not swallow a read error other than a missing folder", async () => {
+    const exportsDir = path.join(uploadsDir, "exports");
+    await rm(exportsDir, { recursive: true });
+    await writeFile(exportsDir, "not a folder");
+
+    await expect(cleanupInterruptedExports(db, uploadsDir)).rejects.toMatchObject({ code: "ENOTDIR" });
+  });
 });
