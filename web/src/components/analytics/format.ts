@@ -54,8 +54,11 @@ export function formatDeltaPercent(
     return `+${formatOneDecimalEs(roundedUp)}%`;
   }
 
+  const formattedAbs = formatOneDecimalEs(Math.abs(deltaPercent));
+  if (formattedAbs === "0") return "0%";
+
   const sign = deltaPercent > 0 ? "+" : "-";
-  return `${sign}${formatOneDecimalEs(Math.abs(deltaPercent))}%`;
+  return `${sign}${formattedAbs}%`;
 }
 
 /**

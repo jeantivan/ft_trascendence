@@ -748,5 +748,39 @@ describe("dashboard-queries", () => {
       expect(f.getAthleteWeeklyEvolution).not.toHaveBeenCalled();
       expect(f.recordAudit).not.toHaveBeenCalled();
     });
+
+    it("skips loading athlete metrics and writing AuditLog when loadManagerMetrics is false", async () => {
+      const f = createFakeDeps();
+      f.requireAuth.mockResolvedValue(MANAGER_USER);
+      f.membershipFindMany.mockResolvedValueOnce([
+        {
+          orgId: CLUB_A.id,
+          role: "manager",
+          organization: { name: CLUB_A.name, timezone: CLUB_A.timezone },
+        },
+      ]);
+      f.requireOrgRole.mockResolvedValue({ user: MANAGER_USER, role: "manager" });
+
+      const result = await getDashboardPageData(
+        { orgId: CLUB_A.id, athleteId: ATHLETE_USER.id, loadManagerMetrics: false },
+        f.deps,
+      );
+
+      expect(f.requireOrgRole).toHaveBeenCalledWith(CLUB_A.id, ORG_ROLES["sessionMetrics.read"]);
+      expect(f.dbTransaction).not.toHaveBeenCalled();
+      expect(f.getAthleteWeeklyEvolution).not.toHaveBeenCalled();
+      expect(f.recordAudit).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        status: "manager",
+        clubs: [{ id: CLUB_A.id, name: CLUB_A.name, role: "manager", timezone: CLUB_A.timezone }],
+        activeClub: { id: CLUB_A.id, name: CLUB_A.name, role: "manager", timezone: CLUB_A.timezone },
+        role: "manager",
+        orgId: CLUB_A.id,
+        athletes: [],
+        selectedAthlete: null,
+        hasHealthConsent: false,
+        evolution: null,
+      });
+    });
   });
 });

@@ -1,7 +1,12 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Forbidden from "@/app/forbidden";
 import NotFound from "@/app/not-found";
+import { ErrorNavButton } from "@/components/ErrorNavButton";
+
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+});
 
 describe("not-found (404)", () => {
   it("muestra el 404 y enlaza al Dashboard y a los Events", () => {
@@ -31,5 +36,48 @@ describe("forbidden (403)", () => {
   it("no revela qué rol da acceso", () => {
     render(<Forbidden />);
     expect(screen.queryByText(/manager|admin|athlete/i)).toBeNull();
+  });
+});
+
+describe("ErrorNavButton", () => {
+  it("fuerza navegación completa cuando ya estamos en el mismo pathname con otros query params", () => {
+    window.history.replaceState(null, "", "/dashboard?athleteId=00000000-0000-4000-8000-000000000004");
+    const onHardNavigate = vi.fn();
+
+    render(
+      <ErrorNavButton href="/dashboard" onHardNavigate={onHardNavigate}>
+        Volver al Dashboard
+      </ErrorNavButton>,
+    );
+
+    const link = screen.getByRole("link", { name: "Volver al Dashboard" });
+    fireEvent.click(link);
+
+    expect(onHardNavigate).toHaveBeenCalledWith(`${window.location.origin}/dashboard`);
+  });
+
+  it("deja navegación normal de Next.js cuando el pathname es distinto", () => {
+    window.history.replaceState(null, "", "/events/inexistente");
+    const onHardNavigate = vi.fn();
+    let preventedByButton: boolean | undefined;
+
+    render(
+      <div
+        onClick={(event) => {
+          preventedByButton = event.defaultPrevented;
+          event.preventDefault();
+        }}
+      >
+        <ErrorNavButton href="/dashboard" onHardNavigate={onHardNavigate}>
+          Volver al Dashboard
+        </ErrorNavButton>
+      </div>,
+    );
+
+    const link = screen.getByRole("link", { name: "Volver al Dashboard" });
+    fireEvent.click(link);
+
+    expect(preventedByButton).toBe(false);
+    expect(onHardNavigate).not.toHaveBeenCalled();
   });
 });

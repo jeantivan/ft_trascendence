@@ -41,9 +41,11 @@ describe("analytics format helpers", () => {
       expect(formatDeltaPercent(null, true)).toBe("—");
     });
 
-    it("formats 0 and -0 as 0%", () => {
+    it("formats 0, -0, and tiny deltas that round to 0 as 0% without sign", () => {
       expect(formatDeltaPercent(0)).toBe("0%");
       expect(formatDeltaPercent(-0)).toBe("0%");
+      expect(formatDeltaPercent(0.04)).toBe("0%");
+      expect(formatDeltaPercent(-0.04)).toBe("0%");
     });
 
     it("formats positive and negative deltas with sign and es-ES decimal separator", () => {

@@ -18,6 +18,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const data = await getDashboardPageData({
     orgId: resolvedParams?.orgId,
     athleteId: resolvedParams?.athleteId,
+    // Until #366 renders the Manager analytics view, avoid reading an Athlete's RPE and logging a phantom AuditLog entry.
+    loadManagerMetrics: false,
   });
 
   switch (data.status) {

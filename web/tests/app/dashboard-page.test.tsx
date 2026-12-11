@@ -86,7 +86,11 @@ describe("/dashboard page", () => {
 
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(getDashboardPageData).toHaveBeenCalledWith({ orgId: undefined, athleteId: undefined });
+    expect(getDashboardPageData).toHaveBeenCalledWith({
+      orgId: undefined,
+      athleteId: undefined,
+      loadManagerMetrics: false,
+    });
     expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /gestionar cuentas/i })).toHaveAttribute(
       "href",
@@ -128,6 +132,7 @@ describe("/dashboard page", () => {
     expect(getDashboardPageData).toHaveBeenCalledWith({
       orgId: CLUB_2.id,
       athleteId: "ath-1",
+      loadManagerMetrics: false,
     });
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(CLUB_2.id);
     expect(screen.getByText(/Volume Alert · \+22% vs\. semana anterior/i)).toBeInTheDocument();

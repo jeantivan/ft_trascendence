@@ -112,7 +112,7 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Duro / Intenso")).toBeInTheDocument();
   });
 
-  it("renders variation badge variants for progress, stable, and missing reference", () => {
+  it("renders variation badge variants for progress, decline, stable, and missing reference", () => {
     const progress = makeEvolution({
       volumeTrend: {
         currentWeekMeters: 21000,
@@ -124,11 +124,22 @@ describe("AnalyticsKpiGrid", () => {
     const { rerender } = render(<AnalyticsKpiGrid evolution={progress} hasHealthConsent={true} />);
     expect(screen.getByText("En progreso")).toHaveClass("text-rpe-low");
 
-    const stable = makeEvolution({
+    const decline = makeEvolution({
       volumeTrend: {
         currentWeekMeters: 18000,
         previousWeekMeters: 20000,
         deltaPercent: -10,
+        volumeAlertTriggered: false,
+      },
+    });
+    rerender(<AnalyticsKpiGrid evolution={decline} hasHealthConsent={true} />);
+    expect(screen.getByText("En descenso")).toHaveClass("text-text-secondary");
+
+    const stable = makeEvolution({
+      volumeTrend: {
+        currentWeekMeters: 20000,
+        previousWeekMeters: 20000,
+        deltaPercent: 0,
         volumeAlertTriggered: false,
       },
     });

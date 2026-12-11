@@ -31,6 +31,9 @@ function getVariationBadge(volumeTrend: VolumeTrend): {
   if (volumeTrend.deltaPercent > 0) {
     return { variant: "success", label: "En progreso" };
   }
+  if (volumeTrend.deltaPercent < 0) {
+    return { variant: "neutral", label: "En descenso" };
+  }
   return { variant: "neutral", label: "Estable" };
 }
 
