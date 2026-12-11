@@ -899,7 +899,7 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(await countTestAuditRows()).toBe(0);
     });
 
-    it("writes AuditLog when consented Athlete has RPE only on an incomplete session in an older week of the 6-week window", async () => {
+    it("writes AuditLog when consented Athlete has RPE only in an older week of the 6-week window", async () => {
       await createUser({ id: MANAGER_ID, email: "364-mgr-oldrpe@example.test", nick: "Coach" });
       await createUser({
         id: ATHLETE_A_ID,
@@ -916,12 +916,13 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
         ],
       });
 
-      // Oldest week of the 6-week window (weekStart 2026-09-28), incomplete session with RPE 6
+      // Oldest week of the 6-week window (weekStart 2026-09-28), completed session
+      // with RPE 6: RPE only exists on completed Sessions (#142)
       await logSession({
         orgId: CLUB_A_ID,
         athleteId: ATHLETE_A_ID,
         performedAt: "2026-09-29T10:00:00.000Z",
-        completed: false,
+        completed: true,
         distanceM: 7000,
         rpe: 6,
       });
@@ -940,8 +941,8 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
 
       expect(metrics.evolution.weeks[0]).toEqual({
         weekStart: "2026-09-28",
-        volumeMeters: 0,
-        completedSessionsCount: 0,
+        volumeMeters: 7000,
+        completedSessionsCount: 1,
         averageRpe: 6,
       });
       expect(metrics.evolution.currentWeek.averageRpe).toBeNull();
