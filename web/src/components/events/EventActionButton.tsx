@@ -17,6 +17,7 @@ export function EventActionButton({
   label,
   pendingLabel,
   question,
+  blocked,
   failed,
   action,
 }: {
@@ -26,6 +27,9 @@ export function EventActionButton({
   pendingLabel: string;
   // The Modal's title: "¿Expulsar a lucia del Event?". Optional (?): without it, no Modal
   question?: string;
+  // Why the server would refuse it, as the page already knows: the click shows it instead of
+  // asking or sending (pending-reports, #352). Optional: without it, the button works as always
+  blocked?: string;
   // If the action throws (network, server error)
   failed: string;
   // Called with no arguments: the caller binds its Event and Athlete
@@ -56,17 +60,45 @@ export function EventActionButton({
     });
   }
 
+  function press() {
+    if (blocked !== undefined) {
+      setError(blocked);
+      return;
+    }
+    if (question === undefined) {
+      send();
+    } else {
+      setConfirming(true);
+    }
+  }
+
+  // With blocked, error can only be its text: press never sends. Pressing again would only repeat
+  // it, so the warning takes the button's place until the page reloads
+  const refused = blocked !== undefined && error !== null;
+
+  // Without a box of its own (<>): the button and its Alert are items of the caller's flex-wrap
+  // row. In a box, a long text widened it and stretched the button (#352)
   return (
-    <div className="flex flex-col gap-2">
-      {error && <Alert variant="error">{error}</Alert>}
-      {/* Red for what cannot be undone; volt for admitting, the main action of a pending request */}
-      <Button
-        variant={question === undefined ? "primary" : "destructive"}
-        disabled={pending}
-        onClick={question === undefined ? send : () => setConfirming(true)}
-      >
-        {pending ? pendingLabel : label}
-      </Button>
+    <>
+      {refused ? (
+        // In the button's place, as wide as its text. When it does not fit beside the buttons, as
+        // on a phone, it goes to the next line, and min-w-0 lets the text break there. As tall as
+        // a button (h-12): the Alert takes no className, so [&>div] reaches its root from here.
+        // With py-2 it measures 44px (its 24px icon sets the height) and the grid's one cell
+        // stretches it to 48, centred
+        <div className="grid min-h-12 min-w-0 [&>div]:items-center [&>div]:py-2">
+          <Alert variant="error">{error}</Alert>
+        </div>
+      ) : (
+        // Red for what cannot be undone; volt for admitting, the main action of a pending request
+        <Button
+          variant={question === undefined ? "primary" : "destructive"}
+          disabled={pending}
+          onClick={press}
+        >
+          {pending ? pendingLabel : label}
+        </Button>
+      )}
       {question !== undefined && (
         <Modal
           open={confirming}
@@ -87,6 +119,13 @@ export function EventActionButton({
           <p className="text-body-md text-text-secondary">No se puede deshacer.</p>
         </Modal>
       )}
-    </div>
+      {/* The other errors keep the button: below the row. basis-full: a line of its own. order-last:
+          after every button of the row, also those that come later in the HTML */}
+      {error && !refused && (
+        <div className="order-last basis-full">
+          <Alert variant="error">{error}</Alert>
+        </div>
+      )}
+    </>
   );
 }
