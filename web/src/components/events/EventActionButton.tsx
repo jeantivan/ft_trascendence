@@ -72,9 +72,12 @@ export function EventActionButton({
     }
   }
 
-  // With blocked, error can only be its text: press never sends. Pressing again would only repeat
-  // it, so the warning takes the button's place until the page reloads
-  const refused = blocked !== undefined && error !== null;
+  // The warning takes the button's place: pressing again would only repeat it, so the button stays
+  // hidden until the page reloads. error === blocked, not error !== null: an older error of send()
+  // (failed) is not this warning, and keeps the button.
+  // Known limit (#238): if the Admin decides the report and this page revalidates while the warning
+  // shows, blocked goes away and the old warning moves below the row until the button sends again
+  const refused = blocked !== undefined && error === blocked;
 
   // Without a box of its own (<>): the button and its Alert are items of the caller's flex-wrap
   // row. In a box, a long text widened it and stretched the button (#352)
