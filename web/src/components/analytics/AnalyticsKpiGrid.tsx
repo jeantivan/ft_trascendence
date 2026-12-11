@@ -6,6 +6,7 @@ import type { VolumeTrend } from "@/lib/analytics/volume-trend";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import { RPE_DESCRIPTORS } from "@/lib/training/rpe";
 import {
+  type AnalyticsViewerRole,
   formatAverageRpe,
   formatDeltaPercent,
   formatVolumeKm,
@@ -16,8 +17,22 @@ import {
 export interface AnalyticsKpiGridProps {
   evolution: WeeklyEvolution;
   hasHealthConsent: boolean;
-  viewerRole?: "athlete" | "manager";
+  viewerRole?: AnalyticsViewerRole;
 }
+
+const NO_CONSENT_COPY: Record<
+  AnalyticsViewerRole,
+  { message: string; showSettingsLink: boolean }
+> = {
+  athlete: {
+    message: "Activa el consentimiento de salud para ver tu RPE medio.",
+    showSettingsLink: true,
+  },
+  manager: {
+    message: "Este atleta no ha activado el consentimiento de salud para mostrar su RPE.",
+    showSettingsLink: false,
+  },
+};
 
 function getVariationBadge(volumeTrend: VolumeTrend): {
   variant: BadgeVariant;
@@ -49,6 +64,7 @@ export function AnalyticsKpiGrid({
 }: AnalyticsKpiGridProps) {
   const { currentWeek, volumeTrend } = evolution;
   const variationBadge = getVariationBadge(volumeTrend);
+  const noConsentCopy = NO_CONSENT_COPY[viewerRole];
   const rpeBadgeValue =
     hasHealthConsent && currentWeek.averageRpe !== null
       ? toRpeBadgeValue(currentWeek.averageRpe)
@@ -126,29 +142,28 @@ export function AnalyticsKpiGrid({
                 </p>
               </>
             )
-          ) : viewerRole === "manager" ? (
-            <>
-              <Badge variant="neutral" className="self-start">
-                No disponible
-              </Badge>
-              <p className="mt-auto text-body-sm text-text-secondary">
-                Este atleta no ha activado el consentimiento de salud para mostrar su RPE.
-              </p>
-            </>
           ) : (
             <>
               <Badge variant="neutral" className="self-start">
                 No disponible
               </Badge>
-              <p className="text-body-sm text-text-secondary">
-                Activa el consentimiento de salud para ver tu RPE medio.
-              </p>
-              <Link
-                href="/settings?tab=privacidad"
-                className="mt-auto text-body-sm font-medium text-volt underline underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
+              <p
+                className={
+                  noConsentCopy.showSettingsLink
+                    ? "text-body-sm text-text-secondary"
+                    : "mt-auto text-body-sm text-text-secondary"
+                }
               >
-                Gestionar en Ajustes
-              </Link>
+                {noConsentCopy.message}
+              </p>
+              {noConsentCopy.showSettingsLink && (
+                <Link
+                  href="/settings?tab=privacidad"
+                  className="mt-auto text-body-sm font-medium text-volt underline underline-offset-4 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
+                >
+                  Gestionar en Ajustes
+                </Link>
+              )}
             </>
           )}
         </Card>

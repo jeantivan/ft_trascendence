@@ -1,10 +1,7 @@
-import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
+import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
 import { AthleteSelector } from "@/components/analytics/AthleteSelector";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
 import { hasEvolutionActivity } from "@/components/analytics/format";
-import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
-import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
-import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -68,9 +65,12 @@ export function ManagerDashboardView({
     >
       <Card
         as="section"
-        aria-label="Selector de atleta"
+        aria-labelledby="manager-athlete-selector-heading"
         className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between"
       >
+        <h2 id="manager-athlete-selector-heading" className="sr-only">
+          Selector de atleta
+        </h2>
         <AthleteSelector
           orgId={activeClub.id}
           athletes={athletes}
@@ -113,23 +113,12 @@ export function ManagerDashboardView({
           }
         />
       ) : (
-        <>
-          <VolumeAlertBanner
-            volumeTrend={evolution.volumeTrend}
-            viewerRole="manager"
-            athleteLabel={selectedAthlete.label}
-          />
-          <AnalyticsKpiGrid
-            evolution={evolution}
-            hasHealthConsent={hasHealthConsent}
-            viewerRole="manager"
-          />
-          <WeeklyVolumeChart
-            weeks={evolution.weeks}
-            volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
-          />
-          <WeeklyEvolutionTable weeks={evolution.weeks} hasHealthConsent={hasHealthConsent} />
-        </>
+        <AnalyticsDashboardBody
+          evolution={evolution}
+          hasHealthConsent={hasHealthConsent}
+          viewerRole="manager"
+          athleteLabel={selectedAthlete.label}
+        />
       )}
     </DashboardShell>
   );

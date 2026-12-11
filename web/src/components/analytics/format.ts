@@ -100,6 +100,11 @@ export function formatWeekRangeLabel(weekStart: string): string {
 }
 
 /**
+ * Viewer role for analytics copy variations inside `/dashboard`.
+ */
+export type AnalyticsViewerRole = "athlete" | "manager";
+
+/**
  * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
  */
 export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
