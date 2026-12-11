@@ -8,7 +8,9 @@ import type { OrgRole } from "@/lib/permissions/org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgResource } from "@/lib/permissions/require-org-resource";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
+import { prisma } from "@/lib/prisma";
 import { firstSearchParam } from "@/lib/search-params";
+import { hasPendingReports } from "@/lib/social/has-pending-reports";
 import { clubDateOf, clubDateTimeOf, clubMidnightToUtc } from "@/lib/time/club-time";
 import type {
   AthleteFeedbackView,
@@ -152,6 +154,8 @@ export type EventPageData = {
       feedback: EventFeedback;
       templateSessions: TemplateSessionOption[];
       initial: EventFormValues;
+      // A report of its chat waits for the Admin: "Borrar Event" shows the warning (#352)
+      pendingReports: boolean;
     }
   // How many spots are approved, never who (#2)
   | { role: "athlete"; event: EventMemberView; feedback: EventFeedback }
@@ -195,6 +199,8 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
       startsAt: clubDateTimeOf(managerView.startsAt, timezone),
       sessionId: managerView.sessionId ?? "",
     };
+    // Only for the warning on the button: deleteEvent asks again in its own transaction
+    const pendingReports = await hasPendingReports(prisma, resource.id);
     return {
       role,
       event: managerView,
@@ -203,6 +209,7 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
       timezone,
       templateSessions,
       initial,
+      pendingReports,
     };
   }
   const view = await eventRepository.getEventForMember(resource.orgId, resource.id, user.id);

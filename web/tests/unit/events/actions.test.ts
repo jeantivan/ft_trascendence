@@ -314,6 +314,20 @@ describe("deleteEventAction", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
     expect(redirect).not.toHaveBeenCalled();
   });
+
+  // A pending report in the Event's chat (#352): the page says why and stays where it is
+  it("turns pending-reports into its message, refreshes nothing and does not redirect", async () => {
+    deleteEvent.mockResolvedValue({ ok: false, reason: "pending-reports" });
+
+    const result = await deleteEventAction({ eventId: EVENT_ID });
+
+    expect(result).toEqual({
+      success: false,
+      error: "Este Event tiene denuncias pendientes: no se puede borrar hasta que el Admin las revise",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
 });
 
 describe("requestSpotAction", () => {

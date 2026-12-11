@@ -27,7 +27,7 @@ import {
 import { normalizeId } from "@/lib/org/schemas";
 import type { NewSession } from "./event-repository-contract";
 
-// notify and publishEventAttendees ask for the transaction, and memory has none. Nothing
+// The dependencies ask for the transaction, and memory has none. Nothing
 // checks this cast when it runs: it works only because the tests' fakes never look at it
 const NO_TX = {} as Prisma.TransactionClient;
 
@@ -261,6 +261,10 @@ export class InMemoryEventRepository implements EventRepository {
     const event = this.findInClub(orgId, eventId);
     if (!event) {
       return { ok: false, reason: "not-found" };
+    }
+    // Before the notifications, like the Prisma one (#352)
+    if (await this.deps.hasPendingReports(NO_TX, eventId)) {
+      return { ok: false, reason: "pending-reports" };
     }
     // Only an Event still to come and not cancelled is told: the cancel already told
     // them. Before the loop below, which deletes the Spot Requests

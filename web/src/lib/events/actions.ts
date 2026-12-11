@@ -125,8 +125,7 @@ export async function cancelEventAction(input: CancelEventInput): Promise<Cancel
 }
 
 // Only failures come back: a deletion that goes through redirects (below). The same failure
-// shape as the others, though no reason has a text yet: the button handles every action
-// alike, and pending reports (ticket 06) will bring one
+// shape as the others: the button handles every action alike (pending-reports, #352)
 export type DeleteEventActionResult = { success: false; error: string };
 
 // As in cancel: the club comes from the Event, and no schema (findOrgResource
@@ -137,8 +136,8 @@ export async function deleteEventAction(input: { eventId: string }): Promise<Del
   // Only the Admin's deletion is audited (#147), so only the Admin carries an id
   const actor: DeleteEventActor = role === "admin" ? { kind: "admin", adminId: user.id } : { kind: "manager" };
   const result = await eventRepository.deleteEvent(resource.orgId, resource.id, actor, new Date());
-  // reasonMessage and not notFound() alone: a new reason (pending reports, ticket 06)
-  // without its text will not compile here
+  // reasonMessage and not notFound() alone: a new reason without its text will not
+  // compile here (as pending-reports, #352)
   if (!result.ok) {
     return { success: false, error: reasonMessage(result.reason) };
   }

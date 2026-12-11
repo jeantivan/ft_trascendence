@@ -10,6 +10,7 @@ import {
 } from "@/lib/events/actions";
 import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
+import { REASON_MESSAGES } from "@/lib/events/reason-messages";
 
 // Fake read: what getEventPage decides (role, reads, started) is checked in
 // tests/unit/events/queries.test.ts. Here, only what the page shows with its answer
@@ -79,6 +80,7 @@ const MANAGER_PAGE = {
   timezone: "Atlantic/Canary",
   templateSessions: [],
   initial: { title: EVENT.title, location: EVENT.location, startsAt: "2026-12-13T08:30", sessionId: "" },
+  pendingReports: false,
 } satisfies EventPageData;
 
 // A Session the Event is linked to, as an option of the edit form
@@ -402,6 +404,25 @@ describe("/events/[id] page", () => {
     });
 
     expect(action).toHaveBeenCalledWith({ eventId: EVENT.id });
+  });
+
+  // A report of its chat waits for the Admin (#352): deleteEvent would refuse it, so the warning
+  // comes out on the first click, without the Modal, and takes the button's place
+  it("tells the Manager why an Event with a pending report cannot be deleted, without asking", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({ ...MANAGER_PAGE, pendingReports: true });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    const header = screen.getByRole("region", { name: EVENT.title });
+    await act(async () => {
+      fireEvent.click(within(header).getByRole("button", { name: "Borrar Event" }));
+    });
+
+    expect(within(header).getByRole("alert")).toHaveTextContent(REASON_MESSAGES["pending-reports"]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(deleteEventAction).not.toHaveBeenCalled();
+    // Cancelling is still allowed: pending reports only block the deletion
+    expect(headerButtons()).toEqual(["Editar", "Cancelar Event"]);
   });
 
   // Who is coming is the Manager's to see, never the Athlete's (#2): the Athlete only gets the count
