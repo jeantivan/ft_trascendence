@@ -4,6 +4,7 @@ import type {
   ChangePendingContactResult,
   CreatePendingContactResult,
   ContactRepository,
+  DeleteContactResult,
 } from "@/lib/social/contact-repository";
 import { orderedPair } from "@/lib/social/contact-pair";
 
@@ -88,6 +89,30 @@ export class PrismaContactRepository implements ContactRepository {
       return { ok: false, reason: "not-found" };
     }
     return { ok: true };
+  }
+
+  async deleteAccepted(u1: string, u2: string): Promise<DeleteContactResult> {
+    const { userA, userB } = orderedPair(u1, u2);
+    return this.db.$transaction(async (tx) => {
+      const { count } = await tx.contact.deleteMany({ where: { userA, userB, status: "accepted" } });
+      if (count === 0) {
+        return { ok: false, reason: "not-found" } as const;
+      }
+      // Their DM: a "dm" conversation where both are participants. Messages stay
+      // (history is readable); removedAt stops new ones (#155)
+      await tx.conversationParticipant.updateMany({
+        where: {
+          userId: { in: [userA, userB] },
+          removedAt: null,
+          conversation: {
+            kind: "dm",
+            AND: [{ participants: { some: { userId: userA } } }, { participants: { some: { userId: userB } } }],
+          },
+        },
+        data: { removedAt: new Date() },
+      });
+      return { ok: true } as const;
+    });
   }
 }
 

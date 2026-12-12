@@ -15,5 +15,7 @@ runContactRepositoryContract("in memory", () => {
     findContact: async (u1, u2) => repo.findContact(u1, u2),
     addAcceptedContact: async (requesterId, targetId) =>
       repo.addAcceptedContact(requesterId, targetId),
+    createDm: async (u1, u2) => repo.createDm(u1, u2),
+    dmRemovedAt: async (conversationId) => repo.dmRemovedAt(conversationId),
   };
 });

@@ -11,6 +11,11 @@ export type ChangePendingContactResult =
   | { ok: true }
   | { ok: false; reason: "not-found" };
 
+// not-found: the two are not accepted Contacts (a pending request is not deleted here)
+export type DeleteContactResult =
+  | { ok: true }
+  | { ok: false; reason: "not-found" };
+
 export interface ContactRepository {
   isInAnyClub(userId: string): Promise<boolean>;
   // Both in group_members of the same Group (#154)
@@ -29,4 +34,7 @@ export interface ContactRepository {
   ): Promise<ChangePendingContactResult>;
   // Deletes the pending request from requesterId to targetId (reject and cancel)
   deletePending(requesterId: string, targetId: string): Promise<ChangePendingContactResult>;
+  // Deletes an accepted Contact, either side. In the same transaction, their DM (if
+  // any) gets removedAt on both participants: history stays readable, no new messages
+  deleteAccepted(u1: string, u2: string): Promise<DeleteContactResult>;
 }
