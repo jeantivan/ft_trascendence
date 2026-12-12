@@ -193,3 +193,41 @@ describe("ContactService.cancel", () => {
     expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "accepted" });
   });
 });
+
+describe("ContactService.remove", () => {
+  it("either Contact deletes it, the DM is cut and nobody is notified", async () => {
+    const { repo, service, sent } = setup();
+    repo.addAcceptedContact(OTHER, ME);
+    const dmId = repo.createDm(ME, OTHER);
+
+    await service.remove(ME, OTHER);
+
+    expect(repo.findContact(ME, OTHER)).toBeNull();
+    expect(repo.dmRemovedAt(dmId).every((date) => date instanceof Date)).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it("a user in no club still deletes an accepted Contact (#2)", async () => {
+    const repo = new InMemoryContactRepository();
+    repo.addAcceptedContact(ME, OTHER);
+    const service = new ContactService(repo, async () => {});
+
+    await service.remove(ME, OTHER);
+
+    expect(repo.findContact(ME, OTHER)).toBeNull();
+  });
+
+  it("a pending request is not deleted here: ContactNotFoundError (404)", async () => {
+    const { repo, service } = setup();
+    await repo.createPending(ME, OTHER);
+
+    await expect(service.remove(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "pending" });
+  });
+
+  it("deleting yourself gets ContactNotFoundError (404)", async () => {
+    const { service } = setup();
+
+    await expect(service.remove(ME, ME)).rejects.toBeInstanceOf(ContactNotFoundError);
+  });
+});
