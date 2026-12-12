@@ -43,31 +43,41 @@ export async function requestContactAction(input: { targetId: string }): Promise
   return { success: true };
 }
 
-// The other user of the request: who acts is always the session's user
+// The other user of the request or Contact: who acts is always the session's user
 const otherUserSchema = z.strictObject({ userId: z.guid() });
 
-export type AnswerContactActionResult = { success: true } | { success: false; error: string };
+export type ContactActionResult = { success: true } | { success: false; error: string };
 
 // The session's user accepts a request that userId sent them
-export async function acceptContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
-  return answerRequest(input, (me, other) => contactService.accept(me, other));
+export async function acceptContactAction(input: { userId: string }): Promise<ContactActionResult> {
+  return actOnContact(input, REQUEST_GONE, (me, other) => contactService.accept(me, other));
 }
 
 // The session's user says no to a request that userId sent them
-export async function rejectContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
-  return answerRequest(input, (me, other) => contactService.reject(me, other));
+export async function rejectContactAction(input: { userId: string }): Promise<ContactActionResult> {
+  return actOnContact(input, REQUEST_GONE, (me, other) => contactService.reject(me, other));
 }
 
 // The session's user takes back the request they sent to userId
-export async function cancelContactAction(input: { userId: string }): Promise<AnswerContactActionResult> {
-  return answerRequest(input, (me, other) => contactService.cancel(me, other));
+export async function cancelContactAction(input: { userId: string }): Promise<ContactActionResult> {
+  return actOnContact(input, REQUEST_GONE, (me, other) => contactService.cancel(me, other));
 }
 
-// Same door for the three: session, input, and the answer for the button
-async function answerRequest(
+// The session's user deletes their accepted Contact with userId; it cuts their DM
+export async function deleteContactAction(input: { userId: string }): Promise<ContactActionResult> {
+  return actOnContact(input, CONTACT_GONE, (me, other) => contactService.remove(me, other));
+}
+
+// What the button shows when the service finds nothing to change
+const REQUEST_GONE = "La solicitud ya no existe";
+const CONTACT_GONE = "Ya no sois Contacts";
+
+// Same door for the four: session, input, and the answer for the button
+async function actOnContact(
   input: { userId: string },
+  goneMessage: string,
   run: (me: string, other: string) => Promise<void>,
-): Promise<AnswerContactActionResult> {
+): Promise<ContactActionResult> {
   const user = await requireAuth();
   const parsed = otherUserSchema.safeParse(input);
   if (!parsed.success) {
@@ -76,9 +86,9 @@ async function answerRequest(
   try {
     await run(user.id, parsed.data.userId);
   } catch (error) {
-    // Already answered on another tab, or a double click: a message, not a 404 page
+    // Already done on another tab, or a double click: a message, not a 404 page
     if (error instanceof ContactNotFoundError) {
-      return { success: false, error: "La solicitud ya no existe" };
+      return { success: false, error: goneMessage };
     }
     throw error;
   }

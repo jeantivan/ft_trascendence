@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/permissions/require-auth";
 import {
   acceptContactAction,
   cancelContactAction,
+  deleteContactAction,
   rejectContactAction,
   requestContactAction,
 } from "@/lib/social/actions";
@@ -18,6 +19,7 @@ const request = vi.hoisted(() => vi.fn());
 const accept = vi.hoisted(() => vi.fn());
 const reject = vi.hoisted(() => vi.fn());
 const cancel = vi.hoisted(() => vi.fn());
+const remove = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn());
 const forbidden = vi.hoisted(() => vi.fn());
@@ -31,6 +33,7 @@ vi.mock("@/lib/social/contact-service", () => ({
     accept = accept;
     reject = reject;
     cancel = cancel;
+    remove = remove;
   },
 }));
 
@@ -49,6 +52,7 @@ beforeEach(() => {
   accept.mockResolvedValue(undefined);
   reject.mockResolvedValue(undefined);
   cancel.mockResolvedValue(undefined);
+  remove.mockResolvedValue(undefined);
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
   });
@@ -107,12 +111,13 @@ describe("requestContactAction", () => {
   });
 });
 
-// The three answers to a request share the same door: one table, the same tests
+// The four actions on another user share the same door: one table, the same tests
 describe.each([
-  { name: "acceptContactAction", action: acceptContactAction, method: accept },
-  { name: "rejectContactAction", action: rejectContactAction, method: reject },
-  { name: "cancelContactAction", action: cancelContactAction, method: cancel },
-])("$name", ({ action, method }) => {
+  { name: "acceptContactAction", action: acceptContactAction, method: accept, gone: "La solicitud ya no existe" },
+  { name: "rejectContactAction", action: rejectContactAction, method: reject, gone: "La solicitud ya no existe" },
+  { name: "cancelContactAction", action: cancelContactAction, method: cancel, gone: "La solicitud ya no existe" },
+  { name: "deleteContactAction", action: deleteContactAction, method: remove, gone: "Ya no sois Contacts" },
+])("$name", ({ action, method, gone }) => {
   it("acts as the session's user on the other user's request and refreshes /contacts", async () => {
     const result = await action({ userId: OTHER_ID });
 
@@ -133,12 +138,12 @@ describe.each([
     expect(method).not.toHaveBeenCalled();
   });
 
-  it("a request that no longer exists comes back as a message for the button", async () => {
+  it("nothing left to change comes back as a message for the button", async () => {
     method.mockRejectedValue(new ContactNotFoundError());
 
     const result = await action({ userId: OTHER_ID });
 
-    expect(result).toEqual({ success: false, error: "La solicitud ya no existe" });
+    expect(result).toEqual({ success: false, error: gone });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
