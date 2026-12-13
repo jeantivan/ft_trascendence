@@ -2,7 +2,7 @@
 
 > **Proyecto académico de 42.** Los datos identificativos del responsable y de contacto son ficticios y se utilizan exclusivamente para este ejercicio; no identifican a una empresa real responsable de este servicio.
 
-**Última actualización:** 5 de diciembre de 2026
+**Última actualización:** 13 de diciembre de 2026
 
 ## 1. Quiénes somos
 
@@ -35,7 +35,7 @@ Esta política describe cómo trata tus datos personales **StrideSync** (en adel
 - Tus Contacts (relaciones aceptadas por ambas partes) y los mensajes privados con ellos.
 
 ### Perfil de club
-- Nick y foto: visibles para los Athletes y los Managers de tu club.
+- Nick y foto: visibles para los Athletes y los Managers de tu club. Tu foto la ven además tus Contacts aceptados, aunque no compartan club contigo, y el Admin.
 - Estadísticas (km totales, sesiones completadas, frecuencia semanal): **solo si tú las activas**. Están desactivadas por defecto.
 
 ### Datos técnicos
@@ -68,7 +68,8 @@ El RPE y el Feedback pueden revelar información sobre tu condición física. Lo
 
 | Dato | Quién lo ve |
 |---|---|
-| Nick y foto | Athletes y Managers de tu club |
+| Nick | Athletes y Managers de tu club |
+| Foto | Athletes y Managers de tu club, tus Contacts aceptados y el Admin |
 | Nick y correo | Managers de tu club y de los clubes a los que solicitas entrar |
 | Estadísticas de Club Profile | Athletes y Managers de tu club, solo si las activas |
 | RPE y resultados de tus sesiones | Tú y los Managers de tu club |
