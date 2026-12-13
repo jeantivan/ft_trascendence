@@ -3,10 +3,11 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { lockAccountAndAdmins } from "@/lib/admin/lock-account-and-admins";
 import { decideMessageReports, openReportedConversation } from "@/lib/admin/message-reports";
-import { PrismaMessageReportRepository } from "@/lib/social/message-report-repository";
+import { PrismaMessageReportRepository, type MessageReportRepository } from "@/lib/social/message-report-repository";
 import { EVENT_MESSAGE_DELETED_CHANNEL } from "@/lib/realtime/channels";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/hub";
 import { closeListener, ensureListener } from "@/lib/realtime/listener";
+import { publish } from "@/lib/realtime/publish";
 import { withLockHarness, type Gate } from "../support/lock-harness";
 
 const PREFIX = "admin-message-reports-";
@@ -244,25 +245,48 @@ describe("Integration: decideMessageReports live notice", () => {
     return { admin, orgId: event.orgId, eventId: event.id, messageId: message.id };
   }
 
-  // What the hub hands to the SSE streams about one message
+  // What the hub hands to the SSE streams about one message. flush() waits until everything
+  // announced so far has arrived: pg_notify delivers in commit order, so a sentinel that comes
+  // back means any earlier notice would already be in `received`. No fixed sleep
   async function listenTo(messageId: string) {
     await ensureListener();
-    const received: RealtimeEvent[] = [];
-    const unsubscribe = subscribe((event) => {
-      if (event.payload.messageId === messageId) received.push(event);
+    // The listener looks the recipients up, so the sentinel names a real Event of its own
+    const sentinelEvent = await prisma.event.create({
+      data: {
+        title: "Sentinel",
+        location: "Parque",
+        startsAt: new Date("2030-01-02T10:00:00.000Z"),
+        organization: { create: { name: `${PREFIX}club-${counter++}`, timezone: "Europe/Madrid" } },
+      },
+      select: { id: true, orgId: true },
     });
-    return { received, unsubscribe };
+    const sentinelMessageId = `sentinel-${messageId}`;
+    const received: RealtimeEvent[] = [];
+    let sentinelSeen = false;
+    const unsubscribe = subscribe((event) => {
+      if (event.payload.messageId === sentinelMessageId) sentinelSeen = true;
+      else if (event.payload.messageId === messageId) received.push(event);
+    });
+    async function flush() {
+      sentinelSeen = false;
+      await prisma.$transaction((tx) =>
+        publish(tx, EVENT_MESSAGE_DELETED_CHANNEL, { orgId: sentinelEvent.orgId, eventId: sentinelEvent.id, messageId: sentinelMessageId }),
+      );
+      const deadline = Date.now() + 5000;
+      while (!sentinelSeen) {
+        if (Date.now() > deadline) throw new Error("the sentinel notice never arrived");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    return { received, unsubscribe, flush };
   }
-
-  // pg_notify arrives on commit; a second, later write marks the point after which nothing is expected
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
   it("resolved in an Event chat: announces the deletion with ids only, never the text", async () => {
     const { admin, orgId, eventId, messageId } = await reportedEventMessage();
     const listener = await listenTo(messageId.toString());
     try {
       await decideMessageReports(repository, { adminId: admin, messageId: messageId.toString(), decision: "resolved", now: NOW });
-      await settle();
+      await listener.flush();
 
       expect(listener.received.map((event) => [event.channel, event.payload])).toEqual([
         [EVENT_MESSAGE_DELETED_CHANNEL, { orgId, eventId, messageId: messageId.toString() }],
@@ -273,22 +297,74 @@ describe("Integration: decideMessageReports live notice", () => {
     }
   });
 
-  it("dismissed, a DM, or a message already withdrawn: announces nothing", async () => {
-    const dismissed = await reportedEventMessage();
-    const dm = await reportedMessage();
-    const withdrawn = await reportedEventMessage();
-    await prisma.message.update({ where: { id: withdrawn.messageId }, data: { deletedAt: NOW } });
-    const ids = [dismissed.messageId, dm.messageId, withdrawn.messageId].map((id) => id.toString());
-    const listeners = await Promise.all(ids.map((id) => listenTo(id)));
+  // One case per condition of the notice, so a failure names the one that broke
+  it("dismissed: announces nothing, the message stays", async () => {
+    const { admin, messageId } = await reportedEventMessage();
+    const listener = await listenTo(messageId.toString());
     try {
-      await decideMessageReports(repository, { adminId: dismissed.admin, messageId: ids[0], decision: "dismissed", now: NOW });
-      await decideMessageReports(repository, { adminId: dm.admin, messageId: ids[1], decision: "resolved", now: NOW });
-      await decideMessageReports(repository, { adminId: withdrawn.admin, messageId: ids[2], decision: "resolved", now: NOW });
-      await settle();
+      await decideMessageReports(repository, { adminId: admin, messageId: messageId.toString(), decision: "dismissed", now: NOW });
+      await listener.flush();
 
-      expect(listeners.map((listener) => listener.received)).toEqual([[], [], []]);
+      expect(listener.received).toEqual([]);
     } finally {
-      for (const listener of listeners) listener.unsubscribe();
+      listener.unsubscribe();
+    }
+  });
+
+  it("resolved in a DM: announces nothing (a DM has no live notice)", async () => {
+    const { admin, messageId } = await reportedMessage();
+    const listener = await listenTo(messageId.toString());
+    try {
+      await decideMessageReports(repository, { adminId: admin, messageId: messageId.toString(), decision: "resolved", now: NOW });
+      await listener.flush();
+
+      expect(listener.received).toEqual([]);
+    } finally {
+      listener.unsubscribe();
+    }
+  });
+
+  it("resolved on a message already withdrawn: announces nothing", async () => {
+    const { admin, messageId } = await reportedEventMessage();
+    await prisma.message.update({ where: { id: messageId }, data: { deletedAt: NOW } });
+    const listener = await listenTo(messageId.toString());
+    try {
+      await decideMessageReports(repository, { adminId: admin, messageId: messageId.toString(), decision: "resolved", now: NOW });
+      await listener.flush();
+
+      expect(listener.received).toEqual([]);
+    } finally {
+      listener.unsubscribe();
+    }
+  });
+
+  // The repository runs the real hook, publish included, and then fails: the transaction rolls
+  // back, so pg_notify never fires and nothing else is left behind
+  it("a failure after the notice is published: nothing is announced and nothing is written", async () => {
+    const { admin, messageId } = await reportedEventMessage();
+    const failingAfterHook: MessageReportRepository = {
+      createReport: (...args) => repository.createReport(...args),
+      listPendingReports: () => repository.listPendingReports(),
+      getReportedConversation: (...args) => repository.getReportedConversation(...args),
+      decideReports: (id, adminId, decision, now, afterWrite) =>
+        repository.decideReports(id, adminId, decision, now, async (tx, closed) => {
+          await afterWrite?.(tx, closed);
+          throw new Error("failure after the hook");
+        }),
+    };
+    const listener = await listenTo(messageId.toString());
+    try {
+      await expect(
+        decideMessageReports(failingAfterHook, { adminId: admin, messageId: messageId.toString(), decision: "resolved", now: NOW }),
+      ).rejects.toThrow("failure after the hook");
+      await listener.flush();
+
+      expect(listener.received).toEqual([]);
+      expect((await prisma.message.findUniqueOrThrow({ where: { id: messageId } })).deletedAt).toBeNull();
+      expect(await prisma.messageReport.count({ where: { messageId, status: "pending" } })).toBe(1);
+      expect(await auditRows(admin)).toEqual([]);
+    } finally {
+      listener.unsubscribe();
     }
   });
 });

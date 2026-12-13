@@ -15,7 +15,7 @@ export default async function AdminReportsPage({
   return (
     <div className="flex flex-col gap-6">
       <h1 className="font-heading text-3xl font-semibold">Denuncias</h1>
-      {decided === "resolved" && <Alert variant="success">Mensaje retirado y personas avisadas.</Alert>}
+      {decided === "resolved" && <Alert variant="success">Mensaje retirado y denunciantes avisados.</Alert>}
       {decided === "dismissed" && <Alert variant="success">Denuncias desestimadas y denunciantes avisados.</Alert>}
       <ReportsList rows={rows} />
     </div>
