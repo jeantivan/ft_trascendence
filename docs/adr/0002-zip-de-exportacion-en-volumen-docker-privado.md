@@ -1,6 +1,6 @@
 # ZIP de exportación de datos en un volumen local privado de Docker
 
-El ZIP de la exportación de datos (RGPD art. 15 y 20) se guarda, con un nombre no adivinable, en un **volumen local privado de Docker**, sin almacenamiento externo (MinIO/S3, descartado en el ticket 06). NGINX **no** expone esa carpeta: el ZIP solo sale por `GET /api/gdpr/export/{export_id}/download`, que comprueba sesión del mismo usuario, pertenencia del `export_id` y fecha de caducidad antes de leer el fichero. Se elimina del disco a los 7 días o de inmediato si el usuario borra su cuenta. Se eligió el volumen local porque el equipo ya había descartado el almacenamiento de objetos y el ZIP es temporal y de un solo destinatario.
+El ZIP de la exportación de datos (RGPD art. 15 y 20) se guarda, con un nombre no adivinable, en un **volumen local privado de Docker**, sin almacenamiento externo (MinIO/S3, descartado en el ticket 06). NGINX **no** expone esa carpeta: el ZIP solo sale por `GET /api/gdpr/export/{export_id}/download`, que comprueba sesión del mismo usuario, pertenencia del `export_id` y fecha de caducidad antes de leer el fichero. Se elimina del disco a los 7 días (como máximo 24 horas más tarde del plazo) o de inmediato si el usuario borra su cuenta. Se eligió el volumen local porque el equipo ya había descartado el almacenamiento de objetos y el ZIP es temporal y de un solo destinatario.
 
 ## Considered Options
 

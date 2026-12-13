@@ -9,7 +9,7 @@
 3. Con el OTP correcto se crea la exportación. **Solo puede haber una activa por usuario**: si ya existe una no caducada, se rechaza la petición con ese motivo.
 4. El ZIP se genera en el servidor y se guarda con un nombre no adivinable en un **volumen local privado de Docker** (sin almacenamiento externo, según la decisión de infraestructura del ticket #06). NGINX **no** expone esa carpeta: el ZIP solo sale por el endpoint autenticado de descarga (sección 2).
 5. El servidor envía un email con el enlace de descarga. El email **no contiene datos**, solo el enlace y la fecha de caducidad. Si el email no se puede enviar, la exportación pasa a `failed` y se borra el ZIP (nadie tendría el token). Si el proceso muere entre `ready` y el email, al arrancar la exportación también pasa a `failed`.
-6. El enlace caduca a los **7 días**. Al caducar se borra el ZIP del disco y el registro de la exportación.
+6. El enlace caduca a los **7 días**. Al caducar se borra el ZIP del disco y el registro de la exportación (como máximo 24 horas más tarde del plazo).
 7. Si el usuario borra su cuenta, se borran de inmediato el ZIP pendiente y el registro de la exportación.
 
 Plazo de respuesta (Privacy Policy, sección 9): sin dilación indebida y como máximo un mes. La exportación automática cubre ese plazo; las peticiones de datos que la descarga no incluya se atienden por email.

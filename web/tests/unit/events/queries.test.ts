@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getEventFeedback, getEventsPage } from "@/lib/events/queries";
+import { getEventFeedback, getEventPage, getEventsPage } from "@/lib/events/queries";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireOrgRole } from "@/lib/permissions/require-org-role";
 
@@ -12,6 +12,7 @@ const notFound = vi.hoisted(() => vi.fn());
 const getMyClubs = vi.hoisted(() => vi.fn());
 const listEvents = vi.hoisted(() => vi.fn());
 const getEventForManager = vi.hoisted(() => vi.fn());
+const getEventForMember = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const listTemplateSessions = vi.hoisted(() => vi.fn());
 
@@ -20,7 +21,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ notFound }));
 vi.mock("@/lib/permissions/require-org-role", () => ({ requireOrgRole: vi.fn() }));
 vi.mock("@/lib/events/event-repository", () => ({
-  eventRepository: { findEventOrg, listEvents, getEventForManager },
+  eventRepository: { findEventOrg, listEvents, getEventForManager, getEventForMember },
   listTemplateSessions,
 }));
 vi.mock("@/lib/events/feedback-repository", () => ({
@@ -282,5 +283,234 @@ describe("getEventsPage", () => {
 
     expect(listEvents).toHaveBeenCalled();
     expect(getEventForManager).not.toHaveBeenCalled();
+  });
+});
+
+describe("getEventPage", () => {
+  // What getEventForMember returns: the shared fields and the reader's own Spot Request
+  const MEMBER_VIEW = {
+    id: EVENT_ID,
+    orgId: ORG_ID,
+    title: "Series en pista",
+    location: "Pista municipal",
+    startsAt: new Date("2026-12-12T09:00:00.000Z"),
+    sessionId: null,
+    cancelledAt: null,
+    approvedCount: 1,
+    mySpotRequest: null,
+  };
+
+  // What getEventForManager returns: the shared fields and who asked, with their nick
+  const MANAGER_VIEW = {
+    id: EVENT_ID,
+    orgId: ORG_ID,
+    title: "Series en pista",
+    location: "Pista municipal",
+    startsAt: new Date("2026-12-12T09:00:00.000Z"),
+    sessionId: null,
+    cancelledAt: null,
+    approvedCount: 1,
+    spotRequests: [
+      { athleteId: "athlete-1", nick: "Tres", status: "pending", createdAt: new Date("2026-12-01T10:00:00.000Z") },
+    ],
+  };
+
+  // The page's now, fixed so started can be checked at its edge
+  const NOW = new Date("2026-12-09T10:00:00.000Z");
+  const ONE_MS_LATER = new Date(NOW.getTime() + 1);
+
+  beforeEach(() => {
+    // Only Date: setTimeout and the Promises keep working
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    getEventForMember.mockResolvedValue(MEMBER_VIEW);
+    getEventForManager.mockResolvedValue(MANAGER_VIEW);
+    listTemplateSessions.mockResolvedValue([]);
+    // The Event's club exists, in Madrid, unless a test says otherwise
+    findOrganization.mockResolvedValue({
+      id: ORG_ID,
+      name: "Club",
+      description: null,
+      timezone: "Europe/Madrid",
+      deleteAt: null,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // event.readAttendees is only the Manager's
+  it("gives the Manager the read with who asked for a spot", async () => {
+    const result = await getEventPage(EVENT_ID);
+
+    expect(getEventForManager).toHaveBeenCalledWith(ORG_ID, EVENT_ID);
+    expect(getEventForMember).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ role: "manager", event: MANAGER_VIEW });
+  });
+
+  // getEventForManager is the only read with nicks: the Athlete sees how many, never who (#2)
+  it("gives the Athlete the member read with the session's id, never the Manager's", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
+
+    const result = await getEventPage(EVENT_ID);
+
+    // The club comes from the Event, never from the page
+    expect(findEventOrg).toHaveBeenCalledWith(EVENT_ID);
+    expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["event.read"], expect.anything());
+    expect(getEventForMember).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id);
+    expect(getEventForManager).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ role: "athlete", event: MEMBER_VIEW });
+  });
+
+  it("gives the Manager the Event's Feedback section", async () => {
+    const athletes = [{ athleteId: "athlete-1", athleteNick: "Tres", feedback: null }];
+    getFeedbackForManager.mockResolvedValue({ ok: true, athletes });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(result).toMatchObject({ feedback: { role: "manager", ok: true, athletes } });
+  });
+
+  it("gives the Athlete the Feedback they received", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
+    const feedback = [
+      { id: "feedback-1", eventId: EVENT_ID, managerNick: "Uno", body: "Buen ritmo", createdAt: new Date() },
+    ];
+    getFeedbackForAthlete.mockResolvedValue(feedback);
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(result).toMatchObject({ feedback: { role: "athlete", feedback } });
+  });
+
+  // feedback.read leaves the Admin out: for an Admin outside the club, getOrgRole answers
+  // not-member and the 404 would take the whole page down
+  it("gives an Admin outside the club the page without Feedback", async () => {
+    // As getOrgRole: "admin" only in the rows that include it; elsewhere, not a member
+    vi.mocked(requireOrgRole).mockImplementation(async (_orgId, roles) => {
+      if (roles.includes("admin")) {
+        return { user: ADMIN, role: "admin" };
+      }
+      throw new NotFoundSignal();
+    });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(result).toMatchObject({ role: "admin", event: MEMBER_VIEW });
+    expect(result).not.toHaveProperty("feedback");
+    expect(getFeedbackForManager).not.toHaveBeenCalled();
+    expect(getFeedbackForAthlete).not.toHaveBeenCalled();
+  });
+
+  // The actions treat an Event as started from startsAt equal to now (startsAt <= now): the
+  // page hides the buttons the actions would reject. Each role returns from its own branch
+  it.each([
+    { role: "manager", user: MANAGER, when: "at now", startsAt: NOW, started: true },
+    { role: "manager", user: MANAGER, when: "1 ms after now", startsAt: ONE_MS_LATER, started: false },
+    { role: "athlete", user: ATHLETE, when: "at now", startsAt: NOW, started: true },
+    { role: "athlete", user: ATHLETE, when: "1 ms after now", startsAt: ONE_MS_LATER, started: false },
+    { role: "admin", user: ADMIN, when: "at now", startsAt: NOW, started: true },
+    { role: "admin", user: ADMIN, when: "1 ms after now", startsAt: ONE_MS_LATER, started: false },
+  ] as const)("gives the $role started: $started for an Event starting $when", async (row) => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: row.user, role: row.role });
+    getEventForMember.mockResolvedValue({ ...MEMBER_VIEW, startsAt: row.startsAt });
+    getEventForManager.mockResolvedValue({ ...MANAGER_VIEW, startsAt: row.startsAt });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(result).toMatchObject({ started: row.started });
+  });
+
+  // A zone other than the default one: the page writes the time on the club's clock
+  it("gives the time zone of the Event's club", async () => {
+    findOrganization.mockResolvedValue({
+      id: ORG_ID,
+      name: "Club",
+      description: null,
+      timezone: "America/Bogota",
+      deleteAt: null,
+    });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(findOrganization).toHaveBeenCalledWith(ORG_ID);
+    expect(result).toMatchObject({ timezone: "America/Bogota" });
+  });
+
+  it("turns a club deleted after the permission check into notFound()", async () => {
+    findOrganization.mockResolvedValue(null);
+
+    await expect(getEventPage(EVENT_ID)).rejects.toThrow(NotFoundSignal);
+  });
+
+  // Each role reads the Event from its own branch
+  it.each([
+    { role: "manager", user: MANAGER },
+    { role: "athlete", user: ATHLETE },
+  ] as const)("turns an Event deleted after the permission check into notFound() for the $role", async (row) => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: row.user, role: row.role });
+    getEventForManager.mockResolvedValue(null);
+    getEventForMember.mockResolvedValue(null);
+
+    await expect(getEventPage(EVENT_ID)).rejects.toThrow(NotFoundSignal);
+  });
+
+  it("reads nothing when the permission check rejects", async () => {
+    vi.mocked(requireOrgRole).mockRejectedValue(new NotFoundSignal());
+
+    await expect(getEventPage(EVENT_ID)).rejects.toThrow(NotFoundSignal);
+    expect(getEventForManager).not.toHaveBeenCalled();
+    expect(getEventForMember).not.toHaveBeenCalled();
+    expect(findOrganization).not.toHaveBeenCalled();
+    expect(getFeedbackForManager).not.toHaveBeenCalled();
+    expect(getFeedbackForAthlete).not.toHaveBeenCalled();
+  });
+
+  // The edit form (#350). NOW is 9 Dec 11:00 in Madrid (UTC+1): the club's today starts at
+  // 8 Dec 23:00 UTC
+  it("gives the Manager the Template Sessions plus the Event's own, and the form's initial values", async () => {
+    getEventForManager.mockResolvedValue({ ...MANAGER_VIEW, sessionId: "session-1" });
+    // Before the club's today: it comes only because it is the Event's own
+    listTemplateSessions.mockResolvedValue([
+      { id: "session-1", scheduledAt: new Date("2026-12-01T23:00:00.000Z"), sessionType: "rodaje", groupName: "Grupo Norte" },
+    ]);
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(listTemplateSessions).toHaveBeenCalledWith(ORG_ID, new Date("2026-12-08T23:00:00.000Z"), "session-1");
+    expect(result).toMatchObject({
+      templateSessions: [{ id: "session-1", label: "mié 2 dic · Rodaje · Grupo Norte" }],
+      // startsAt is 12 Dec 09:00 UTC: 10:00 on the club's clock
+      initial: {
+        title: "Series en pista",
+        location: "Pista municipal",
+        startsAt: "2026-12-12T10:00",
+        sessionId: "session-1",
+      },
+    });
+  });
+
+  it("gives the Manager of an Event without Session no includeId and an empty sessionId", async () => {
+    const result = await getEventPage(EVENT_ID);
+
+    expect(listTemplateSessions).toHaveBeenCalledWith(ORG_ID, new Date("2026-12-08T23:00:00.000Z"), undefined);
+    // "" is the selector's "Sin Template Session": a <select> holds only strings
+    expect(result).toMatchObject({ templateSessions: [], initial: { sessionId: "" } });
+  });
+
+  // session.read lets the Athlete see only their own Sessions (#2): the club's Template Sessions
+  // would reach their browser with the page's data, even if no form shows them
+  it.each([
+    { role: "athlete", user: ATHLETE },
+    { role: "admin", user: ADMIN },
+  ] as const)("gives the $role no Template Sessions nor form values, and does not read them", async (row) => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: row.user, role: row.role });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(listTemplateSessions).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty("templateSessions");
+    expect(result).not.toHaveProperty("initial");
   });
 });

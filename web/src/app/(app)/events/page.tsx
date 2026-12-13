@@ -1,13 +1,14 @@
 import { ClubSelector } from "@/components/club/ClubSelector";
-import { CreateEventForm } from "@/components/events/CreateEventForm";
 import { EventCard } from "@/components/events/EventCard";
+import { EventForm } from "@/components/events/EventForm";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { EventMemberView } from "@/lib/events/contracts";
 import { getEventsPage } from "@/lib/events/queries";
 import type { OrgRole } from "@/lib/permissions/org-role";
 
-// One of the two sections. started: true in Pasados, so their cards have no spot buttons.
+// One of the two sections. started: true in Pasados: no spot buttons, and the label of spotBadge.
 // The sections come from getEventsPage with one now, so the page decides it, not each card.
 // nextId: the card that glows, or null in Pasados
 function EventSection({
@@ -102,7 +103,12 @@ export default async function EventsPage({
           {/* Above the sections. Only the Manager creates Events (event.write); the action
               checks it again on the server, this only hides the form */}
           {data.role === "manager" && (
-            <CreateEventForm orgId={data.activeClub.orgId} templateSessions={data.templateSessions} />
+            <Card as="section" aria-labelledby="create-event-heading" className="flex flex-col gap-4">
+              <h2 id="create-event-heading" className="font-heading text-headline-md text-text-primary">
+                Crear Event
+              </h2>
+              <EventForm mode="create" orgId={data.activeClub.orgId} templateSessions={data.templateSessions} />
+            </Card>
           )}
           <EventSection
             id="upcoming"

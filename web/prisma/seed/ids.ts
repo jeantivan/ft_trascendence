@@ -40,3 +40,7 @@ export const MESSAGE_1_ID = BigInt(910001);
 export const MESSAGE_2_ID = BigInt(910002);
 export const MESSAGE_3_ID = BigInt(910003);
 export const MESSAGE_4_ID = BigInt(910004);
+
+// Demo Contacts (#154): a third Athlete in Iniciación, so two Athletes share a
+// Group (Flow 7 of #238). Next free number after the users (21 to 24)
+export const ATHLETE_3_ID = "00000000-0000-4000-8000-000000000025";
