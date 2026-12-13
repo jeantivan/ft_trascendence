@@ -31,6 +31,11 @@ export const EVENT_DELETED = "event_deleted";
 export const FEEDBACK_RECEIVED = "feedback_received";
 export const CONTACT_REQUEST_CREATED = "contact_request_created";
 export const CONTACT_REQUEST_ACCEPTED = "contact_request_accepted";
+// The Admin's decision on a reported message (#105): the reporters are told either way,
+// the author only when the message is withdrawn
+export const MESSAGE_REPORT_DISMISSED = "message_report_dismissed";
+export const MESSAGE_REPORT_RESOLVED = "message_report_resolved";
+export const MESSAGE_WITHDRAWN = "message_withdrawn";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -72,6 +77,16 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [FEEDBACK_RECEIVED]: { text: "Tienes un nuevo Feedback", mandatory: false },
   [CONTACT_REQUEST_CREATED]: { text: "Tienes una nueva solicitud de contacto", mandatory: false },
   [CONTACT_REQUEST_ACCEPTED]: { text: "Se ha aceptado tu solicitud de contacto", mandatory: false },
+  [MESSAGE_REPORT_DISMISSED]: { text: "Hemos revisado tu denuncia y no hemos retirado el mensaje", mandatory: false },
+  [MESSAGE_REPORT_RESOLVED]: { text: "Hemos revisado tu denuncia y hemos retirado el mensaje", mandatory: false },
+  // A legal notice (Terms 7 and 8): the decision, the rule and how to appeal. The text never
+  // carries the message, only the type does the work (I1)
+  [MESSAGE_WITHDRAWN]: {
+    text:
+      "Hemos retirado un mensaje tuyo tras una denuncia, por incumplir el apartado 7 de los Términos (Conducta y denuncias). " +
+      "Si no estás de acuerdo, escribe a legal@stridesync.fit en un máximo de 72 horas laborables",
+    mandatory: true,
+  },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

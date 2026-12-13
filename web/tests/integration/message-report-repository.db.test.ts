@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PrismaMessageReportRepository, type ReportedChat } from "@/lib/social/message-report-repository";
 import {
@@ -109,6 +110,22 @@ describe("PrismaMessageReportRepository", () => {
     await repository.createReport(messageId, reporter, "harassment", NOW);
     return { author, reporter, messageId };
   }
+
+  it("what the hooks write with their tx rolls back with a failure", async () => {
+    const { messageId } = await reportedMessage();
+    const admin = await createUser("admin");
+    const write = async (tx: Prisma.TransactionClient) => {
+      await tx.auditLog.create({
+        data: { actorId: admin, actorRole: "admin", action: "read", resource: "message", resourceId: messageId.toString() },
+      });
+      throw new Error("boom");
+    };
+
+    await expect(repository.getReportedConversation(messageId, write)).rejects.toThrow("boom");
+    await expect(repository.decideReports(messageId, admin, "dismissed", NOW, write)).rejects.toThrow("boom");
+
+    expect(await prisma.auditLog.count({ where: { actorId: admin } })).toBe(0);
+  });
 
   it("deleting the message deletes its reports (Cascade)", async () => {
     const { messageId } = await reportedMessage();

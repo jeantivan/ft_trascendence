@@ -11,6 +11,8 @@ import {
   type AccountActionResult,
   type UpdateNickResult,
 } from "@/lib/admin/accounts";
+import { decideMessageReports } from "@/lib/admin/message-reports";
+import { PrismaMessageReportRepository, type ReportDecision } from "@/lib/social/message-report-repository";
 import { requireAdmin } from "@/lib/permissions/require-admin";
 import { prisma } from "@/lib/prisma";
 
@@ -86,4 +88,27 @@ export async function deleteAccountAction(_prevState: unknown, formData: FormDat
   if (!result.ok) return redrawPanelIfStale(result);
   revalidatePath("/admin/accounts", "layout");
   redirect("/admin/accounts?deleted=1");
+}
+
+// The Admin's decision on a reported message (#105): two actions, like block and unblock, so
+// the form never sends the decision. Decided: back to the list, which says so. Not through
+// (not-found, or another Admin decided first): the page is drawn again and the form shows it
+async function decideReport(formData: FormData, decision: ReportDecision) {
+  const admin = await requireAdmin();
+  const result = await decideMessageReports(new PrismaMessageReportRepository(prisma), {
+    adminId: admin.id,
+    messageId: textField(formData, "messageId"),
+    decision,
+  });
+  revalidatePath("/admin/reports", "layout");
+  if (result.ok) redirect(`/admin/reports?decided=${decision}`);
+  return result;
+}
+
+export async function dismissReportAction(_prevState: unknown, formData: FormData) {
+  return decideReport(formData, "dismissed");
+}
+
+export async function withdrawMessageAction(_prevState: unknown, formData: FormData) {
+  return decideReport(formData, "resolved");
 }

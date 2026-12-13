@@ -1,4 +1,10 @@
 import { getAccount, listAccounts, type AccountDetail, type AccountsPage } from "@/lib/admin/accounts";
+import { listMessageReports, openReportedConversation } from "@/lib/admin/message-reports";
+import {
+  PrismaMessageReportRepository,
+  type PendingReportRow,
+  type ReportedConversation,
+} from "@/lib/social/message-report-repository";
 import { requireAdmin } from "@/lib/permissions/require-admin";
 import { prisma } from "@/lib/prisma";
 
@@ -30,4 +36,18 @@ export async function getAccountForAdmin(
   const admin = await requireAdmin();
   const account = await getAccount(prisma, accountId);
   return account && { ...account, isSelf: account.id === admin.id };
+}
+
+// Reported messages (#105). The pending list: one row per message
+export async function getPendingReportsForAdmin(): Promise<PendingReportRow[]> {
+  await requireAdmin();
+  return listMessageReports(new PrismaMessageReportRepository(prisma));
+}
+
+// Opening a report reads the whole conversation, so it leaves one audit row per author in it
+// (ADR 0003): every time the page is drawn, also on a refresh. null when the message does not
+// exist, has no pending report or the id is malformed (the page shows a 404)
+export async function getReportedConversationForAdmin(messageId: string): Promise<ReportedConversation | null> {
+  const admin = await requireAdmin();
+  return openReportedConversation(new PrismaMessageReportRepository(prisma), { adminId: admin.id, messageId });
 }
