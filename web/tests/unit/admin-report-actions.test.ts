@@ -67,14 +67,14 @@ describe("Admin report actions (#105)", () => {
   });
 
   it.each([["already-decided"], ["not-found"]] as const)(
-    "%s: the page is drawn again, no redirect, and the form gets the result",
+    "%s: nothing is revalidated (the page would 404), no redirect, and the form gets the result",
     async (reason) => {
       vi.mocked(decideMessageReports).mockResolvedValue({ ok: false, reason });
 
       const result = await withdrawMessageAction(null, formWith({ messageId: "7" }));
 
       expect(result).toEqual({ ok: false, reason });
-      expect(revalidatePath).toHaveBeenCalledWith("/admin/reports", "layout");
+      expect(revalidatePath).not.toHaveBeenCalled();
       expect(redirect).not.toHaveBeenCalled();
     },
   );

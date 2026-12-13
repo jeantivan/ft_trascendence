@@ -92,7 +92,8 @@ export async function deleteAccountAction(_prevState: unknown, formData: FormDat
 
 // The Admin's decision on a reported message (#105): two actions, like block and unblock, so
 // the form never sends the decision. Decided: back to the list, which says so. Not through
-// (not-found, or another Admin decided first): the page is drawn again and the form shows it
+// (not-found, or another Admin decided first): the form shows it. Nothing is revalidated then:
+// drawing the page again would find no pending report and give a 404 instead of that message
 async function decideReport(formData: FormData, decision: ReportDecision) {
   const admin = await requireAdmin();
   const result = await decideMessageReports(new PrismaMessageReportRepository(prisma), {
@@ -100,9 +101,9 @@ async function decideReport(formData: FormData, decision: ReportDecision) {
     messageId: textField(formData, "messageId"),
     decision,
   });
+  if (!result.ok) return result;
   revalidatePath("/admin/reports", "layout");
-  if (result.ok) redirect(`/admin/reports?decided=${decision}`);
-  return result;
+  redirect(`/admin/reports?decided=${decision}`);
 }
 
 export async function dismissReportAction(_prevState: unknown, formData: FormData) {
