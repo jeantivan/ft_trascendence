@@ -77,6 +77,7 @@ export type DashboardPageParams = {
   orgId?: string | string[];
   athleteId?: string | string[];
   referenceDate?: Date;
+  loadManagerMetrics?: boolean;
 };
 
 export type ClubDashboardMetricsOptions = {
@@ -381,6 +382,20 @@ export async function getDashboardPageData(
   const activeClub = clubs.find((club) => normalizeId(club.id) === normalizeId(activeOrgId));
   if (!activeClub) {
     notFound();
+  }
+
+  if (checked.role === "manager" && params?.loadManagerMetrics === false) {
+    return {
+      status: "manager",
+      clubs,
+      activeClub,
+      role: "manager",
+      orgId: normalizeId(activeClub.id),
+      athletes: [],
+      selectedAthlete: null,
+      hasHealthConsent: false,
+      evolution: null,
+    };
   }
 
   const metrics = await loadRoleDashboardMetrics({

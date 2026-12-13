@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccountsPageForAdmin } from "@/lib/admin/queries";
+import { getDashboardPageData } from "@/lib/analytics/dashboard-queries";
 import { getTrainingPageData } from "@/lib/training/queries";
 
 // SSR module (#49): the pages below read their data on the server before they render.
@@ -14,6 +15,7 @@ import { getTrainingPageData } from "@/lib/training/queries";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/admin/queries", () => ({ getAccountsPageForAdmin: vi.fn() }));
+vi.mock("@/lib/analytics/dashboard-queries", () => ({ getDashboardPageData: vi.fn() }));
 vi.mock("@/lib/training/queries", () => ({ getTrainingPageData: vi.fn() }));
 vi.mock("@/lib/training/actions", () => ({
   createTrainingTemplateAction: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock("@/lib/training/actions", () => ({
 }));
 
 import AdminAccountsPage from "@/app/(app)/admin/accounts/page";
+import DashboardPage from "@/app/(app)/dashboard/page";
 import TrainingPage from "@/app/(app)/training/page";
 
 // The markup of a page component rendered on the server, before any JavaScript runs in the browser
@@ -139,5 +142,53 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Retiro Trail");
     expect(html).toContain("Trail Medio");
     expect(html).toContain("8 km");
+  });
+
+  it("/dashboard renders Athlete KPIs, Volume Alert, RPE, and 6-week evolution on the server", async () => {
+    const club = {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Retiro Trail",
+      role: "athlete" as const,
+      timezone: "Europe/Madrid",
+    };
+    const weeks = [
+      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: 5.0 },
+      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: 5.5 },
+      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: 6.0 },
+      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: 6.5 },
+      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: 6.2 },
+      { weekStart: "2026-11-23", volumeMeters: 31200, completedSessionsCount: 4, averageRpe: 7.4 },
+    ];
+
+    vi.mocked(getDashboardPageData).mockResolvedValue({
+      status: "athlete",
+      clubs: [club],
+      activeClub: club,
+      role: "athlete",
+      orgId: club.id,
+      athleteId: "ath-ssr-1",
+      hasHealthConsent: true,
+      evolution: {
+        weeks,
+        currentWeek: { ...weeks[5] },
+        weeklyFrequency: 2.8,
+        volumeTrend: {
+          currentWeekMeters: 31200,
+          previousWeekMeters: 24000,
+          deltaPercent: 30,
+          volumeAlertTriggered: true,
+        },
+      },
+    });
+
+    const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Retiro Trail");
+    expect(html).toContain("31,2 km");
+    expect(html).toContain("Volume Alert");
+    expect(html).toContain("+30%");
+    expect(html).toContain("RPE 7");
+    expect(html).toContain("Evolución de volumen (6 semanas)");
+    expect(html).toContain("Detalle semanal");
   });
 });

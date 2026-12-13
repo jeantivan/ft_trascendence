@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { ErrorNavButton } from "@/components/ErrorNavButton";
 import { ErrorPage } from "@/components/ErrorPage";
 
 export default function NotFound() {
@@ -10,12 +10,12 @@ export default function NotFound() {
       description="La sesión, ruta o enlace al que intentas acceder no existe o ha cambiado de recorrido."
       tone="volt"
     >
-      <Button href="/dashboard">
+      <ErrorNavButton href="/dashboard">
         Volver al Dashboard
-      </Button>
-      <Button href="/events" variant="ghost">
+      </ErrorNavButton>
+      <ErrorNavButton href="/events" variant="ghost">
         Ver próximos Events
-      </Button>
+      </ErrorNavButton>
     </ErrorPage>
   );
 }

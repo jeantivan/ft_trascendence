@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/Button";
+import { ErrorNavButton } from "@/components/ErrorNavButton";
 import { ErrorPage } from "@/components/ErrorPage";
 
 export default function Forbidden() {
@@ -10,9 +10,9 @@ export default function Forbidden() {
       description="Tu cuenta no tiene acceso a esta página."
       tone="amber"
     >
-      <Button href="/dashboard">
+      <ErrorNavButton href="/dashboard">
         Volver al Dashboard
-      </Button>
+      </ErrorNavButton>
     </ErrorPage>
   );
 }
