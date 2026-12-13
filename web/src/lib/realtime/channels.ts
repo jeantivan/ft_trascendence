@@ -4,3 +4,8 @@
 
 // Number of approved Spot Requests of an Event (#336): every current member of its club
 export const EVENT_ATTENDEES_CHANNEL = "event_attendees_updated";
+
+// A message of an Event's chat was posted or deleted (#337): Managers of the club and
+// its admitted Athletes. Only ids: each tab asks for the text, and that read checks access
+export const EVENT_MESSAGE_CREATED_CHANNEL = "event_message_created";
+export const EVENT_MESSAGE_DELETED_CHANNEL = "event_message_deleted";

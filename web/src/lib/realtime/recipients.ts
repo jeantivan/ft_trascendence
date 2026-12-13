@@ -1,7 +1,11 @@
 // Decides whether an SSE stream gets an event (ADR 0001).
 
 import { prisma } from "@/lib/prisma";
-import { EVENT_ATTENDEES_CHANNEL } from "@/lib/realtime/channels";
+import {
+  EVENT_ATTENDEES_CHANNEL,
+  EVENT_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_DELETED_CHANNEL,
+} from "@/lib/realtime/channels";
 import type { CanReceive, RealtimeEvent } from "@/lib/realtime/hub";
 
 // Who gets an event, looked up in the database when it is delivered (ADR 0001), so
@@ -24,6 +28,32 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
       }
       const members = await prisma.membership.findMany({
         where: { orgId, user: { blockedAt: null } },
+        select: { userId: true },
+      });
+      const ids = new Set(members.map((member) => member.userId));
+      return (userId) => ids.has(userId);
+    }
+    case EVENT_MESSAGE_CREATED_CHANNEL:
+    case EVENT_MESSAGE_DELETED_CHANNEL: {
+      // Current members of the club who are its Managers, or Athletes admitted to the
+      // Event now (answer a of #147). Who withdrew reads the history but is not told live
+      const { orgId, eventId } = event.payload;
+      if (typeof orgId !== "string" || typeof eventId !== "string") {
+        return () => false;
+      }
+      const members = await prisma.membership.findMany({
+        where: {
+          orgId,
+          user: { blockedAt: null },
+          OR: [
+            { role: "manager" },
+            {
+              user: {
+                conversationParticipants: { some: { removedAt: null, conversation: { eventId } } },
+              },
+            },
+          ],
+        },
         select: { userId: true },
       });
       const ids = new Set(members.map((member) => member.userId));

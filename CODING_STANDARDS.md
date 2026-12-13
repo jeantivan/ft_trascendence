@@ -5,6 +5,7 @@ Criterios de revisión para `code-review` (las comprobaciones mecánicas viven e
 ## Separación de capas
 
 - **Repositorios** (`*Repository`, `Prisma*Repository`, `InMemory*Repository`): solo acceso a datos y transacciones; no comprueban permisos de usuario.
+  - Excepción: `EventChatRepository` (`web/src/lib/events/chat-repository.ts`, #337) comprueba el acceso al chat del Event (`chatAccess`) dentro de su transacción y bajo bloqueo, para que la regla se cumpla en el momento de escribir el mensaje (regla 4 del #238). Las Server Actions siguen comprobando antes el rol con `requireOrgRole`; viven en `chat-actions.ts` y se prueban en `chat-actions.test.ts`.
 - **Servicios** (`*Service`): validan entrada, comprueban membresía y rol vigente en base de datos y aplican las reglas de dominio.
 - **Server Actions** (`web/src/lib/<modulo>/actions.ts`): validan rol en la entrada con `requireOrgRole` / `requireAuth` / `requireAdmin` (fuera de `try/catch`), eligen el permiso de `ORG_ROLES` que coincide con el alcance de la acción y traducen errores de dominio a señales de Next.js (`notFound()`, `forbidden()`) o `{ success: false, error }`.
 - **Tests de acciones**: toda Server Action añadida o modificada en `web/src/lib/<modulo>/actions.ts` debe quedar cubierta en `web/tests/unit/<modulo>/actions.test.ts`.
