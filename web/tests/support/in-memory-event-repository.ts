@@ -27,8 +27,8 @@ import {
 import { normalizeId } from "@/lib/org/schemas";
 import type { NewSession } from "./event-repository-contract";
 
-// notify asks for the transaction, and memory has none. Nothing checks this cast when
-// it runs: it works only because the tests' fake notify never looks at it
+// notify and publishEventAttendees ask for the transaction, and memory has none. Nothing
+// checks this cast when it runs: it works only because the tests' fakes never look at it
 const NO_TX = {} as Prisma.TransactionClient;
 
 // Postgres compares uuids case-insensitively and returns them in lower case; a Map and
@@ -376,14 +376,19 @@ export class InMemoryEventRepository implements EventRepository {
     if (request.status === "withdrawn") {
       return { ok: true, changed: false };
     }
-    // An approved Athlete leaves the chat, as in Prisma: the row stays with
-    // removedAt. Read before changing status, which is what says it was approved
+    // Read before changing status, which is what says it was approved
+    const wasApproved = request.status === "approved";
+    // An approved Athlete leaves the chat, as in Prisma: the row stays with removedAt
     const participant = this.chatParticipants.get(`${eventId}/${athleteId}`);
-    if (request.status === "approved" && participant !== undefined) {
+    if (wasApproved && participant !== undefined) {
       participant.removedAt = now;
     }
     // get gives a reference to the object in the Map: this changes the stored one
     request.status = "withdrawn";
+    // One attendee less, after the change, as in Prisma. A pending one was never counted
+    if (wasApproved) {
+      await this.deps.publishEventAttendees(NO_TX, orgId, eventId);
+    }
     return { ok: true, changed: true };
   }
 
@@ -425,6 +430,8 @@ export class InMemoryEventRepository implements EventRepository {
     request.status = "approved";
     // set and not get: a new row, or the old one made active again
     this.chatParticipants.set(key, { removedAt: null });
+    // One more attendee, after the change, as in Prisma
+    await this.deps.publishEventAttendees(NO_TX, orgId, eventId);
     await this.deps.notify(NO_TX, {
       userId: athleteId,
       type: EVENT_SPOT_APPROVED,
@@ -517,6 +524,8 @@ export class InMemoryEventRepository implements EventRepository {
     if (participant !== undefined) {
       participant.removedAt = now;
     }
+    // One attendee less, after the change, as in Prisma
+    await this.deps.publishEventAttendees(NO_TX, orgId, eventId);
     await this.deps.notify(NO_TX, {
       userId: athleteId,
       type: EVENT_SPOT_EXPELLED,

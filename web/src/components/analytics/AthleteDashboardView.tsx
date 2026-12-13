@@ -42,8 +42,8 @@ export function AthleteDashboardView({
         <>
           <EmptyState
             icon="run"
-            title="Aún no tienes sesiones registradas"
-            description="Registra tu primera sesión completada en Entrenamiento para ver tu volumen semanal, tus sesiones y tu evolución a 6 semanas."
+            title="No tienes sesiones completadas en las últimas 6 semanas"
+            description="Completa o registra una sesión en Entrenamiento para ver tu volumen semanal, tus sesiones y tu evolución a 6 semanas."
             action={<Button href={trainingHref}>Ir a Entrenamiento</Button>}
           />
           {!hasHealthConsent && (

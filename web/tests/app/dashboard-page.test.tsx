@@ -191,7 +191,7 @@ describe("/dashboard page", () => {
     expect(within(table).queryByRole("columnheader", { name: /rpe medio/i })).toBeNull();
   });
 
-  it("muestra estado vacío con enlace a /training cuando el Athlete no tiene sesiones registradas", async () => {
+  it("muestra estado vacío con enlace a /training cuando el Athlete no tiene sesiones completadas en las últimas 6 semanas", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "athlete",
       clubs: [CLUB_1],
@@ -206,7 +206,7 @@ describe("/dashboard page", () => {
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
     expect(
-      screen.getByRole("heading", { name: /aún no tienes sesiones registradas/i }),
+      screen.getByRole("heading", { name: /no tienes sesiones completadas en las últimas 6 semanas/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /ir a entrenamiento/i })).toHaveAttribute(
       "href",

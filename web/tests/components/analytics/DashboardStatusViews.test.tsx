@@ -10,6 +10,10 @@ describe("AdminDashboardView", () => {
     render(<AdminDashboardView />);
 
     expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/lista y ficha de cuentas.*nick.*bloquea o desbloquea.*rol global/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/crea cuentas nuevas/i)).toBeNull();
     expect(screen.getByRole("link", { name: "Gestionar cuentas" })).toHaveAttribute(
       "href",
       "/admin/accounts",

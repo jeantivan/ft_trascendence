@@ -1,0 +1,96 @@
+import type { Prisma } from "@/generated/prisma/client";
+import { normalizeId } from "@/lib/org/schemas";
+import { orderedPair } from "@/lib/social/contact-pair";
+import type { CreatePendingContactResult, ContactRepository } from "@/lib/social/contact-repository";
+import type { ContactRow } from "./contact-repository-contract";
+import { IN_MEMORY_TX_TOKEN } from "./in-memory-training-repository";
+
+// ContactRepository for tests, without a database. Same rules as the Prisma one:
+// both run the same contract (contact-repository-contract.ts). Ids are lower-cased
+// first, as Postgres compares uuids without case
+export class InMemoryContactRepository implements ContactRepository {
+  // "orgId/userId", like the primary key of memberships
+  private memberships = new Set<string>();
+  // "groupId/userId", like the primary key of group_members
+  private groupMembers = new Set<string>();
+  // Contacts by "userA/userB", the pair already ordered
+  private contacts = new Map<string, ContactRow>();
+
+  async isInAnyClub(userId: string): Promise<boolean> {
+    const id = normalizeId(userId);
+    for (const key of this.memberships) {
+      if (key.endsWith("/" + id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async shareAGroup(u1: string, u2: string): Promise<boolean> {
+    const a = normalizeId(u1);
+    const b = normalizeId(u2);
+    const groupsOfU1 = new Set<string>();
+    for (const key of this.groupMembers) {
+      const [groupId, userId] = key.split("/");
+      if (userId === a) {
+        groupsOfU1.add(groupId);
+      }
+    }
+    for (const key of this.groupMembers) {
+      const [groupId, userId] = key.split("/");
+      if (userId === b && groupsOfU1.has(groupId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async createPending(requesterId: string,
+    targetId: string,
+  afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<CreatePendingContactResult> {
+    const { userA, userB } = orderedPair(requesterId, targetId);
+    const key = `${userA}/${userB}`;
+    if (this.contacts.has(key)) {
+      return { ok: false, reason: "already-exists" };
+    }
+    this.contacts.set( key, {
+      userA,
+      userB,
+      status: "pending",
+      requestedBy: normalizeId(requesterId),
+    });
+    try {
+      await afterWrite?.(IN_MEMORY_TX_TOKEN);
+    } catch (error) {
+      this.contacts.delete(key);
+      throw error;
+    }
+    return { ok: true };
+  }
+
+  // ----- Only for the tests: what the database would already hold -----
+
+  joinClub(orgId: string, userId: string): void {
+    this.memberships.add(`${normalizeId(orgId)}/${normalizeId(userId)}`);
+  }
+
+  joinGroup(groupId: string, userId: string): void {
+    this.groupMembers.add(`${normalizeId(groupId)}/${normalizeId(userId)}`);
+  }
+
+  findContact(u1: string, u2: string): ContactRow | null {
+    const { userA, userB } = orderedPair(u1, u2);
+    return this.contacts.get(`${userA}/${userB}`) ?? null;
+  }
+
+  addAcceptedContact(requesterId: string, targetId: string): void {
+    const { userA, userB } = orderedPair(requesterId, targetId);
+    this.contacts.set(`${userA}/${userB}`, {
+      userA,
+      userB,
+      status: "accepted",
+      requestedBy: normalizeId(requesterId),
+    });
+  }
+}
