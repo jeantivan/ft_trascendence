@@ -19,7 +19,8 @@ export function AdminDashboardView() {
             <h2 className="font-heading text-headline-sm text-text-primary">Gestión de cuentas</h2>
           </div>
           <p className="text-body-md text-text-secondary">
-            Crea cuentas nuevas, revisa el estado de acceso y gestiona los usuarios de StrideSync.
+            Consulta la lista y ficha de cuentas, cambia el nick, bloquea o desbloquea el acceso,
+            borra cuentas y cambia el rol global.
           </p>
           <Button href="/admin/accounts" className="mt-auto self-start">
             Gestionar cuentas
