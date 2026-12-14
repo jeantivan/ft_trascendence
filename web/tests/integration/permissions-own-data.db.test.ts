@@ -16,6 +16,8 @@ import {
   updatePrivacyAction,
   withdrawHealthConsentAction,
 } from "@/lib/user/actions";
+import { issueOtp } from "@/lib/gdpr/otp";
+import { PrismaOtpRepository } from "@/lib/gdpr/prisma-otp-repository";
 import { prisma } from "@/lib/prisma";
 import { createWorld, destroyWorld, signInAs, type PermissionWorld } from "../support/permission-world";
 
@@ -325,5 +327,70 @@ describe("Permissions: deleting an account", () => {
     expect(result.success).toBe(false);
     expect(await prisma.user.findUnique({ where: { id: world.otherAthleteA.id } })).not.toBeNull();
     expect(await prisma.user.findUnique({ where: { id: world.athleteA.id } })).not.toBeNull();
+  });
+
+  // The code is issued the way requestDeleteCode does, minus the email: no SMTP needed
+  async function codeFor(user: { id: string }, now = new Date()): Promise<string> {
+    const issued = await issueOtp(user.id, "delete_account", new PrismaOtpRepository(prisma), now);
+    if (!issued.issued) throw new Error("code not issued");
+    return issued.code;
+  }
+  const exists = async (id: string) => (await prisma.user.findUnique({ where: { id } })) !== null;
+
+  it("deleteAccountAction with the user's own valid code deletes that account and nobody else's", async () => {
+    const code = await codeFor(world.athleteA);
+    signInAs(world.athleteA);
+
+    const result = await deleteAccountAction(null, form({ code }));
+
+    expect(result.success).toBe(true);
+    expect(await exists(world.athleteA.id)).toBe(false);
+    expect(await exists(world.otherAthleteA.id)).toBe(true);
+    expect(await exists(world.managerA.id)).toBe(true);
+  });
+
+  it("deleteAccountAction refuses a valid code that was issued to someone else", async () => {
+    const theirCode = await codeFor(world.otherAthleteA);
+    signInAs(world.athleteA);
+
+    const result = await deleteAccountAction(null, form({ code: theirCode }));
+
+    expect(result.success).toBe(false);
+    expect(await exists(world.athleteA.id)).toBe(true);
+    expect(await exists(world.otherAthleteA.id)).toBe(true);
+  });
+
+  it("deleteAccountAction refuses an expired code", async () => {
+    const code = await codeFor(world.athleteA, new Date(Date.now() - 3_600_000));
+    signInAs(world.athleteA);
+
+    const result = await deleteAccountAction(null, form({ code }));
+
+    expect(result.success).toBe(false);
+    expect(await exists(world.athleteA.id)).toBe(true);
+  });
+
+  it("deleteAccountAction refuses a code that was already used", async () => {
+    const code = await codeFor(world.athleteA);
+    await prisma.emailOtpCode.updateMany({ where: { userId: world.athleteA.id }, data: { consumedAt: new Date() } });
+    signInAs(world.athleteA);
+
+    const result = await deleteAccountAction(null, form({ code }));
+
+    expect(result.success).toBe(false);
+    expect(await exists(world.athleteA.id)).toBe(true);
+  });
+
+  it("deleteAccountAction does not delete the last Admin, even with a valid code", async () => {
+    const code = await codeFor(world.admin);
+    signInAs(world.admin);
+
+    const result = await deleteAccountAction(null, form({ code }));
+
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringContaining("último Admin"),
+    });
+    expect(await exists(world.admin.id)).toBe(true);
   });
 });
