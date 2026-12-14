@@ -28,6 +28,17 @@ vi.mock("@/auth", async () => ({
   ...(await import("../support/permission-world")).authMock,
   signOut: async () => undefined,
 }));
+// The only other fake: the SMTP transport. Nothing is sent; each message is kept to read it
+const mail = vi.hoisted(() => ({
+  sent: [] as Array<{ to: string; subject: string; text: string }>,
+  smtpConfigured: true,
+}));
+vi.mock("@/lib/mail/smtp-mail-sender", () => ({
+  createSmtpMailSender: () => {
+    if (!mail.smtpConfigured) throw new Error("SMTP is not configured");
+    return { send: async (message: { to: string; subject: string; text: string }) => void mail.sent.push(message) };
+  },
+}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string): never => {
@@ -392,5 +403,60 @@ describe("Permissions: deleting an account", () => {
       error: expect.stringContaining("último Admin"),
     });
     expect(await exists(world.admin.id)).toBe(true);
+  });
+
+  describe("requestDeleteCodeAction", () => {
+    beforeEach(() => {
+      mail.sent.length = 0;
+      mail.smtpConfigured = true;
+    });
+    const codesOf = (userId: string) =>
+      prisma.emailOtpCode.count({ where: { userId, purpose: "delete_account" } });
+
+    it("emails the code only to the session user's own address and stores one code for them", async () => {
+      signInAs(world.athleteA);
+
+      const result = await requestDeleteCodeAction();
+
+      expect(result).toEqual({ success: true });
+      expect(mail.sent).toHaveLength(1);
+      expect(mail.sent[0].to).toBe(`${PREFIX}athlete-a@example.com`);
+      expect(await codesOf(world.athleteA.id)).toBe(1);
+      expect(await codesOf(world.otherAthleteA.id)).toBe(0);
+    });
+
+    it("the emailed code deletes the account of whoever asked for it", async () => {
+      signInAs(world.athleteA);
+      await requestDeleteCodeAction();
+      const code = mail.sent[0].text.match(/\b\d{6}\b/)?.[0] ?? "";
+
+      const result = await deleteAccountAction(null, form({ code }));
+
+      expect(result.success).toBe(true);
+      expect(await prisma.user.findUnique({ where: { id: world.athleteA.id } })).toBeNull();
+      expect(await prisma.user.findUnique({ where: { id: world.otherAthleteA.id } })).not.toBeNull();
+    });
+
+    it("answers a second request inside the cooldown without sending another email", async () => {
+      signInAs(world.athleteA);
+      await requestDeleteCodeAction();
+
+      const second = await requestDeleteCodeAction();
+
+      expect(second.success).toBe(false);
+      expect(mail.sent).toHaveLength(1);
+      expect(await codesOf(world.athleteA.id)).toBe(1);
+    });
+
+    it("issues no code when SMTP is not configured", async () => {
+      mail.smtpConfigured = false;
+      signInAs(world.athleteA);
+
+      const result = await requestDeleteCodeAction();
+
+      expect(result.success).toBe(false);
+      expect(mail.sent).toHaveLength(0);
+      expect(await codesOf(world.athleteA.id)).toBe(0);
+    });
   });
 });
