@@ -56,6 +56,10 @@ export class PrismaContactRepository implements ContactRepository {
 
   // One conditional UPDATE: two accepts at once cannot both see the row pending
   // (Postgres locks it, the second one re-reads it as accepted and updates 0 rows)
+  // Known limit (#238): locks contacts, then (through notify's insert) the requester's
+  // users row; deleteLockedAccount locks users, then contacts (cascade). If the requester
+  // deletes their account at the same instant, Postgres aborts one of the two with a
+  // deadlock error (40P01): no data is lost, and retrying gives the right answer
   async acceptPending(
     requesterId: string,
     targetId: string,
