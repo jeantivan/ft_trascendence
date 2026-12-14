@@ -219,6 +219,70 @@ describe("Integration: decideMessageReports", () => {
     }
     expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled"]);
   });
+
+  it("the decision starts first with adminId < reporterId and deletion follows: no deadlock", async () => {
+    const [admin, reporter] = [await createUser("u1"), await createUser("u2")].sort();
+    await prisma.user.update({ where: { id: admin }, data: { roleGlobal: "admin" } });
+    const author = await createUser("autora");
+    const conversation = await prisma.conversation.create({
+      data: { kind: "dm", participants: { create: [{ userId: author }, { userId: reporter }] } },
+    });
+    conversationIds.push(conversation.id);
+    const message = await prisma.message.create({
+      data: { conversationId: conversation.id, authorId: author, body: "Insulto", createdAt: NOW },
+    });
+    await repository.createReport(message.id, reporter, "harassment", NOW);
+
+    const outcomes = await withLockHarness(async (harness) => {
+      const decisionClient = harness.client("decision", { transactionTimeoutMs: 15_000 });
+      let letFinishDecision!: () => void;
+      const mayFinishDecision = new Promise<void>((resolve) => (letFinishDecision = resolve));
+      let reportPid!: (pid: number) => void;
+      const locked = new Promise<number>((resolve) => (reportPid = resolve));
+      const deciding = harness.track(
+        new PrismaMessageReportRepository(decisionClient.db).decideReports(
+          message.id,
+          admin,
+          "resolved",
+          NOW,
+          async (tx) => {
+            const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+            reportPid(pid);
+            await mayFinishDecision;
+          },
+        ),
+      );
+      try {
+        const gate: Gate = {
+          pid: await Promise.race([locked, deciding.then(() => Promise.reject(new Error("decision ended early")))]),
+          applicationName: decisionClient.applicationName,
+          release: letFinishDecision,
+          failure: () => undefined,
+        };
+        const deletionClient = harness.client("deletion", { transactionTimeoutMs: 15_000 });
+        const deleting = harness.track(
+          deletionClient.db.$transaction(async (tx) => {
+            await lockAccountAndAdmins(tx, reporter);
+            await tx.user.delete({ where: { id: reporter } });
+          }),
+        );
+        // deletion locks adminId (< reporterId) first in lockAccountAndAdmins and waits for decision's FOR KEY SHARE
+        await harness.waitUntilWaiting(gate, [{ name: "deletion", client: deletionClient, queryFragment: "FROM users" }]);
+
+        letFinishDecision();
+        return await Promise.allSettled([deciding, deleting]);
+      } finally {
+        letFinishDecision();
+      }
+    });
+
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected") {
+        expect(String(outcome.reason)).not.toMatch(/deadlock|40P01/i);
+      }
+    }
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled"]);
+  });
 });
 
 // The live notice of a withdrawal (#337): open chats of the Event stop showing the text

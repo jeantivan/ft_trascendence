@@ -297,21 +297,20 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
       if (total === 0) {
         return { ok: false, reason: "not-found" };
       }
-      // Users first (ADR 0004). Account deletion locks the user row and then detaches it from its
-      // reports and messages (SetNull); the notices below need those same user rows. So the
-      // reporters and the author are locked here, in id order, before any report or message row.
+      // Users first (ADR 0004). Account deletion locks the user row (and every Admin) and then
+      // detaches it from its reports and messages (SetNull); the UPDATE writes resolved_by_id
+      // and the notices below need those user rows. So the reporters, the author and the deciding
+      // Admin are locked here, in id order, before any report or message row.
       // Known limit: a report made after this read has its reporter unlocked
       const pending = await tx.messageReport.findMany({
         where: { messageId, status: "pending" },
         select: { reporterId: true },
       });
       const message = await tx.message.findUnique({ where: { id: messageId }, select: { authorId: true } });
-      const userIds = new Set<string>();
+      const userIds = new Set<string>([adminId]);
       for (const report of pending) if (report.reporterId !== null) userIds.add(report.reporterId);
       if (message?.authorId) userIds.add(message.authorId);
-      if (userIds.size > 0) {
-        await tx.$queryRaw`SELECT id FROM users WHERE id = ANY(${[...userIds]}::uuid[]) ORDER BY id FOR KEY SHARE`;
-      }
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ANY(${[...userIds]}::uuid[]) ORDER BY id FOR KEY SHARE`;
       // Conditional update (#238): only rows still pending. If two Admins decide
       // at once, the second waits for the first one's row locks, reads the
       // rows again, finds none pending and gets already-decided.
