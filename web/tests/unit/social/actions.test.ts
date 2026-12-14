@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireAuth } from "@/lib/permissions/require-auth";
-import { requestContactAction } from "@/lib/social/actions";
+import {
+  acceptContactAction,
+  cancelContactAction,
+  rejectContactAction,
+  requestContactAction,
+} from "@/lib/social/actions";
 import {
   ContactAlreadyExistsError,
   ContactForbiddenError,
@@ -10,6 +15,9 @@ import {
 // A fake service: these tests check what the action passes and what it does
 // with the answer. The rules themselves are contact-service.test.ts's job
 const request = vi.hoisted(() => vi.fn());
+const accept = vi.hoisted(() => vi.fn());
+const reject = vi.hoisted(() => vi.fn());
+const cancel = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn());
 const forbidden = vi.hoisted(() => vi.fn());
@@ -20,6 +28,9 @@ vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/social/contact-service", () => ({
   ContactService: class {
     request = request;
+    accept = accept;
+    reject = reject;
+    cancel = cancel;
   },
 }));
 
@@ -35,6 +46,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(requireAuth).mockResolvedValue(ME);
   request.mockResolvedValue(undefined);
+  accept.mockResolvedValue(undefined);
+  reject.mockResolvedValue(undefined);
+  cancel.mockResolvedValue(undefined);
   notFound.mockImplementation(() => {
     throw new NotFoundSignal();
   });
@@ -90,5 +104,47 @@ describe("requestContactAction", () => {
     request.mockRejectedValue(new Error("database down"));
 
     await expect(requestContactAction({ targetId: OTHER_ID })).rejects.toThrow("database down");
+  });
+});
+
+// The three answers to a request share the same door: one table, the same tests
+describe.each([
+  { name: "acceptContactAction", action: acceptContactAction, method: accept },
+  { name: "rejectContactAction", action: rejectContactAction, method: reject },
+  { name: "cancelContactAction", action: cancelContactAction, method: cancel },
+])("$name", ({ action, method }) => {
+  it("acts as the session's user on the other user's request and refreshes /contacts", async () => {
+    const result = await action({ userId: OTHER_ID });
+
+    expect(result).toEqual({ success: true });
+    expect(method).toHaveBeenCalledWith(ME.id, OTHER_ID);
+    expect(revalidatePath).toHaveBeenCalledWith("/contacts");
+  });
+
+  it("without a session, requireAuth redirects and nothing changes", async () => {
+    vi.mocked(requireAuth).mockRejectedValue(new RedirectSignal());
+
+    await expect(action({ userId: OTHER_ID })).rejects.toBeInstanceOf(RedirectSignal);
+    expect(method).not.toHaveBeenCalled();
+  });
+
+  it("an id that is not a uuid is a 404", async () => {
+    await expect(action({ userId: "not-an-id" })).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(method).not.toHaveBeenCalled();
+  });
+
+  it("a request that no longer exists comes back as a message for the button", async () => {
+    method.mockRejectedValue(new ContactNotFoundError());
+
+    const result = await action({ userId: OTHER_ID });
+
+    expect(result).toEqual({ success: false, error: "La solicitud ya no existe" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("an unexpected error is not hidden", async () => {
+    method.mockRejectedValue(new Error("database down"));
+
+    await expect(action({ userId: OTHER_ID })).rejects.toThrow("database down");
   });
 });

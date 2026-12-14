@@ -1,7 +1,11 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { normalizeId } from "@/lib/org/schemas";
 import { orderedPair } from "@/lib/social/contact-pair";
-import type { CreatePendingContactResult, ContactRepository } from "@/lib/social/contact-repository";
+import type {
+  ChangePendingContactResult,
+  CreatePendingContactResult,
+  ContactRepository,
+} from "@/lib/social/contact-repository";
 import type { ContactRow } from "./contact-repository-contract";
 import { IN_MEMORY_TX_TOKEN } from "./in-memory-training-repository";
 
@@ -67,6 +71,43 @@ export class InMemoryContactRepository implements ContactRepository {
       throw error;
     }
     return { ok: true };
+  }
+
+  async acceptPending(
+    requesterId: string,
+    targetId: string,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<ChangePendingContactResult> {
+    const row = this.findPending(requesterId, targetId);
+    if (row === null) {
+      return { ok: false, reason: "not-found" };
+    }
+    row.status = "accepted";
+    try {
+      await afterWrite?.(IN_MEMORY_TX_TOKEN);
+    } catch (error) {
+      row.status = "pending";
+      throw error;
+    }
+    return { ok: true };
+  }
+
+  async deletePending(requesterId: string, targetId: string): Promise<ChangePendingContactResult> {
+    const row = this.findPending(requesterId, targetId);
+    if (row === null) {
+      return { ok: false, reason: "not-found" };
+    }
+    this.contacts.delete(`${row.userA}/${row.userB}`);
+    return { ok: true };
+  }
+
+  // Like the WHERE of the Prisma version: the pair, still pending, asked by requesterId
+  private findPending(requesterId: string, targetId: string): ContactRow | null {
+    const row = this.findContact(requesterId, targetId);
+    if (row === null || row.status !== "pending" || row.requestedBy !== normalizeId(requesterId)) {
+      return null;
+    }
+    return row;
   }
 
   // ----- Only for the tests: what the database would already hold -----

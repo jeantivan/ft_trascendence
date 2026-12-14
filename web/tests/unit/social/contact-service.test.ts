@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONTACT_REQUEST_CREATED } from "@/lib/notifications/catalog";
+import { CONTACT_REQUEST_ACCEPTED, CONTACT_REQUEST_CREATED } from "@/lib/notifications/catalog";
 import type { NotifyInput } from "@/lib/notifications/notify";
 import { ContactService } from "@/lib/social/contact-service";
 import {
@@ -94,5 +94,102 @@ describe("ContactService.request", () => {
 
     await expect(service.request(ME, OTHER)).rejects.toThrow("notify failed");
     expect(repo.findContact(ME, OTHER)).toBeNull();
+  });
+});
+
+describe("ContactService.accept", () => {
+  it("the target accepts and the requester is notified with only the accepter's id", async () => {
+    const { repo, service, sent } = setup();
+    await repo.createPending(OTHER, ME);
+
+    await service.accept(ME, OTHER);
+
+    expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "accepted", requestedBy: OTHER });
+    expect(sent).toEqual([
+      { userId: OTHER, type: CONTACT_REQUEST_ACCEPTED, payload: { accepterId: ME } },
+    ]);
+  });
+
+  it("the requester accepting their own request gets ContactNotFoundError (404)", async () => {
+    const { repo, service, sent } = setup();
+    await repo.createPending(ME, OTHER);
+
+    await expect(service.accept(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "pending" });
+    expect(sent).toEqual([]);
+  });
+
+  it("accepting twice gets ContactNotFoundError (404) and notifies once", async () => {
+    const { repo, service, sent } = setup();
+    await repo.createPending(OTHER, ME);
+    await service.accept(ME, OTHER);
+
+    await expect(service.accept(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("accepting yourself gets ContactNotFoundError (404)", async () => {
+    const { service } = setup();
+
+    await expect(service.accept(ME, ME)).rejects.toBeInstanceOf(ContactNotFoundError);
+  });
+
+  it("if notify fails, the request stays pending", async () => {
+    const repo = new InMemoryContactRepository();
+    await repo.createPending(OTHER, ME);
+    const service = new ContactService(repo, async () => {
+      throw new Error("notify failed");
+    });
+
+    await expect(service.accept(ME, OTHER)).rejects.toThrow("notify failed");
+    expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "pending" });
+  });
+});
+
+describe("ContactService.reject", () => {
+  it("the target rejects: the request is deleted and nobody is notified", async () => {
+    const { repo, service, sent } = setup();
+    await repo.createPending(OTHER, ME);
+
+    await service.reject(ME, OTHER);
+
+    expect(repo.findContact(ME, OTHER)).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("the requester cannot reject their own request: ContactNotFoundError (404)", async () => {
+    const { repo, service } = setup();
+    await repo.createPending(ME, OTHER);
+
+    await expect(service.reject(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(repo.findContact(ME, OTHER)).not.toBeNull();
+  });
+});
+
+describe("ContactService.cancel", () => {
+  it("the requester cancels: the request is deleted and nobody is notified", async () => {
+    const { repo, service, sent } = setup();
+    await repo.createPending(ME, OTHER);
+
+    await service.cancel(ME, OTHER);
+
+    expect(repo.findContact(ME, OTHER)).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("the target cannot cancel a request they received: ContactNotFoundError (404)", async () => {
+    const { repo, service } = setup();
+    await repo.createPending(OTHER, ME);
+
+    await expect(service.cancel(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(repo.findContact(ME, OTHER)).not.toBeNull();
+  });
+
+  it("cancelling an accepted Contact gets ContactNotFoundError (404) and keeps it", async () => {
+    const { repo, service } = setup();
+    repo.addAcceptedContact(ME, OTHER);
+
+    await expect(service.cancel(ME, OTHER)).rejects.toBeInstanceOf(ContactNotFoundError);
+    expect(repo.findContact(ME, OTHER)).toMatchObject({ status: "accepted" });
   });
 });
