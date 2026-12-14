@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteAccountAction } from "@/lib/gdpr/actions";
+import { deleteAccountAction, requestDeleteCodeAction } from "@/lib/gdpr/actions";
 import {
   answerInvitationAction,
   requestToJoinAction,
@@ -10,7 +10,9 @@ import { getOwnSessionLogAction, listOwnSessionLogsAction } from "@/lib/training
 import {
   giveHealthConsentAction,
   purgeHealthDataAction,
+  updateEmailAction,
   updateNickAction,
+  updatePasswordAction,
   updatePrivacyAction,
   withdrawHealthConsentAction,
 } from "@/lib/user/actions";
@@ -108,10 +110,13 @@ const OWN_ACTIONS: Array<[string, () => Promise<unknown>]> = [
   ["getOwnSessionLogAction", () => getOwnSessionLogAction(world.clubA.id, world.clubA.id)],
   ["listOwnSessionLogsAction", () => listOwnSessionLogsAction()],
   ["updateNickAction", () => updateNickAction(null, form({ nick: "someone-else" }))],
+  ["updateEmailAction", () => updateEmailAction(null, form({ email: "someone-else@example.com" }))],
+  ["updatePasswordAction", () => updatePasswordAction(null, form({ newPassword: "x", confirmPassword: "x" }))],
   ["updatePrivacyAction", () => updatePrivacyAction({ statsPublic: true })],
   ["giveHealthConsentAction", () => giveHealthConsentAction()],
   ["withdrawHealthConsentAction", () => withdrawHealthConsentAction()],
   ["purgeHealthDataAction", () => purgeHealthDataAction()],
+  ["requestDeleteCodeAction", () => requestDeleteCodeAction()],
   ["deleteAccountAction", () => deleteAccountAction(null, form({ code: "123456" }))],
 ];
 
