@@ -353,6 +353,37 @@ describe("PrismaFeedbackRepository.createFeedback and a consent withdrawal at th
   });
 });
 
+// ADR 0004 (#389): users, then events. Sending a message to the Event's chat (#386) locks the
+// Athlete's row and then the Event: with the Event first, the two would wait for each other (40P01)
+describe("PrismaFeedbackRepository.createFeedback and the lock order of ADR 0004", () => {
+  it("waits for the Athlete's row without holding the Event", async () => {
+    const { managerId, athleteId, eventId } = await createScene();
+
+    const [result, free] = await withLockHarness(async (harness) => {
+      // G takes the Athlete's row as the chat does (FOR SHARE), which stops a FOR UPDATE
+      const gate = await harness.holdLock("athlete-row", async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${athleteId}::uuid FOR SHARE`;
+      });
+      const client = harness.client("feedback");
+      const creating = harness.track(
+        new PrismaFeedbackRepository(client.db, fakeDeps).createFeedback(managerId, { eventId, athleteId, body: BODY }, NOW),
+      );
+      await harness.waitUntilWaiting(gate, [{ name: "createFeedback", client, queryFragment: "SELECT health_consent_at" }]);
+
+      // The chat's next lock gets the Event at once. NOWAIT fails (55P03) instead of
+      // waiting if createFeedback already holds it
+      const events = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM events WHERE id = ${eventId}::uuid FOR NO KEY UPDATE NOWAIT`;
+
+      gate.release();
+      return Promise.all([creating, events]);
+    });
+
+    expect(free).toEqual([{ id: eventId }]);
+    expect(result).toEqual({ ok: true, feedbackId: expect.any(String) });
+  });
+});
+
 describe("Feedback when its Event is deleted", () => {
   // The Events already started, so deleting them tells nobody: the real notify is never called
   const events = new PrismaEventRepository(prisma);
