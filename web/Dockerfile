@@ -39,6 +39,10 @@ CMD ["sh", "-c", "npx prisma generate && { npx prisma db seed || echo 'SEED FAIL
 FROM deps AS migrate
 COPY --chown=node:node . .
 RUN npx prisma generate
+# Same as dev and runner: migrate mounts uploads for make seed (#395), so /data/uploads
+# must exist and belong to node before the volume is initialized
+USER root
+RUN mkdir -p /data/uploads/avatars && chown -R node:node /data/uploads
 USER node
 CMD ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/initial-admin.ts"]
 
