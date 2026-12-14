@@ -15,6 +15,7 @@ const getEventForManager = vi.hoisted(() => vi.fn());
 const getEventForMember = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const listTemplateSessions = vi.hoisted(() => vi.fn());
+const hasPendingReports = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
@@ -33,6 +34,10 @@ vi.mock("@/lib/org/queries", () => ({ getMyClubs }));
 vi.mock("@/lib/org/organization-repository", () => ({
   organizationRepository: { findById: findOrganization },
 }));
+// Whether the Event's chat has a pending report: its answer is checked against Postgres in
+// has-pending-reports.db.test.ts. The client is only passed through
+vi.mock("@/lib/social/has-pending-reports", () => ({ hasPendingReports }));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -326,6 +331,7 @@ describe("getEventPage", () => {
     getEventForMember.mockResolvedValue(MEMBER_VIEW);
     getEventForManager.mockResolvedValue(MANAGER_VIEW);
     listTemplateSessions.mockResolvedValue([]);
+    hasPendingReports.mockResolvedValue(false);
     // The Event's club exists, in Madrid, unless a test says otherwise
     findOrganization.mockResolvedValue({
       id: ORG_ID,
@@ -512,5 +518,29 @@ describe("getEventPage", () => {
     expect(listTemplateSessions).not.toHaveBeenCalled();
     expect(result).not.toHaveProperty("templateSessions");
     expect(result).not.toHaveProperty("initial");
+  });
+
+  // The page shows the warning when "Borrar Event" is pressed, without the modal (#352)
+  it.each([true, false])("gives the Manager pendingReports: %s, from the Event's chat", async (pending) => {
+    hasPendingReports.mockResolvedValue(pending);
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(hasPendingReports).toHaveBeenCalledWith(expect.anything(), EVENT_ID);
+    expect(result).toMatchObject({ role: "manager", pendingReports: pending });
+  });
+
+  // Only the Manager has the button: a report in the chat is the Admin's to review, not
+  // something every member's page carries
+  it.each([
+    { role: "athlete", user: ATHLETE },
+    { role: "admin", user: ADMIN },
+  ] as const)("does not ask about pending reports for the $role", async (row) => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: row.user, role: row.role });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(hasPendingReports).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty("pendingReports");
   });
 });

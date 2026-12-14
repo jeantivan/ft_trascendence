@@ -12,6 +12,7 @@ import {
 import { notify as realNotify } from "@/lib/notifications/notify";
 import { normalizeId } from "@/lib/org/schemas";
 import { prisma } from "@/lib/prisma";
+import { hasPendingReports as realHasPendingReports } from "@/lib/social/has-pending-reports";
 import type { EventManagerView, EventMemberView } from "./contracts";
 import { publishEventAttendees as realPublishEventAttendees } from "./publish-event-attendees";
 
@@ -22,6 +23,8 @@ export interface EventDependencies {
   notify: typeof realNotify;
   // Announces the Event's number of attendees to the club, live (#351)
   publishEventAttendees: typeof realPublishEventAttendees;
+  // Whether the Event's chat has a pending report, which blocks its deletion (#352)
+  hasPendingReports: typeof realHasPendingReports;
 }
 
 // What the repository receives to create or edit an Event: already validated by
@@ -123,7 +126,10 @@ export type DeleteEventActor = { kind: "manager" } | { kind: "admin"; adminId: s
 export type DeleteEventResult =
   | { ok: true }
   // Does not exist or is from another club
-  | { ok: false; reason: "not-found" };
+  | { ok: false; reason: "not-found" }
+  // Its chat has a pending report: the Admin must decide it first, or the
+  // cascade would delete the reported message (#352). The 409 of #156
+  | { ok: false; reason: "pending-reports" };
 
 // Event and its chat (#231). It does not know roles: the caller checks the
 // permission first (requireOrgRole / requireOrgResource). Every operation takes
@@ -151,8 +157,9 @@ export interface EventRepository {
   // still { ok: true, changed: false }
   cancelEvent(orgId: string, eventId: string, now: Date): Promise<CancelEventResult>;
 
-  // At any moment, started or cancelled too: now never stops the deletion. Its chat
-  // and Spot Requests go with it; its Feedback stays, without the Event
+  // At any moment, started or cancelled too: now never stops the deletion, a pending
+  // report in its chat does (#352). Its chat and Spot Requests go with it; its Feedback
+  // stays, without the Event
   deleteEvent(
     orgId: string,
     eventId: string,
@@ -283,6 +290,7 @@ export class PrismaEventRepository implements EventRepository {
     private readonly deps: EventDependencies = {
       notify: realNotify,
       publishEventAttendees: realPublishEventAttendees,
+      hasPendingReports: realHasPendingReports,
     },
   ) {}
 
@@ -455,6 +463,13 @@ export class PrismaEventRepository implements EventRepository {
       if (event === null) {
         // A deletion that did not happen is not audited
         return { ok: false, reason: "not-found" };
+      }
+      // For everyone, the Admin too, and at any time (#352). Before the notifications
+      // and the audit: a refused deletion tells nobody and is not audited.
+      // Known limit (#238): a report created after this check goes with the chat in the
+      // cascade (see hasPendingReports)
+      if (await this.deps.hasPendingReports(tx, eventId)) {
+        return { ok: false, reason: "pending-reports" };
       }
       // Only an Event still to come and not cancelled is told: once it started (startsAt
       // <= now, as in cancelEvent) its deletion changes nothing for the Athletes, and the

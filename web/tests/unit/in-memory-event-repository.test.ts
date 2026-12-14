@@ -11,6 +11,8 @@ runEventRepositoryContract("in memory", () => {
   const sent: NotifyInput[] = [];
   // What the fake publishEventAttendees received, the same way
   const published: { orgId: string; eventId: string }[] = [];
+  // The Events the fake hasPendingReports answers true for, filled by addPendingReport
+  const pendingReports = new Set<string>();
   const repo = new InMemoryEventRepository({
     notify: async (_tx, input) => {
       sent.push(input);
@@ -19,10 +21,14 @@ runEventRepositoryContract("in memory", () => {
     publishEventAttendees: async (_tx, orgId, eventId) => {
       published.push({ orgId, eventId });
     },
+    hasPendingReports: async (_tx, eventId) => pendingReports.has(eventId),
   });
   return {
     sent: () => sent,
     published: () => published,
+    addPendingReport: (eventId) => {
+      pendingReports.add(eventId);
+    },
     repo,
     createClub: async () => randomUUID(),
     addManager: async (orgId) => repo.addManager(orgId),

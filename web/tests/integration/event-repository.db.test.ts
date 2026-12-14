@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
-import type { SpotRequestStatus } from "@/generated/prisma/enums";
+import type { MessageReportStatus, SpotRequestStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import { listTemplateSessions, PrismaEventRepository } from "@/lib/events/event-repository";
 import { publishEventAttendees } from "@/lib/events/publish-event-attendees";
 import { withdrawMemberSpots } from "@/lib/events/withdraw-member-spots";
 import { notify, type NotifyInput } from "@/lib/notifications/notify";
+import { hasPendingReports } from "@/lib/social/has-pending-reports";
 import { closeListener, ensureListener } from "@/lib/realtime/listener";
 import {
   eventIdOf,
@@ -42,6 +43,8 @@ const DATA = {
 const sentNotifications: NotifyInput[] = [];
 // What the fake publishEventAttendees received, emptied the same way
 const publishedEvents: { orgId: string; eventId: string }[] = [];
+// The Events the fake hasPendingReports answers true for, emptied the same way
+const pendingReportEvents = new Set<string>();
 const repository = new PrismaEventRepository(prisma, {
   // Records the call instead of writing to notifications. null: what the real one
   // returns when it sends nothing; the repository does not look at it
@@ -53,6 +56,8 @@ const repository = new PrismaEventRepository(prisma, {
   publishEventAttendees: async (_tx, orgId, eventId) => {
     publishedEvents.push({ orgId, eventId });
   },
+  // Answers from the Set instead of reading the reports: the real one is tested below
+  hasPendingReports: async (_tx, eventId) => pendingReportEvents.has(eventId),
 });
 let count = 0;
 
@@ -133,6 +138,7 @@ afterEach(async () => {
   vi.mocked(recordAdminAction).mockReset();
   sentNotifications.length = 0;
   publishedEvents.length = 0;
+  pendingReportEvents.clear();
   // audit_log has no foreign key to users: its rows stay behind unless deleted by actor
   const users = await prisma.user.findMany({
     where: { email: { startsWith: PREFIX } },
@@ -161,6 +167,9 @@ runEventRepositoryContract("Prisma", () => ({
   chatParticipant,
   sent: () => sentNotifications,
   published: () => publishedEvents,
+  addPendingReport: (eventId) => {
+    pendingReportEvents.add(eventId);
+  },
 }));
 
 // What the contract cannot see: the interface has no read for an Event's chat
@@ -347,6 +356,52 @@ describe("PrismaEventRepository.deleteEvent", () => {
     });
     expect(feedback).toEqual({ body: FEEDBACK_BODY, eventId: null });
   });
+
+  // What the contract cannot see: real reports, read by the real hasPendingReports (#352)
+  describe("with the real hasPendingReports", () => {
+    // The real dependencies, as in production
+    const realRepository = new PrismaEventRepository(prisma);
+
+    // A message in the Event's chat and one report of it with that status. No reporter:
+    // a report whose reporter deleted the account counts the same (#156)
+    async function addReport(eventId: string, status: MessageReportStatus) {
+      const chat = await prisma.conversation.findUniqueOrThrow({ where: { eventId } });
+      const message = await prisma.message.create({ data: { conversationId: chat.id, body: "hola" } });
+      const report = await prisma.messageReport.create({
+        data: { messageId: message.id, reason: "spam", status },
+      });
+      return { chatId: chat.id, reportId: report.id };
+    }
+
+    it("an Event with a pending report is pending-reports and keeps its chat and the report", async () => {
+      const orgId = await createClub();
+      const managerId = await addMember(orgId, "manager");
+      const eventId = eventIdOf(await realRepository.createEvent(orgId, managerId, DATA, NOW));
+      const { chatId, reportId } = await addReport(eventId, "pending");
+
+      const result = await realRepository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
+
+      expect(result).toEqual({ ok: false, reason: "pending-reports" });
+      await expect(realRepository.findEventOrg(eventId)).resolves.toEqual({ id: eventId, orgId });
+      await expect(prisma.conversation.count({ where: { id: chatId } })).resolves.toBe(1);
+      await expect(
+        prisma.messageReport.count({ where: { id: reportId, status: "pending" } }),
+      ).resolves.toBe(1);
+    });
+
+    it("an Event whose reports are all decided is deleted", async () => {
+      const orgId = await createClub();
+      const managerId = await addMember(orgId, "manager");
+      const eventId = eventIdOf(await realRepository.createEvent(orgId, managerId, DATA, NOW));
+      await addReport(eventId, "dismissed");
+      await addReport(eventId, "resolved");
+
+      const result = await realRepository.deleteEvent(orgId, eventId, { kind: "manager" }, NOW);
+
+      expect(result).toEqual({ ok: true });
+      await expect(realRepository.findEventOrg(eventId)).resolves.toBeNull();
+    });
+  });
 });
 
 // What the contract cannot see: a failure halfway, which needs a Postgres trigger
@@ -405,6 +460,7 @@ describe("PrismaEventRepository when notify fails", () => {
       throw new Error("notify failed");
     },
     publishEventAttendees,
+    hasPendingReports,
   });
 
   it("approveSpot leaves the request pending, nobody in the chat and no notification", async () => {
@@ -491,6 +547,7 @@ describe("PrismaEventRepository announces the number of attendees", () => {
       announcedBeforeFailing.push(eventId);
       await publishEventAttendees(tx, orgId, eventId);
     },
+    hasPendingReports,
   });
   let listener: ReturnType<typeof listenToAttendees> | undefined;
 

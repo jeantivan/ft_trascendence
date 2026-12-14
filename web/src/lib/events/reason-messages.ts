@@ -3,8 +3,8 @@
 // the Feedback reasons too
 
 // The reasons that reach the form as a text: the Event and Spot Request ones agreed
-// with the team (#347), the Feedback ones in #348. Record needs every key: a reason
-// without its text does not compile
+// with the team (#347), the Feedback ones in #348, pending-reports in #352. Record
+// needs every key: a reason without its text does not compile
 export type MessageReason =
   | "starts-in-the-past"
   | "invalid-session"
@@ -18,7 +18,8 @@ export type MessageReason =
   | "not-approved"
   | "not-member"
   | "no-consent"
-  | "duplicate";
+  | "duplicate"
+  | "pending-reports";
 
 // The three reasons about the Athlete share one text: the Manager does not learn from
 // it that the Athlete withdrew their health consent
@@ -39,4 +40,7 @@ export const REASON_MESSAGES: Record<MessageReason, string> = {
   "no-consent": CANNOT_RECEIVE_FEEDBACK,
   // The 409 of #238: the unique index stopped a second Feedback from this Manager
   "duplicate": "Ya has dado Feedback a este Athlete en este Event: recarga la página",
+  // The Event cannot be deleted while its chat has a pending report (#352)
+  "pending-reports":
+    "Este Event tiene denuncias pendientes: no se puede borrar hasta que el Admin las revise",
 };

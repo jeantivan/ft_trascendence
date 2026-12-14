@@ -33,9 +33,12 @@ const EXPEL_AT = new Date("2030-01-01T16:00:00.000Z");
 const EXPEL_AGAIN_AT = new Date("2030-01-01T17:00:00.000Z");
 // A deletion after CANCEL_AT and before TOMORROW: a cancelled Event that has not started
 const DELETE_AT = new Date("2030-01-01T18:00:00.000Z");
-// The actor of the contract's deletions. The Admin is audited, and only Prisma
-// writes audit rows: its tests are in event-repository.db.test.ts
+// The actor of the contract's deletions that go through. The Admin's are audited, and
+// only Prisma writes audit rows: those tests are in event-repository.db.test.ts
 const MANAGER: DeleteEventActor = { kind: "manager" };
+// An Admin, only for deletions that must be refused (#352): no user has this id, so
+// a deletion that went through would leave in Postgres an audit row nobody cleans up
+const ADMIN: DeleteEventActor = { kind: "admin", adminId: "44444444-4444-4444-8444-444444444444" };
 
 // What each implementation gives the contract: the repository, and a way to put
 // in it what the interface cannot create yet (a real database needs real rows)
@@ -69,6 +72,9 @@ export interface EventFixture {
   // read from a fake publishEventAttendees(). The number is read by that function
   // in Postgres, so only the Postgres tests check it
   published(): { orgId: string; eventId: string }[];
+  // From now on, a fake hasPendingReports() answers that this Event's chat has a
+  // pending report (#352). The real one reads the reports in Postgres: tested there
+  addPendingReport(eventId: string): void;
 }
 
 export interface NewSession {
@@ -841,6 +847,28 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
 
       expect(result).toEqual({ ok: false, reason: "not-found" });
       await expect(repo.getEventForMember(orgA, eventId, managerA)).resolves.not.toBeNull();
+    });
+
+    // A pending report blocks the deletion for everyone, the Admin too (#352). The Event
+    // is still to come and has an approved Athlete: a check placed after the
+    // notifications would leave one in sent()
+    it.each([
+      { name: "Manager", actor: MANAGER },
+      { name: "Admin", actor: ADMIN },
+    ])("deleteEvent by the $name of an Event with a pending report is pending-reports and tells nobody", async ({ actor }) => {
+      const { repo, createClub, addManager, addAthlete, addSpotRequest, addPendingReport, sent } =
+        createFixture();
+      const orgId = await createClub();
+      const managerId = await addManager(orgId);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      await addSpotRequest(eventId, await addAthlete(orgId), "approved");
+      addPendingReport(eventId);
+
+      const result = await repo.deleteEvent(orgId, eventId, actor, NOW);
+
+      expect(result).toEqual({ ok: false, reason: "pending-reports" });
+      await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.not.toBeNull();
+      expect(sent()).toEqual([]);
     });
 
     // The Spot Requests (#232): checked through what the operation returns and

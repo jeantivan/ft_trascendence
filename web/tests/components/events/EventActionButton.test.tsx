@@ -131,6 +131,30 @@ describe("EventActionButton", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  // An Event with a pending report cannot be deleted (#352): the warning comes out on the first
+  // click, without a Modal that would confirm something the server refuses. Then the button goes:
+  // pressing it again would only repeat the warning
+  it("shows the blocked text at once, without asking or sending, in place of the button", async () => {
+    const action = vi.fn<() => Promise<EventActionResult>>();
+    render(
+      <EventActionButton
+        label="Borrar Event"
+        pendingLabel="Borrando..."
+        question="¿Borrar este Event?"
+        blocked="Este Event tiene denuncias pendientes"
+        failed="No se pudo borrar el Event. Inténtalo de nuevo."
+        action={action}
+      />,
+    );
+
+    await click("Borrar Event");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Este Event tiene denuncias pendientes");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(action).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Borrar Event" })).not.toBeInTheDocument();
+  });
+
   // deleteEventAction redirects, and Next delivers its redirect by rejecting the action's promise
   // (server-action-reducer.js). The button lets it through to Next, without its alert
   it("lets Next's redirect through, without the generic text", async () => {

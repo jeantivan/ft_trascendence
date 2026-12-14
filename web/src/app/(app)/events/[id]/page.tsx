@@ -253,7 +253,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           <SpotRequestButton eventId={event.id} action={spot.action} />
         )}
         {/* Not in Stitch. Both final (CONTEXT.md): they ask first. Deleting at any time, as
-            deleteEvent does not look at now; the Admin's deletion stays in /admin */}
+            deleteEvent does not look at now. The Admin has no button: event.delete lets them in,
+            but no page offers it */}
         {data.role === "manager" && (
           <div className="flex flex-wrap gap-2">
             {/* initial and templateSessions: only in the Manager's read, as the form is only theirs */}
@@ -273,6 +274,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               label="Borrar Event"
               pendingLabel="Borrando..."
               question="¿Borrar este Event?"
+              // deleteEvent would refuse it (#352): the warning on the click, without the Modal
+              blocked={data.pendingReports ? REASON_MESSAGES["pending-reports"] : undefined}
               failed="No se pudo borrar el Event. Inténtalo de nuevo."
               action={deleteEventAction.bind(null, { eventId: event.id })}
             />
