@@ -310,11 +310,28 @@ describe("Permissions: a refused call changes nothing", () => {
 
     expect(await outcomeOf(() => deleteGroupAction(world.clubA.id, groupId))).toBe("passed");
     expect(await prisma.group.count({ where: { id: groupId } })).toBe(0);
+    expect(
+      await prisma.auditLog.count({
+        where: { actorId: world.admin.id, actorRole: "admin", action: "delete", resource: "group", resourceId: groupId },
+      }),
+    ).toBe(1);
 
     expect(
       await outcomeOf(() => expelMemberAction(world.clubA.id, null, form({ userId: world.athleteA.id }))),
     ).toBe("passed");
     expect(await prisma.membership.count({ where: { userId: world.athleteA.id, orgId: world.clubA.id } })).toBe(0);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          actorId: world.admin.id,
+          actorRole: "admin",
+          action: "delete",
+          resource: "membership",
+          subjectId: world.athleteA.id,
+          resourceId: world.clubA.id,
+        },
+      }),
+    ).toBe(1);
   });
 });
 
