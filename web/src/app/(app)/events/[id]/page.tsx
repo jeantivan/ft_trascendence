@@ -2,8 +2,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { EditEventButton } from "@/components/events/EditEventButton";
 import { EventActionButton } from "@/components/events/EventActionButton";
+import { EventChat } from "@/components/events/EventChat";
 import { FeedbackForm } from "@/components/events/FeedbackForm";
-import { attendeesLabel, formatEventTime, nickLabel } from "@/components/events/format";
+import { formatEventTime, nickLabel } from "@/components/events/format";
+import { LiveAttendeesCount } from "@/components/events/LiveAttendeesCount";
 import { SPOT_STATES, spotBadge } from "@/components/events/spot-states";
 import { SpotRequestButton } from "@/components/events/SpotRequestButton";
 import { Badge } from "@/components/ui/Badge";
@@ -243,9 +245,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         </p>
         <p className="text-body-md text-text-secondary">{event.location}</p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
-          <p className="font-heading text-body-sm text-text-secondary tabular-nums">
-            {attendeesLabel(event.approvedCount)}
-          </p>
+          <LiveAttendeesCount eventId={event.id} initialCount={event.approvedCount} />
           {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
           {!cancelled && status !== null && spotBadge(status, data.started)}
         </div>
@@ -282,10 +282,17 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           </div>
         )}
       </Card>
-      {/* Where <EventChat /> and its live counter will go (#338), between the Event and who is
-          coming, as in Stitch. Nothing seen for now; empty:hidden keeps the column's gap-6 from
-          leaving an empty space */}
-      <div className="empty:hidden" />
+      {data.role !== "admin" && data.chat !== null && (
+        <EventChat
+          orgId={event.orgId}
+          eventId={event.id}
+          initialMessages={data.chat.messages}
+          initialAccess={data.chat.access}
+          cancelled={cancelled}
+          canModerate={data.role === "manager"}
+          timezone={data.timezone}
+        />
+      )}
       {/* Who is coming, only for the Manager (#2): the Athlete's read has no nicks, only the count.
           Rejected and withdrawn requests admit no action, so they are left out */}
       {data.role === "manager" && (

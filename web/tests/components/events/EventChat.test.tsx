@@ -1,0 +1,253 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EventChat, type SerializedChatMessage } from "@/components/events/EventChat";
+import {
+  EVENT_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_DELETED_CHANNEL,
+} from "@/lib/realtime/channels";
+import { FakeEventSource } from "../../support/fake-event-source";
+import { renderWithNotifications } from "../../support/render-with-notifications";
+
+const refresh = vi.hoisted(() => vi.fn());
+const postEventMessageAction = vi.hoisted(() => vi.fn());
+const deleteEventMessageAction = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
+vi.mock("@/lib/events/chat-actions", () => ({
+  postEventMessageAction,
+  deleteEventMessageAction,
+}));
+
+const ORG_ID = "11111111-1111-4111-8111-111111111111";
+const EVENT_ID = "22222222-2222-4222-8222-222222222222";
+
+const INITIAL_MESSAGES: SerializedChatMessage[] = [
+  {
+    id: "1",
+    authorId: "user-1",
+    authorNick: "lucia",
+    body: "Nos vemos en la pista",
+    createdAt: "2026-12-13T09:00:00.000Z",
+    deleted: false,
+  },
+  {
+    id: "2",
+    authorId: "user-2",
+    authorNick: "alvaro",
+    body: null,
+    createdAt: "2026-12-13T09:05:00.000Z",
+    deleted: true,
+  },
+];
+
+describe("EventChat", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal("EventSource", FakeEventSource);
+    fetchMock = vi.fn((url: string) => {
+      if (url === "/api/notifications") {
+        return Promise.resolve(Response.json({ notifications: [], unreadCount: 0 }));
+      }
+      if (url.includes("?after=2")) {
+        return Promise.resolve(
+          Response.json({
+            access: "write",
+            messages: [
+              {
+                id: "3",
+                authorId: "user-3",
+                authorNick: "carmen",
+                body: "Llevo agua",
+                createdAt: "2026-12-13T09:10:00.000Z",
+                deleted: false,
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(
+        Response.json({
+          access: "write",
+          messages: [
+            { ...INITIAL_MESSAGES[0], body: null, deleted: true },
+            INITIAL_MESSAGES[1],
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    refresh.mockReset();
+    postEventMessageAction.mockReset();
+    deleteEventMessageAction.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("renders initial messages and hides delete buttons for non-moderators", () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    expect(screen.getByText("lucia")).toBeInTheDocument();
+    expect(screen.getByText("Nos vemos en la pista")).toBeInTheDocument();
+    expect(screen.getByText("Mensaje eliminado")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+  });
+
+  it("fetches ?after on event_message_created (case-insensitive ids) and hides on event_message_deleted", async () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emit(EVENT_MESSAGE_CREATED_CHANNEL, {
+        orgId: ORG_ID.toUpperCase(),
+        eventId: EVENT_ID.toUpperCase(),
+        messageId: "3",
+      });
+    });
+
+    await waitFor(() => expect(screen.getByText("Llevo agua")).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/orgs/${ORG_ID}/events/${EVENT_ID}/messages?after=2`,
+    );
+
+    act(() => {
+      source.emit(EVENT_MESSAGE_DELETED_CHANNEL, {
+        orgId: ORG_ID,
+        eventId: EVENT_ID,
+        messageId: "1",
+      });
+    });
+
+    expect(screen.queryByText("Nos vemos en la pista")).not.toBeInTheDocument();
+  });
+
+  it("reloads full chat without ?after on resync", async () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emit("resync", undefined);
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Nos vemos en la pista")).not.toBeInTheDocument(),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(`/api/orgs/${ORG_ID}/events/${EVENT_ID}/messages`);
+  });
+
+  it("shows read-only state and hides input when cancelled or access is read", () => {
+    const { rerender } = renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="read"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+    expect(screen.getByText("Solo lectura")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+
+    rerender(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={true}
+        canModerate={true}
+        timezone="Europe/Madrid"
+      />,
+    );
+    expect(screen.getByText(/cancelado/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+  });
+
+  it("disables submit while sending and allows Manager to delete non-deleted messages", async () => {
+    let resolvePost!: (value: { success: true; data: { messageId: string } }) => void;
+    postEventMessageAction.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePost = resolve;
+      }),
+    );
+    deleteEventMessageAction.mockResolvedValue({ success: true, data: { changed: true } });
+
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={true}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    const input = screen.getByLabelText("Escribe un mensaje");
+    fireEvent.change(input, { target: { value: "Voy para allá" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    expect(screen.getByRole("button", { name: "Enviando..." })).toBeDisabled();
+    expect(postEventMessageAction).toHaveBeenCalledWith(ORG_ID, {
+      eventId: EVENT_ID,
+      body: "Voy para allá",
+    });
+
+    await act(async () => {
+      resolvePost({ success: true, data: { messageId: "3" } });
+    });
+
+    await waitFor(() => expect(input).toHaveValue(""));
+
+    const deleteButtons = screen.getAllByRole("button", { name: "Eliminar" });
+    expect(deleteButtons).toHaveLength(2);
+    fireEvent.click(deleteButtons[0]);
+
+    await waitFor(() =>
+      expect(deleteEventMessageAction).toHaveBeenCalledWith(ORG_ID, {
+        eventId: EVENT_ID,
+        messageId: "1",
+      }),
+    );
+    expect(screen.queryByText("Nos vemos en la pista")).not.toBeInTheDocument();
+  });
+});
