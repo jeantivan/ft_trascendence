@@ -14,6 +14,7 @@ const UNREAD: NotificationItem = {
   payload: {},
   readAt: null,
   createdAt: "2026-12-03T10:00:00.000Z",
+  detail: null,
 };
 
 // Reads the provider the way the sidebar badge will
