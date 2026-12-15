@@ -104,8 +104,8 @@ export function ManagerDashboardView({
       {!hasActivity ? (
         <EmptyState
           icon="run"
-          title={`${selectedAthlete.label} aún no tiene sesiones registradas`}
-          description="Cuando registre su primera sesión completada en las últimas 6 semanas verás aquí su volumen semanal, sus sesiones y su evolución."
+          title={`${selectedAthlete.label} no tiene sesiones completadas en las últimas 6 semanas`}
+          description="Cuando complete o registre una sesión en Entrenamiento verás aquí su volumen semanal, sus sesiones y su evolución a 6 semanas."
           action={
             <Button variant="ghost" href={trainingHref}>
               Ir a Entrenamiento

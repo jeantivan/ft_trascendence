@@ -255,7 +255,9 @@ describe("ManagerDashboardView", () => {
       `El RPE de ${ATHLETE_B.label} no está disponible porque no ha activado el consentimiento de salud.`,
     );
     expect(
-      screen.getByRole("heading", { name: `${ATHLETE_B.label} aún no tiene sesiones registradas` }),
+      screen.getByRole("heading", {
+        name: `${ATHLETE_B.label} no tiene sesiones completadas en las últimas 6 semanas`,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ir a Entrenamiento" })).toHaveAttribute(
       "href",
