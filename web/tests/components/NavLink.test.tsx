@@ -41,4 +41,13 @@ describe("NavLink", () => {
       "page",
     );
   });
+
+  it("renderiza el icono decorativo cuando se pasa icon", () => {
+    mockPathname.mockReturnValue("/events");
+    render(<NavLink href="/events" label="Eventos" icon="calendar" />);
+    const link = screen.getByRole("link", { name: "Eventos" });
+    const svg = link.querySelector("svg");
+    expect(svg).toBeInTheDocument();
+    expect(svg).toHaveAttribute("aria-hidden", "true");
+  });
 });
