@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
+import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
-import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
-import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
-import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
+import { hasEvolutionActivity } from "@/components/analytics/format";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -16,15 +14,6 @@ export type AthleteDashboardViewProps = {
   hasHealthConsent: boolean;
   evolution: WeeklyEvolution;
 };
-
-/**
- * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
- */
-export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
-  return evolution.weeks.some(
-    (w) => w.completedSessionsCount > 0 || w.volumeMeters > 0 || w.averageRpe !== null,
-  );
-}
 
 /**
  * Athlete dashboard view showing club selector, KPIs, 6-week volume chart, and weekly table.
@@ -73,15 +62,11 @@ export function AthleteDashboardView({
           )}
         </>
       ) : (
-        <>
-          <VolumeAlertBanner volumeTrend={evolution.volumeTrend} />
-          <AnalyticsKpiGrid evolution={evolution} hasHealthConsent={hasHealthConsent} />
-          <WeeklyVolumeChart
-            weeks={evolution.weeks}
-            volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
-          />
-          <WeeklyEvolutionTable weeks={evolution.weeks} hasHealthConsent={hasHealthConsent} />
-        </>
+        <AnalyticsDashboardBody
+          evolution={evolution}
+          hasHealthConsent={hasHealthConsent}
+          viewerRole="athlete"
+        />
       )}
     </DashboardShell>
   );

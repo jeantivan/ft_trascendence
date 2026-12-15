@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { hasEvolutionActivity } from "@/components/analytics/AthleteDashboardView";
+import { hasEvolutionActivity } from "@/components/analytics/format";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
 import type { WeeklyEvolution, WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";

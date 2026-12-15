@@ -1,4 +1,5 @@
 import { addCalendarDays, type CalendarDay } from "@/lib/time/club-time";
+import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import type { RpeValue } from "@/lib/training/rpe";
 
 const ES_NUMBER_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
@@ -96,4 +97,18 @@ export function formatWeekRangeLabel(weekStart: string): string {
   const start = parseCalendarDay(weekStart);
   const end = addCalendarDays(start, 6);
   return `${formatCalendarDayShort(start)} – ${formatCalendarDayShort(end)}`;
+}
+
+/**
+ * Viewer role for analytics copy variations inside `/dashboard`.
+ */
+export type AnalyticsViewerRole = "athlete" | "manager";
+
+/**
+ * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
+ */
+export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
+  return evolution.weeks.some(
+    (w) => w.completedSessionsCount > 0 || w.volumeMeters > 0 || w.averageRpe !== null,
+  );
 }

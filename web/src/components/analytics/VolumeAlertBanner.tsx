@@ -1,20 +1,48 @@
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import type { VolumeTrend } from "@/lib/analytics/volume-trend";
-import { formatDeltaPercent, formatVolumeKm } from "./format";
+import { type AnalyticsViewerRole, formatDeltaPercent, formatVolumeKm } from "./format";
 
 export interface VolumeAlertBannerProps {
   volumeTrend: VolumeTrend;
+  viewerRole?: AnalyticsViewerRole;
+  athleteLabel?: string;
 }
+
+const VOLUME_ALERT_COPY: Record<
+  AnalyticsViewerRole,
+  {
+    intro: (athleteLabel?: string) => string;
+    recommendation: string;
+  }
+> = {
+  athlete: {
+    intro: () => "Tu volumen semanal completado ha subido a ",
+    recommendation:
+      " la semana anterior. Aumenta el kilometraje de forma progresiva para cuidar tu recuperación.",
+  },
+  manager: {
+    intro: (athleteLabel) =>
+      `El volumen semanal completado ${athleteLabel ? `de ${athleteLabel} ` : "de este atleta "}ha subido a `,
+    recommendation:
+      " la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+  },
+};
 
 /**
  * Displays a warning banner when completed weekly volume rises more than 10%
  * compared to the previous week.
  */
-export function VolumeAlertBanner({ volumeTrend }: VolumeAlertBannerProps) {
+export function VolumeAlertBanner({
+  volumeTrend,
+  viewerRole = "athlete",
+  athleteLabel,
+}: VolumeAlertBannerProps) {
   if (!volumeTrend.volumeAlertTriggered) {
     return null;
   }
+
+  const copy = VOLUME_ALERT_COPY[viewerRole];
 
   return (
     <Alert variant="warning">
@@ -25,16 +53,15 @@ export function VolumeAlertBanner({ volumeTrend }: VolumeAlertBannerProps) {
           </Badge>
         </div>
         <p>
-          Tu volumen semanal completado ha subido a{" "}
+          {copy.intro(athleteLabel)}
           <strong className="tabular-nums text-text-primary">
             {formatVolumeKm(volumeTrend.currentWeekMeters)}
           </strong>{" "}
           frente a{" "}
           <strong className="tabular-nums text-text-primary">
             {formatVolumeKm(volumeTrend.previousWeekMeters)}
-          </strong>{" "}
-          la semana anterior. Aumenta el kilometraje de forma progresiva para cuidar tu
-          recuperación.
+          </strong>
+          {copy.recommendation}
         </p>
       </div>
     </Alert>

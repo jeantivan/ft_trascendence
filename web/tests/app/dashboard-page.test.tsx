@@ -89,7 +89,6 @@ describe("/dashboard page", () => {
     expect(getDashboardPageData).toHaveBeenCalledWith({
       orgId: undefined,
       athleteId: undefined,
-      loadManagerMetrics: false,
     });
     expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /gestionar cuentas/i })).toHaveAttribute(
@@ -132,7 +131,6 @@ describe("/dashboard page", () => {
     expect(getDashboardPageData).toHaveBeenCalledWith({
       orgId: CLUB_2.id,
       athleteId: "ath-1",
-      loadManagerMetrics: false,
     });
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(CLUB_2.id);
     expect(screen.getByText(/Volume Alert · \+22% vs\. semana anterior/i)).toBeInTheDocument();
@@ -221,7 +219,116 @@ describe("/dashboard page", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("muestra el marcador seguro de Manager sin exponer métricas de salud", async () => {
+  it("muestra selector de atleta, Volume Alert de Manager, KPIs, RPE, gráfica y tabla para Manager cuando el atleta tiene consentimiento", async () => {
+    const managerClub = { ...CLUB_1, role: "manager" as const };
+    const athleteA = {
+      id: "ath-1",
+      nick: "Elena",
+      email: "elena@example.com",
+      label: "Elena (elena@example.com)",
+      hasHealthConsent: true,
+    };
+    const athleteB = {
+      id: "ath-2",
+      nick: "Marco",
+      email: "marco@example.com",
+      label: "Marco (marco@example.com)",
+      hasHealthConsent: false,
+    };
+
+    vi.mocked(getDashboardPageData).mockResolvedValue({
+      status: "manager",
+      clubs: [managerClub, CLUB_2],
+      activeClub: managerClub,
+      role: "manager",
+      orgId: managerClub.id,
+      athletes: [athleteA, athleteB],
+      selectedAthlete: athleteA,
+      hasHealthConsent: true,
+      evolution: buildActiveEvolution(),
+    });
+
+    render(
+      await DashboardPage({
+        searchParams: Promise.resolve({ orgId: managerClub.id, athleteId: athleteA.id }),
+      }),
+    );
+
+    expect(getDashboardPageData).toHaveBeenCalledWith({
+      orgId: managerClub.id,
+      athleteId: athleteA.id,
+    });
+    expect(screen.getByLabelText(/club activo/i)).toHaveValue(managerClub.id);
+    expect(screen.getByLabelText("Atleta")).toHaveValue(athleteA.id);
+    expect(screen.getByText("Consentimiento de salud activo")).toBeInTheDocument();
+    expect(screen.getByText(/Volume Alert · \+22% vs\. semana anterior/i)).toBeInTheDocument();
+    expect(screen.getByText("30,5 km", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("7,4 / 10")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("RPE 7").length).toBeGreaterThanOrEqual(1);
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: /rpe medio/i })).toBeInTheDocument();
+    expect(within(table).getAllByRole("row")).toHaveLength(7);
+  });
+
+  it("oculta RPE y muestra aviso de falta de consentimiento para Manager cuando hasHealthConsent es false", async () => {
+    const managerClub = { ...CLUB_1, role: "manager" as const };
+    const athleteB = {
+      id: "ath-2",
+      nick: "Marco",
+      email: "marco@example.com",
+      label: "Marco (marco@example.com)",
+      hasHealthConsent: false,
+    };
+
+    vi.mocked(getDashboardPageData).mockResolvedValue({
+      status: "manager",
+      clubs: [managerClub],
+      activeClub: managerClub,
+      role: "manager",
+      orgId: managerClub.id,
+      athletes: [athleteB],
+      selectedAthlete: athleteB,
+      hasHealthConsent: false,
+      evolution: buildActiveEvolution({
+        weeks: [
+          { weekStart: "2026-10-19", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: null },
+          { weekStart: "2026-10-26", volumeMeters: 21000, completedSessionsCount: 3, averageRpe: null },
+          { weekStart: "2026-11-02", volumeMeters: 19500, completedSessionsCount: 2, averageRpe: null },
+          { weekStart: "2026-11-09", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: null },
+          { weekStart: "2026-11-16", volumeMeters: 25000, completedSessionsCount: 3, averageRpe: null },
+          { weekStart: "2026-11-23", volumeMeters: 26000, completedSessionsCount: 3, averageRpe: null },
+        ],
+        currentWeek: {
+          weekStart: "2026-11-23",
+          volumeMeters: 26000,
+          completedSessionsCount: 3,
+          averageRpe: null,
+        },
+        volumeTrend: {
+          currentWeekMeters: 26000,
+          previousWeekMeters: 25000,
+          deltaPercent: 4,
+          volumeAlertTriggered: false,
+        },
+      }),
+    });
+
+    render(await DashboardPage({ searchParams: Promise.resolve({ orgId: managerClub.id }) }));
+
+    expect(screen.getByLabelText("Atleta")).toHaveValue(athleteB.id);
+    expect(screen.getByText("Sin consentimiento de salud")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `El RPE de ${athleteB.label} no está disponible porque no ha activado el consentimiento de salud.`,
+    );
+    expect(screen.queryByLabelText(/^RPE \d+$/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /ajustes/i })).toBeNull();
+
+    const table = screen.getByRole("table");
+    expect(within(table).queryByRole("columnheader", { name: /rpe medio/i })).toBeNull();
+  });
+
+  it("muestra estado vacío con enlace a /club cuando el club del Manager aún no tiene atletas", async () => {
     const managerClub = { ...CLUB_1, role: "manager" as const };
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "manager",
@@ -237,10 +344,15 @@ describe("/dashboard page", () => {
 
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(
-      screen.getByRole("heading", { name: /analítica de manager en preparación/i }),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText(/club activo/i)).toHaveValue(managerClub.id);
+    expect(
+      screen.getByRole("heading", { name: "Este club aún no tiene atletas" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir al club" })).toHaveAttribute(
+      "href",
+      `/club?orgId=${encodeURIComponent(managerClub.id)}`,
+    );
+    expect(screen.queryByLabelText("Atleta")).toBeNull();
     expect(screen.queryByLabelText(/^RPE \d+$/i)).toBeNull();
   });
 });

@@ -191,4 +191,128 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Evolución de volumen (6 semanas)");
     expect(html).toContain("Detalle semanal");
   });
+
+  it("/dashboard renders Manager Athlete selector, KPIs, Volume Alert, RPE, and 6-week evolution on the server", async () => {
+    const club = {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Retiro Trail",
+      role: "manager" as const,
+      timezone: "Europe/Madrid",
+    };
+    const athleteA = {
+      id: "ath-ssr-a",
+      nick: "Elena",
+      email: "elena@example.com",
+      label: "Elena (elena@example.com)",
+      hasHealthConsent: true,
+    };
+    const athleteB = {
+      id: "ath-ssr-b",
+      nick: "Marco",
+      email: "marco@example.com",
+      label: "Marco (marco@example.com)",
+      hasHealthConsent: false,
+    };
+    const weeks = [
+      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: 5.0 },
+      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: 5.5 },
+      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: 6.0 },
+      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: 6.5 },
+      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: 6.2 },
+      { weekStart: "2026-11-23", volumeMeters: 31200, completedSessionsCount: 4, averageRpe: 7.4 },
+    ];
+
+    vi.mocked(getDashboardPageData).mockResolvedValue({
+      status: "manager",
+      clubs: [club],
+      activeClub: club,
+      role: "manager",
+      orgId: club.id,
+      athletes: [athleteA, athleteB],
+      selectedAthlete: athleteA,
+      hasHealthConsent: true,
+      evolution: {
+        weeks,
+        currentWeek: { ...weeks[5] },
+        weeklyFrequency: 2.8,
+        volumeTrend: {
+          currentWeekMeters: 31200,
+          previousWeekMeters: 24000,
+          deltaPercent: 30,
+          volumeAlertTriggered: true,
+        },
+      },
+    });
+
+    const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Retiro Trail");
+    expect(html).toContain("Elena (elena@example.com)");
+    expect(html).toContain("Marco (marco@example.com)");
+    expect(html).toContain("31,2 km");
+    expect(html).toContain("Volume Alert");
+    expect(html).toContain("+30%");
+    expect(html).toContain("RPE 7");
+    expect(html).toContain("Evolución de volumen (6 semanas)");
+    expect(html).toContain("Detalle semanal");
+    expect(html).toContain("RPE medio");
+  });
+
+  it("/dashboard omits RPE and renders consent notice on the server for Manager when hasHealthConsent is false", async () => {
+    const club = {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Retiro Trail",
+      role: "manager" as const,
+      timezone: "Europe/Madrid",
+    };
+    const athleteB = {
+      id: "ath-ssr-b",
+      nick: "Marco",
+      email: "marco@example.com",
+      label: "Marco (marco@example.com)",
+      hasHealthConsent: false,
+    };
+    const weeks = [
+      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: null },
+      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: null },
+      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: null },
+      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: null },
+      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: null },
+      { weekStart: "2026-11-23", volumeMeters: 25200, completedSessionsCount: 4, averageRpe: null },
+    ];
+
+    vi.mocked(getDashboardPageData).mockResolvedValue({
+      status: "manager",
+      clubs: [club],
+      activeClub: club,
+      role: "manager",
+      orgId: club.id,
+      athletes: [athleteB],
+      selectedAthlete: athleteB,
+      hasHealthConsent: false,
+      evolution: {
+        weeks,
+        currentWeek: { ...weeks[5] },
+        weeklyFrequency: 2.7,
+        volumeTrend: {
+          currentWeekMeters: 25200,
+          previousWeekMeters: 24000,
+          deltaPercent: 5,
+          volumeAlertTriggered: false,
+        },
+      },
+    });
+
+    const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Retiro Trail");
+    expect(html).toContain("Marco (marco@example.com)");
+    expect(html).toContain("25,2 km");
+    expect(html).toContain("Sin consentimiento de salud");
+    expect(html).toContain("no ha activado el consentimiento de salud");
+    expect(html).toContain("Evolución de volumen (6 semanas)");
+    expect(html).toContain("Detalle semanal");
+    expect(html).not.toMatch(/RPE \d/);
+    expect(html).not.toContain("RPE medio</th>");
+  });
 });
