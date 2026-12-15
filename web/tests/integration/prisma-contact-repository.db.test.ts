@@ -8,9 +8,13 @@ import { type ContactFixture, runContactRepositoryContract } from "../support/co
 // Every row this file creates carries the prefix, so cleanup does not touch other test files
 const PREFIX = "contact-repo-";
 let counter = 0;
+// Conversations carry no name to filter by: the file writes down the ones it creates
+let dmIds: string[] = [];
 
 // Deleting the users and clubs cascades to memberships, group_members and contacts
 afterEach(async () => {
+  await prisma.conversation.deleteMany({ where: { id: { in: dmIds } } });
+  dmIds = [];
   await prisma.organization.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: PREFIX } } });
 });
@@ -52,6 +56,20 @@ const createFixture = (): ContactFixture => ({
       data: { ...orderedPair(requesterId, targetId), requestedBy: requesterId, status: "accepted" },
     });
   },
+  createDm: async (u1, u2) => {
+    const conversation = await prisma.conversation.create({
+      data: { kind: "dm", participants: { create: [{ userId: u1 }, { userId: u2 }] } },
+    });
+    dmIds.push(conversation.id);
+    return conversation.id;
+  },
+  dmRemovedAt: async (conversationId) => {
+    const participants = await prisma.conversationParticipant.findMany({
+      where: { conversationId },
+      select: { removedAt: true },
+    });
+    return participants.map((participant) => participant.removedAt);
+  },
 });
 
 runContactRepositoryContract("prisma", createFixture);
@@ -75,5 +93,23 @@ describe("PrismaContactRepository: concurrency", () => {
 
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(calls).toBe(1);
+  });
+});
+
+// Only on Postgres: the in-memory repository has no messages
+describe("PrismaContactRepository: deleteAccepted keeps the DM history", () => {
+  it("the messages of their DM stay, not deleted", async () => {
+    const fixture = createFixture();
+    const u1 = await fixture.addUser();
+    const u2 = await fixture.addUser();
+    await fixture.addAcceptedContact(u1, u2);
+    const dmId = await fixture.createDm(u1, u2);
+    await prisma.message.create({ data: { conversationId: dmId, authorId: u1, body: "hola" } });
+
+    await fixture.repo.deleteAccepted(u1, u2);
+
+    const messages = await prisma.message.findMany({ where: { conversationId: dmId } });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].deletedAt).toBeNull();
   });
 });

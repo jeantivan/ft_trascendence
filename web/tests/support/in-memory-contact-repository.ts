@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { normalizeId } from "@/lib/org/schemas";
 import { orderedPair } from "@/lib/social/contact-pair";
@@ -5,6 +6,7 @@ import type {
   ChangePendingContactResult,
   CreatePendingContactResult,
   ContactRepository,
+  DeleteContactResult,
 } from "@/lib/social/contact-repository";
 import type { ContactRow } from "./contact-repository-contract";
 import { IN_MEMORY_TX_TOKEN } from "./in-memory-training-repository";
@@ -19,6 +21,8 @@ export class InMemoryContactRepository implements ContactRepository {
   private groupMembers = new Set<string>();
   // Contacts by "userA/userB", the pair already ordered
   private contacts = new Map<string, ContactRow>();
+  // Rows of conversation_participants, only of kind "dm" conversations
+  private dmParticipants: { conversationId: string; userId: string; removedAt: Date | null }[] = [];
 
   async isInAnyClub(userId: string): Promise<boolean> {
     const id = normalizeId(userId);
@@ -101,6 +105,34 @@ export class InMemoryContactRepository implements ContactRepository {
     return { ok: true };
   }
 
+  async deleteAccepted(u1: string, u2: string): Promise<DeleteContactResult> {
+    const row = this.findContact(u1, u2);
+    if (row === null || row.status !== "accepted") {
+      return { ok: false, reason: "not-found" };
+    }
+    this.contacts.delete(`${row.userA}/${row.userB}`);
+    // Their DM: the conversations where both users are participants
+    const conversationsOfA = new Set<string>();
+    for (const p of this.dmParticipants) {
+      if (p.userId === row.userA) {
+        conversationsOfA.add(p.conversationId);
+      }
+    }
+    const shared = new Set<string>();
+    for (const p of this.dmParticipants) {
+      if (p.userId === row.userB && conversationsOfA.has(p.conversationId)) {
+        shared.add(p.conversationId);
+      }
+    }
+    const now = new Date();
+    for (const p of this.dmParticipants) {
+      if (shared.has(p.conversationId) && p.removedAt === null) {
+        p.removedAt = now;
+      }
+    }
+    return { ok: true };
+  }
+
   // Like the WHERE of the Prisma version: the pair, still pending, asked by requesterId
   private findPending(requesterId: string, targetId: string): ContactRow | null {
     const row = this.findContact(requesterId, targetId);
@@ -133,5 +165,23 @@ export class InMemoryContactRepository implements ContactRepository {
       status: "accepted",
       requestedBy: normalizeId(requesterId),
     });
+  }
+
+  createDm(u1: string, u2: string): string {
+    const conversationId = randomUUID();
+    for (const userId of [u1, u2]) {
+      this.dmParticipants.push({ conversationId, userId: normalizeId(userId), removedAt: null });
+    }
+    return conversationId;
+  }
+
+  dmRemovedAt(conversationId: string): (Date | null)[] {
+    const removed: (Date | null)[] = [];
+    for (const row of this.dmParticipants) {
+      if (row.conversationId === conversationId) {
+        removed.push(row.removedAt);
+      }
+    }
+    return removed;
   }
 }

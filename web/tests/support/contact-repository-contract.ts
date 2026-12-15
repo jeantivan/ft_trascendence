@@ -13,6 +13,10 @@ export type ContactFixture = {
   // The repository has no read method yet (#157): the tests read the row this way
   findContact: (u1: string, u2: string) => Promise<ContactRow | null>;
   addAcceptedContact: (requesterId: string, targetId: string) => Promise<void>;
+  // Nothing creates DMs yet (#155): a kind "dm" Conversation with both as participants
+  createDm: (u1: string, u2: string) => Promise<string>;
+  // removedAt of each participant of the conversation
+  dmRemovedAt: (conversationId: string) => Promise<(Date | null)[]>;
 };
 
 export type ContactRow = {
@@ -239,6 +243,65 @@ export function runContactRepositoryContract(name: string, createFixture: () => 
       await expect(fixture.repo.deletePending(u1, u2)).resolves.toEqual({ ok: false, reason: "not-found" });
       const row = await fixture.findContact(u1, u2);
       expect(row?.status).toBe("accepted");
+    });
+
+    it("deleteAccepted removes the Contact, whichever of the two asks", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+      const [u3, u4] = await twoGroupMates(fixture);
+      await fixture.addAcceptedContact(u1, u2);
+      await fixture.addAcceptedContact(u3, u4);
+
+      // The one who was asked deletes it, and the one who asked: both may
+      await expect(fixture.repo.deleteAccepted(u2, u1)).resolves.toEqual({ ok: true });
+      await expect(fixture.repo.deleteAccepted(u3, u4)).resolves.toEqual({ ok: true });
+      await expect(fixture.findContact(u1, u2)).resolves.toBeNull();
+      await expect(fixture.findContact(u3, u4)).resolves.toBeNull();
+    });
+
+    it("deleteAccepted sets removedAt on both participants of their DM", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+      await fixture.addAcceptedContact(u1, u2);
+      const dmId = await fixture.createDm(u1, u2);
+
+      await fixture.repo.deleteAccepted(u1, u2);
+
+      const removed = await fixture.dmRemovedAt(dmId);
+      expect(removed).toHaveLength(2);
+      expect(removed.every((date) => date instanceof Date)).toBe(true);
+    });
+
+    it("deleteAccepted does not touch the DM of another pair", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+      const u3 = await fixture.addUser();
+      await fixture.addAcceptedContact(u1, u2);
+      await fixture.addAcceptedContact(u1, u3);
+      const otherDm = await fixture.createDm(u1, u3);
+
+      await fixture.repo.deleteAccepted(u1, u2);
+
+      await expect(fixture.dmRemovedAt(otherDm)).resolves.toEqual([null, null]);
+    });
+
+    it("deleteAccepted on a pending request is not-found and keeps it", async () => {
+      const fixture = createFixture();
+      const [requester, target] = await twoGroupMates(fixture);
+      await fixture.repo.createPending(requester, target);
+
+      await expect(fixture.repo.deleteAccepted(target, requester)).resolves.toEqual({
+        ok: false,
+        reason: "not-found",
+      });
+      await expect(fixture.findContact(requester, target)).resolves.not.toBeNull();
+    });
+
+    it("deleteAccepted with no Contact is not-found", async () => {
+      const fixture = createFixture();
+      const [u1, u2] = await twoGroupMates(fixture);
+
+      await expect(fixture.repo.deleteAccepted(u1, u2)).resolves.toEqual({ ok: false, reason: "not-found" });
     });
   });
 }

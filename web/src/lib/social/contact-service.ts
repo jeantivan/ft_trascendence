@@ -72,6 +72,20 @@ export class ContactService {
     await this.deletePending(userId, targetId);
   }
 
+  // Either of the two deletes an accepted Contact; it cuts their DM (#2, #6).
+  // No club check: a user in no club keeps reading and deleting their Contacts (#2)
+  async remove(userId: string, otherId: string): Promise<void> {
+    const me = normalizeId(userId);
+    const other = normalizeId(otherId);
+    if (me === other) {
+      throw new ContactNotFoundError();
+    }
+    const result = await this.repo.deleteAccepted(me, other);
+    if (!result.ok) {
+      throw new ContactNotFoundError();
+    }
+  }
+
   private async deletePending(requesterId: string, targetId: string): Promise<void> {
     const requester = normalizeId(requesterId);
     const target = normalizeId(targetId);
