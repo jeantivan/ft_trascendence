@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
 import type { MessageReportReason, MessageReportStatus } from "@/generated/prisma/enums";
 import type {
+  ClosedReports,
   CreateReportResult,
   DecideReportsResult,
   MessageReportRepository,
@@ -33,6 +35,9 @@ interface StoredReport {
   resolvedAt: Date | null;
   resolvedById: string | null;
 }
+
+// There is no database here: the hooks get a tx they must not use
+const NO_TX = {} as Prisma.TransactionClient;
 
 // MessageReportRepository for tests, without a database. Same rules as the
 // Prisma one: both run the same contract (message-report-repository-contract.ts)
@@ -187,7 +192,10 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     return [...rows.values()];
   }
 
-  async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
+  async getReportedConversation(
+    messageId: bigint,
+    onRead?: (tx: Prisma.TransactionClient, conversation: ReportedConversation) => Promise<void>,
+  ): Promise<ReportedConversation | null> {
     const reported = this.messages.get(messageId);
     if (!reported) {
       return null;
@@ -210,13 +218,16 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .map((message) => ({
         id: message.id,
+        authorId: message.authorId,
         authorNick: this.nickOf(message.authorId),
         body: message.body,
         createdAt: message.createdAt,
         deletedAt: message.deletedAt,
       }));
     const chat = this.conversations.get(reported.conversationId) ?? { kind: "dm" };
-    return { messageId, chat, reports, messages };
+    const conversation = { messageId, chat, reports, messages };
+    await onRead?.(NO_TX, conversation);
+    return conversation;
   }
 
   private nickOf(userId: string | null): string | null {
@@ -231,12 +242,15 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     adminId: string,
     decision: ReportDecision,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, closed: ClosedReports) => Promise<void>,
   ): Promise<DecideReportsResult> {
     adminId = normalizeId(adminId);
     const ofMessage = this.reports.filter((report) => report.messageId === messageId);
     if (ofMessage.length === 0) {
       return { ok: false, reason: "not-found" };
     }
+    // To undo the decision if afterWrite fails, like a rollback
+    const before = ofMessage.map((report) => ({ ...report }));
     let closedCount = 0;
     const reporterIds: string[] = [];
     for (const report of ofMessage) {
@@ -256,8 +270,25 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     }
     // Only if not withdrawn yet: an earlier deletedAt stays
     const message = this.messages.get(messageId);
-    if (decision === "resolved" && message && message.deletedAt === null) {
+    const withdrawn = decision === "resolved" && message !== undefined && message.deletedAt === null;
+    if (withdrawn) {
       message.deletedAt = now;
+    }
+    if (afterWrite && message) {
+      try {
+        await afterWrite(NO_TX, {
+          reporterIds,
+          authorId: message.authorId,
+          chat: this.conversations.get(message.conversationId) ?? { kind: "dm" },
+          withdrawn,
+        });
+      } catch (error) {
+        ofMessage.forEach((report, index) => Object.assign(report, before[index]));
+        if (withdrawn) {
+          message.deletedAt = null;
+        }
+        throw error;
+      }
     }
     return { ok: true, closedCount, reporterIds };
   }

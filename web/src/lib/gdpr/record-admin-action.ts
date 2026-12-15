@@ -37,12 +37,15 @@ interface MembershipEntry {
   resourceId?: string;
 }
 
-// A reported message, the only thing the Admin reads: its author is the person,
-// and resourceId says which message.
+// A reported message (#105), the only thing the Admin reads: its author is the person,
+// and resourceId says which message. read: opening the conversation, one row per author
+// in it. delete: the decision withdrew it. update: the decision closed the reports
+// without withdrawing it. subjectId is null when the author deleted the account: no
+// person's export can show the row, but the decision stays recorded.
 interface MessageEntry {
-  action: "read" | "delete";
+  action: "read" | "update" | "delete";
   resource: "message";
-  subjectId: string;
+  subjectId: string | null;
   resourceId: string;
 }
 

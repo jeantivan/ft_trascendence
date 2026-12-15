@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { MessageReportReason } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 
@@ -25,6 +25,8 @@ export type PendingReportRow = {
 // author, a Manager or the Admin withdrew it: the Admin still reads the body
 export type ConversationMessage = {
   id: bigint;
+  // null: the author deleted the account
+  authorId: string | null;
   // null: the author deleted the account or has no nick yet
   authorNick: string | null;
   body: string;
@@ -69,10 +71,22 @@ export type DecideReportsResult =
   // No pending report left: another Admin decided first (409, #238)
   | { ok: false; reason: "already-decided" };
 
+// What a decision closed, for what the caller does in the same transaction
+export type ClosedReports = {
+  // As in DecideReportsResult
+  reporterIds: string[];
+  // Author of the reported message. null: deleted account
+  authorId: string | null;
+  chat: ReportedChat;
+  // true only if this decision withdrew the message
+  withdrawn: boolean;
+};
+
 // Reports on messages (#156). Only data: it does not know roles. The caller
 // checks first that the reporter can see the message (PR B) or that the actor
-// is an Admin and writes the audit_log row (#105). now is a parameter, not the
-// clock, so the tests and the seed choose it
+// is an Admin, and writes the audit_log rows and notices with the tx the hooks
+// get (#105). now is a parameter, not the clock, so the tests and the seed
+// choose it
 export interface MessageReportRepository {
   createReport(
     messageId: bigint,
@@ -84,15 +98,22 @@ export interface MessageReportRepository {
   // Messages with at least one pending report, oldest first report first
   listPendingReports(): Promise<PendingReportRow[]>;
 
-  // null: the message does not exist or has no pending report
-  getReportedConversation(messageId: bigint): Promise<ReportedConversation | null>;
+  // null: the message does not exist or has no pending report.
+  // onRead runs in the same transaction, only when there is something to show:
+  // if it throws, nothing is returned
+  getReportedConversation(
+    messageId: bigint,
+    onRead?: (tx: Prisma.TransactionClient, conversation: ReportedConversation) => Promise<void>,
+  ): Promise<ReportedConversation | null>;
 
-  // Closes every pending report of the message in one transaction
+  // Closes every pending report of the message in one transaction. afterWrite
+  // runs in it, only when something was closed: if it throws, nothing changes
   decideReports(
     messageId: bigint,
     adminId: string,
     decision: ReportDecision,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, closed: ClosedReports) => Promise<void>,
   ): Promise<DecideReportsResult>;
 }
 
@@ -200,8 +221,24 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
     return [...rows.values()];
   }
 
-  async getReportedConversation(messageId: bigint): Promise<ReportedConversation | null> {
-    const reported = await this.db.message.findUnique({
+  async getReportedConversation(
+    messageId: bigint,
+    onRead?: (tx: Prisma.TransactionClient, conversation: ReportedConversation) => Promise<void>,
+  ): Promise<ReportedConversation | null> {
+    return this.db.$transaction(async (tx) => {
+      const conversation = await this.readReportedConversation(tx, messageId);
+      if (conversation !== null) {
+        await onRead?.(tx, conversation);
+      }
+      return conversation;
+    });
+  }
+
+  private async readReportedConversation(
+    tx: Prisma.TransactionClient,
+    messageId: bigint,
+  ): Promise<ReportedConversation | null> {
+    const reported = await tx.message.findUnique({
       where: { id: messageId },
       select: {
         conversation: { select: { id: true, event: { select: CHAT_EVENT_SELECT } } },
@@ -216,10 +253,17 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
       return null;
     }
     // Every message of the conversation, oldest first (the bigserial id grows)
-    const messages = await this.db.message.findMany({
+    const messages = await tx.message.findMany({
       where: { conversationId: reported.conversation.id },
       orderBy: { id: "asc" },
-      select: { id: true, body: true, createdAt: true, deletedAt: true, author: { select: { nick: true } } },
+      select: {
+        id: true,
+        authorId: true,
+        body: true,
+        createdAt: true,
+        deletedAt: true,
+        author: { select: { nick: true } },
+      },
     });
     return {
       messageId,
@@ -232,6 +276,7 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
       })),
       messages: messages.map((message) => ({
         id: message.id,
+        authorId: message.authorId,
         authorNick: message.author?.nick ?? null,
         body: message.body,
         createdAt: message.createdAt,
@@ -245,12 +290,27 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
     adminId: string,
     decision: ReportDecision,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, closed: ClosedReports) => Promise<void>,
   ): Promise<DecideReportsResult> {
     return this.db.$transaction(async (tx): Promise<DecideReportsResult> => {
       const total = await tx.messageReport.count({ where: { messageId } });
       if (total === 0) {
         return { ok: false, reason: "not-found" };
       }
+      // Users first (ADR 0004). Account deletion locks the user row (and every Admin) and then
+      // detaches it from its reports and messages (SetNull); the UPDATE writes resolved_by_id
+      // and the notices below need those user rows. So the reporters, the author and the deciding
+      // Admin are locked here, in id order, before any report or message row.
+      // Known limit: a report made after this read has its reporter unlocked
+      const pending = await tx.messageReport.findMany({
+        where: { messageId, status: "pending" },
+        select: { reporterId: true },
+      });
+      const message = await tx.message.findUnique({ where: { id: messageId }, select: { authorId: true } });
+      const userIds = new Set<string>([adminId]);
+      for (const report of pending) if (report.reporterId !== null) userIds.add(report.reporterId);
+      if (message?.authorId) userIds.add(message.authorId);
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ANY(${[...userIds]}::uuid[]) ORDER BY id FOR KEY SHARE`;
       // Conditional update (#238): only rows still pending. If two Admins decide
       // at once, the second waits for the first one's row locks, reads the
       // rows again, finds none pending and gets already-decided.
@@ -264,12 +324,14 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
       if (closed.length === 0) {
         return { ok: false, reason: "already-decided" };
       }
+      let withdrawn = false;
       if (decision === "resolved") {
         // Only if not withdrawn yet: an earlier deletedAt stays
-        await tx.message.updateMany({
+        const { count } = await tx.message.updateMany({
           where: { id: messageId, deletedAt: null },
           data: { deletedAt: now },
         });
+        withdrawn = count > 0;
       }
       // A deleted account (reporterId null) has no one to tell
       const reporterIds: string[] = [];
@@ -277,6 +339,18 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
         if (report.reporterId !== null) {
           reporterIds.push(report.reporterId);
         }
+      }
+      if (afterWrite) {
+        const message = await tx.message.findUniqueOrThrow({
+          where: { id: messageId },
+          select: { authorId: true, conversation: { select: { event: { select: CHAT_EVENT_SELECT } } } },
+        });
+        await afterWrite(tx, {
+          reporterIds,
+          authorId: message.authorId,
+          chat: toReportedChat(message.conversation.event),
+          withdrawn,
+        });
       }
       return { ok: true, closedCount: closed.length, reporterIds };
     });

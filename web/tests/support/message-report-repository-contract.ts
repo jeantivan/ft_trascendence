@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { MessageReportStatus } from "@/generated/prisma/enums";
 import type {
+  ClosedReports,
   DecideReportsResult,
+  ReportedConversation,
   MessageReportRepository,
   ReportedChat,
 } from "@/lib/social/message-report-repository";
@@ -208,7 +210,107 @@ export function runMessageReportRepositoryContract(
       });
     });
 
+    describe("decideReports afterWrite", () => {
+      // A DM message with one pending report, and an Admin to decide
+      async function reportedOnce(fixture: MessageReportFixture) {
+        const { author, reporter, messageId } = await dmWithMessage(fixture);
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+        const admin = await fixture.createUser("admin");
+        return { author, reporter, messageId, admin };
+      }
+
+      // Decides and returns what each call to afterWrite got
+      async function decide(
+        fixture: MessageReportFixture,
+        messageId: bigint,
+        adminId: string,
+        decision: "dismissed" | "resolved",
+      ): Promise<ClosedReports[]> {
+        const calls: ClosedReports[] = [];
+        await fixture.repo.decideReports(messageId, adminId, decision, DECIDED_AT, async (_tx, closed) => {
+          calls.push(closed);
+        });
+        return calls;
+      }
+
+      it("gets who to tell, the chat and that the message was withdrawn", async () => {
+        const fixture = createFixture();
+        const { author, reporter, messageId, admin } = await reportedOnce(fixture);
+
+        const calls = await decide(fixture, messageId, admin, "resolved");
+
+        expect(calls).toEqual([
+          { reporterIds: [reporter], authorId: author, chat: { kind: "dm" }, withdrawn: true },
+        ]);
+      });
+
+      it("withdrawn is false when dismissed, and when the message was already withdrawn", async () => {
+        const fixture = createFixture();
+        const first = await reportedOnce(fixture);
+        const dismissed = await decide(fixture, first.messageId, first.admin, "dismissed");
+
+        const second = createFixture();
+        const other = await reportedOnce(second);
+        await second.withdrawMessage(other.messageId, WITHDRAWN_AT);
+        const resolved = await decide(second, other.messageId, other.admin, "resolved");
+
+        expect(dismissed).toEqual([expect.objectContaining({ withdrawn: false })]);
+        expect(resolved).toEqual([expect.objectContaining({ withdrawn: false })]);
+      });
+
+      it("does not run when nothing is closed", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedOnce(fixture);
+        await fixture.repo.decideReports(messageId, admin, "dismissed", DECIDED_AT);
+
+        expect(await decide(fixture, messageId, admin, "resolved")).toEqual([]);
+        expect(await decide(fixture, UNKNOWN_MESSAGE_ID, admin, "resolved")).toEqual([]);
+      });
+
+      it("a failing afterWrite rolls the whole decision back", async () => {
+        const fixture = createFixture();
+        const { messageId, admin } = await reportedOnce(fixture);
+
+        const decision = fixture.repo.decideReports(messageId, admin, "resolved", DECIDED_AT, async () => {
+          throw new Error("boom");
+        });
+
+        await expect(decision).rejects.toThrow("boom");
+        for (const report of await fixture.readReports(messageId)) {
+          expect(report).toMatchObject({ status: "pending", resolvedAt: null, resolvedById: null });
+        }
+        expect(await fixture.readMessageDeletedAt(messageId)).toBeNull();
+      });
+    });
+
     describe("getReportedConversation", () => {
+      it("runs onRead once with what it returns, and not when there is nothing to show", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        const seen: ReportedConversation[] = [];
+        const onRead = async (_tx: unknown, view: ReportedConversation) => {
+          seen.push(view);
+        };
+        expect(await fixture.repo.getReportedConversation(messageId, onRead)).toBeNull();
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+
+        const view = await fixture.repo.getReportedConversation(messageId, onRead);
+
+        expect(seen).toEqual([view]);
+      });
+
+      it("a failing onRead shows nothing", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+
+        const read = fixture.repo.getReportedConversation(messageId, async () => {
+          throw new Error("boom");
+        });
+
+        await expect(read).rejects.toThrow("boom");
+      });
+
       it("shows the pending reports and every message of the DM, withdrawn ones too", async () => {
         const fixture = createFixture();
         const author = await fixture.createUser("autora");
@@ -235,9 +337,9 @@ export function runMessageReportRepositoryContract(
             { reporterId: second, reporterNick: "segunda", reason: "spam", createdAt: LATEST },
           ],
           messages: [
-            { id: first, authorNick: "denunciante", body: "Hola", createdAt: NOW, deletedAt: null },
-            { id: reported, authorNick: "autora", body: "Insulto", createdAt: LATER, deletedAt: null },
-            { id: withdrawn, authorNick: "autora", body: "Otro", createdAt: LATEST, deletedAt: LATEST },
+            { id: first, authorId: reporter, authorNick: "denunciante", body: "Hola", createdAt: NOW, deletedAt: null },
+            { id: reported, authorId: author, authorNick: "autora", body: "Insulto", createdAt: LATER, deletedAt: null },
+            { id: withdrawn, authorId: author, authorNick: "autora", body: "Otro", createdAt: LATEST, deletedAt: LATEST },
           ],
         });
       });
