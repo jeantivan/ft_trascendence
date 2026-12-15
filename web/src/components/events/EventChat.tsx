@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useOptionalNotifications } from "@/components/notifications/NotificationsProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,8 @@ export type SerializedChatMessage = {
   authorNick: string | null;
   body: string | null;
   createdAt: string;
+  // Pre-formatted on the server for SSR messages so Node and browser Intl never mismatch
+  createdAtLabel?: string;
   deleted: boolean;
 };
 
@@ -173,7 +175,8 @@ export function EventChat({
       }
       setDraft("");
       await fetchMessages(lastIdRef.current ?? undefined);
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err);
       setError("No se pudo enviar el mensaje. Inténtalo de nuevo.");
     } finally {
       setSending(false);
@@ -193,7 +196,8 @@ export function EventChat({
       setMessages((prev) =>
         prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
       );
-    } catch {
+    } catch (err) {
+      unstable_rethrow(err);
       setError("No se pudo eliminar el mensaje. Inténtalo de nuevo.");
     } finally {
       setDeletingId(null);
@@ -238,7 +242,7 @@ export function EventChat({
                     dateTime={message.createdAt}
                     className="font-heading text-label-badge text-text-muted tabular-nums"
                   >
-                    {formatEventTime(new Date(message.createdAt), timezone)}
+                    {message.createdAtLabel ?? formatEventTime(new Date(message.createdAt), timezone)}
                   </time>
                   {canModerate && !message.deleted && (
                     <Button

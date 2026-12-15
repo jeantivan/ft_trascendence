@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import type { SerializedChatMessage } from "@/components/events/EventChat";
-import { formatTemplateSessionLabel } from "@/components/events/format";
+import { formatEventTime, formatTemplateSessionLabel } from "@/components/events/format";
 import { organizationRepository, type UserClub } from "@/lib/org/organization-repository";
 import { getMyClubs } from "@/lib/org/queries";
 import { findOrgResource } from "@/lib/permissions/find-org-resource";
@@ -45,6 +45,7 @@ async function getInitialEventChat(
   orgId: string,
   eventId: string,
   userId: string,
+  timezone: string,
 ): Promise<EventChatInitial | null> {
   const result = await eventChatRepository.listMessages(orgId, eventId, userId, null);
   if (!result.ok) {
@@ -56,6 +57,7 @@ async function getInitialEventChat(
       ...message,
       id: message.id.toString(),
       createdAt: message.createdAt.toISOString(),
+      createdAtLabel: formatEventTime(message.createdAt, timezone),
     })),
   };
 }
@@ -226,7 +228,7 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
     };
     // Only for the warning on the button: deleteEvent asks again in its own transaction
     const pendingReports = await hasPendingReports(prisma, resource.id);
-    const chat = await getInitialEventChat(resource.orgId, resource.id, user.id);
+    const chat = await getInitialEventChat(resource.orgId, resource.id, user.id, timezone);
     return {
       role,
       event: managerView,
@@ -250,6 +252,6 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
     return { role, event: view, started: view.startsAt <= now, timezone };
   }
   const feedback = await getEventFeedback(resource.id);
-  const chat = await getInitialEventChat(resource.orgId, resource.id, user.id);
+  const chat = await getInitialEventChat(resource.orgId, resource.id, user.id, timezone);
   return { role, event: view, feedback, started: view.startsAt <= now, timezone, chat };
 }
