@@ -1,7 +1,8 @@
 // Demo scenarios for manual testing (#395): no-club user, pending invitations
 // and requests, blocked account, second club and a ready DataExport.
 // Direct Prisma writes (no notifications, no audit log). Safe to run twice:
-// every write uses upsert with update: {} so manual demo changes are kept.
+// writes use upsert with update: {}, except updateMany to backfill an empty
+// passwordHash or renew the demo DataExport if its 7-day window elapsed.
 import { createHash } from "node:crypto";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -14,7 +15,6 @@ import { exportZipPath } from "../../src/lib/gdpr/export/export-zip-path";
 import { writeExportZip } from "../../src/lib/gdpr/export/write-export-zip";
 import { UPLOADS_DIR } from "../../src/lib/uploads/uploads-dir";
 import {
-  ATHLETE_1_ID,
   BLOCKED_USER_ID,
   CLUB_2_ATHLETE_ID,
   CLUB_2_ID,
@@ -126,7 +126,7 @@ export async function seedDemoScenarios(
         { name: "README.txt", content: "Demo GDPR export for manual testing (#395).\n" },
         {
           name: "data.json",
-          content: JSON.stringify({ note: "demo export", userId: ATHLETE_1_ID }, null, 2),
+          content: JSON.stringify({ note: "demo export", userId: CLUB_2_ATHLETE_ID }, null, 2),
         },
       ],
       exportDiskPath,
@@ -140,7 +140,7 @@ export async function seedDemoScenarios(
     update: {},
     create: {
       id: DEMO_DATA_EXPORT_ID,
-      userId: ATHLETE_1_ID,
+      userId: CLUB_2_ATHLETE_ID,
       status: "ready",
       tokenHash,
       path: exportRelativePath,

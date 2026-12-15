@@ -44,7 +44,7 @@ It adds `Club Demo`, its training history, and the demo accounts (`SEED_USER_PAS
 - **Club requests & no-club:** `noclub@demo.local` (no club), `invited@demo.local` (pending invitation to `Club Demo`), `requesting@demo.local` (pending join request to `Club Demo`), `revokable@demo.local` (pending invitation sent by `manager@demo.local` to revoke).
 - **Blocked account:** `blocked@demo.local` (blocked on first seed; if an Admin unblocks it during a demo, re-running `make seed` keeps it unblocked until `make fclean`).
 - **Second club (`Club Dos`):** `manager2@demo.local` (Manager) and `athlete4@demo.local` (Athlete, no health consent).
-- **GDPR export:** ready `DataExport` for `athlete1@demo.local` (id `00000000-0000-4000-8000-000000000081`, token `demo-export-download-token`, renewed if expired after 7 days).
+- **GDPR export:** ready `DataExport` for `athlete4@demo.local` (id `00000000-0000-4000-8000-000000000081`, token `demo-export-download-token`, renewed if expired after 7 days).
 
 All the demo data, users and their roles included, is defined in [web/prisma/seed.ts](web/prisma/seed.ts). It can run twice without duplicating anything, and training logs added by hand to the demo sessions are kept: the training history is created only on the first run, so its dates are those of that day (new dates need a new database, with `make fclean`). `make dev` loads the same data by itself on every start, and it stays afterwards in `make` too: only `make fclean` deletes the database.
 
