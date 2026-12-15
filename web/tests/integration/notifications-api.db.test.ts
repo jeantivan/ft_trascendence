@@ -36,6 +36,26 @@ function createNotification(userId: string) {
   });
 }
 
+// A DM has no user prefix: afterEach deletes these by id, and their messages go with them
+const dmIds: string[] = [];
+
+// A message of the author in a DM, already withdrawn (#105 sets deletedAt), and its notice
+async function withdrawnDmNotice(authorId: string, contactId: string) {
+  const message = await prisma.message.create({
+    data: {
+      body: "Texto retirado",
+      createdAt: new Date("2026-12-03T17:30:00.000Z"),
+      deletedAt: new Date("2026-12-04T09:00:00.000Z"),
+      author: { connect: { id: authorId } },
+      conversation: { create: { kind: "dm", participants: { create: [{ userId: authorId }, { userId: contactId }] } } },
+    },
+  });
+  dmIds.push(message.conversationId);
+  await prisma.notification.create({
+    data: { userId: authorId, type: "message_withdrawn", payload: { messageId: message.id.toString() } },
+  });
+}
+
 // Calls POST /api/notifications/<id>/read the way Next.js does
 function markRead(id: string) {
   return POST(new Request(`http://localhost/api/notifications/${id}/read`, { method: "POST" }), {
@@ -45,6 +65,8 @@ function markRead(id: string) {
 
 describe("Integration: notifications API", () => {
   afterEach(async () => {
+    await prisma.conversation.deleteMany({ where: { id: { in: dmIds } } });
+    dmIds.length = 0;
     await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
   });
   afterAll(async () => {
@@ -69,6 +91,18 @@ describe("Integration: notifications API", () => {
     expect(response.status).toBe(200);
     expect(body.notifications).toHaveLength(1);
     expect(body.notifications[0].id).toBe(notification.id.toString());
+  });
+
+  // The page needs the detail (#402); in JSON the date travels as ISO text
+  it("GET sends the detail of a withdrawn message", async () => {
+    const ana = await signIn("ana");
+    const luis = await prisma.user.create({ data: { email: `${EMAIL_PREFIX}luis@example.com` } });
+    await withdrawnDmNotice(ana.id, luis.id);
+
+    const response = await GET();
+    const body = await response.json();
+
+    expect(body.notifications[0].detail).toEqual({ sentAt: "2026-12-03T17:30:00.000Z", chat: "dm", eventTitle: null });
   });
 
   // The list stops at 50, but the counter in the menu needs the real number

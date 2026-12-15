@@ -1,11 +1,14 @@
-// Queries on the notifications table: each one only touches the given user's rows
+// Queries on the notifications table: each one only touches the given user's rows.
+// The list also reads the user's own withdrawn messages (withdrawn-message-details.ts, #402)
 
 import { prisma } from "@/lib/prisma";
+import { readWithdrawnMessageDetails } from "./withdrawn-message-details";
 
 // The latest 50, plus how many are unread in total: the menu counter needs the
-// real number even when there are more than 50.
-// Known limit (#238): two separate queries. A notify() that commits between them
-// can leave the counter one off until the next refresh.
+// real number even when there are more than 50. Each one carries its detail:
+// for message_withdrawn, when and where the message was sent (#402); null for the rest.
+// Known limit (#238): the list and the count are two separate queries. A notify()
+// that commits between them can leave the counter one off until the next refresh.
 export async function listOwnNotifications(userId: string) {
   const [notifications, unreadCount] = await Promise.all([
     prisma.notification.findMany({
@@ -16,7 +19,12 @@ export async function listOwnNotifications(userId: string) {
     }),
     prisma.notification.count({ where: { userId: userId, readAt: null } }),
   ]);
-  return { notifications, unreadCount };
+  const details = await readWithdrawnMessageDetails(userId, notifications);
+  const withDetail = notifications.map((notification) => ({
+    ...notification,
+    detail: details.get(notification.id) ?? null,
+  }));
+  return { notifications: withDetail, unreadCount };
 }
 
 // Returns 1 if the notification is the user's (read now or before), 0 if not.

@@ -16,6 +16,8 @@ export async function GET() {
       payload: notification.payload,
       readAt: notification.readAt,
       createdAt: notification.createdAt,
+      // message_withdrawn: when and where the message was sent, never its body (#402); null for the rest
+      detail: notification.detail,
     })),
     unreadCount: unreadCount,
   });
