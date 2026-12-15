@@ -21,6 +21,8 @@ import { getTrainingPageData } from "@/lib/training/queries";
 // skips the layout, the permission checks (the queries are mocked) and the rest of the
 // Next.js response: the real first response is checked by hand (README, Server-Side Rendering).
 // To add a page: mock its query, render it with serverHtml and look for its data.
+// Exception: /notifications reads nothing on the server; its list loads in the browser (GET
+// /api/notifications + SSE), so its test only checks the server shell.
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
@@ -96,6 +98,20 @@ import EventsPage from "@/app/(app)/events/page";
 import NotificationsPage from "@/app/(app)/notifications/page";
 import TrainingPage from "@/app/(app)/training/page";
 import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
+
+const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const CLUB = { orgId: ORG_ID, name: "Retiro Trail", role: "athlete", isLastManager: false } as const;
+const EVENT = {
+  id: "evt-ssr-1",
+  orgId: ORG_ID,
+  title: "Rodaje del domingo",
+  location: "Parque del Retiro",
+  startsAt: new Date("2026-12-20T08:30:00.000Z"),
+  sessionId: null,
+  cancelledAt: null,
+  approvedCount: 4,
+  mySpotRequest: null,
+};
 
 // The markup of a page component rendered on the server, before any JavaScript runs in the browser
 function serverHtml(page: ReactElement): string {
@@ -380,7 +396,6 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
   });
 
   it("/club renders active club header, groups, and members on the server", async () => {
-    const orgId = "22222222-2222-4222-8222-222222222222";
     vi.mocked(requireAuth).mockResolvedValue({
       id: "user-ssr-1",
       email: "elena@demo.local",
@@ -388,15 +403,10 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
       roleGlobal: "user",
     });
     vi.mocked(getMyClubs).mockResolvedValue([
-      {
-        orgId,
-        name: "Retiro Trail",
-        role: "athlete",
-        isLastManager: false,
-      },
+      CLUB,
     ]);
     vi.mocked(getOrganizationPage).mockResolvedValue({
-      id: orgId,
+      id: ORG_ID,
       name: "Retiro Trail",
       description: "Club de montaña",
       timezone: "Europe/Madrid",
@@ -405,7 +415,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     vi.mocked(getClubGroups).mockResolvedValue([
       {
         id: "grp-1",
-        orgId,
+        orgId: ORG_ID,
         name: "Trail Medio",
         level: "Intermedio",
         objective: "21K",
@@ -430,7 +440,6 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
   });
 
   it("/club/members/[userId] renders member nick, role, and public stats on the server", async () => {
-    const orgId = "22222222-2222-4222-8222-222222222222";
     const userId = "33333333-3333-4333-8333-333333333333";
     vi.mocked(getMemberClubProfile).mockResolvedValue({
       id: userId,
@@ -442,7 +451,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
       statsPublic: true,
       stats: {
         totalDistanceM: 12000,
-        completedSessionsCount: 4,
+        completedSessionsCount: 37,
         weeklyFrequency: 1,
       },
     });
@@ -450,41 +459,28 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     const html = serverHtml(
       await MemberClubProfilePage({
         params: Promise.resolve({ userId }),
-        searchParams: Promise.resolve({ orgId }),
+        searchParams: Promise.resolve({ orgId: ORG_ID }),
       }),
     );
 
     expect(html).toContain("Laura");
     expect(html).toContain("12 km");
-    expect(html).toContain("4");
+    expect(html).toContain("37");
   });
 
   it("/events renders active club and upcoming events on the server", async () => {
-    const orgId = "22222222-2222-4222-8222-222222222222";
     vi.mocked(getEventsPage).mockResolvedValue({
       status: "ok",
-      clubs: [{ orgId, name: "Retiro Trail", role: "athlete", isLastManager: false }],
-      activeClub: { orgId, name: "Retiro Trail", role: "athlete", isLastManager: false },
+      clubs: [CLUB],
+      activeClub: CLUB,
       timezone: "Europe/Madrid",
       role: "athlete",
       templateSessions: [],
-      upcoming: [
-        {
-          id: "evt-ssr-1",
-          orgId,
-          title: "Rodaje del domingo",
-          location: "Parque del Retiro",
-          startsAt: new Date("2026-12-20T08:30:00.000Z"),
-          sessionId: null,
-          cancelledAt: null,
-          approvedCount: 4,
-          mySpotRequest: null,
-        },
-      ],
+      upcoming: [EVENT],
       recent: [],
     });
 
-    const html = serverHtml(await EventsPage({ searchParams: Promise.resolve({ orgId }) }));
+    const html = serverHtml(await EventsPage({ searchParams: Promise.resolve({ orgId: ORG_ID }) }));
 
     expect(html).toContain("Rodaje del domingo");
     expect(html).toContain("Parque del Retiro");
@@ -492,31 +488,19 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
   });
 
   it("/events/[id] renders event detail and attendees count on the server", async () => {
-    const orgId = "22222222-2222-4222-8222-222222222222";
-    const eventId = "evt-ssr-1";
     vi.mocked(getEventPage).mockResolvedValue({
       role: "athlete",
       timezone: "Europe/Madrid",
       started: false,
-      event: {
-        id: eventId,
-        orgId,
-        title: "Rodaje del domingo",
-        location: "Parque del Retiro",
-        startsAt: new Date("2026-12-20T08:30:00.000Z"),
-        sessionId: null,
-        cancelledAt: null,
-        approvedCount: 4,
-        mySpotRequest: null,
-      },
+      event: EVENT,
       feedback: { role: "athlete", feedback: [] },
     });
 
-    const html = serverHtml(await EventPage({ params: Promise.resolve({ id: eventId }) }));
+    const html = serverHtml(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
     expect(html).toContain("Rodaje del domingo");
     expect(html).toContain("Parque del Retiro");
-    expect(html).toContain("4");
+    expect(html).toContain("4 apuntados");
   });
 
   it("/notifications renders its server shell while notifications load in the browser via NotificationsProvider", () => {
