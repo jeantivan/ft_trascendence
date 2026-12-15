@@ -52,7 +52,13 @@ export function MobileNav({
           className="flex flex-col gap-1 px-4 pb-4"
         >
           {navItemsFor(isAdmin).map((item) => (
-            <NavLink key={item.href} href={item.href} label={item.label} showUnreadCount={item.showUnreadCount} />
+            <NavLink
+              key={item.href}
+              href={item.href}
+              label={item.label}
+              icon={item.icon}
+              showUnreadCount={item.showUnreadCount}
+            />
           ))}
           <div className="mt-2 flex flex-col gap-2">
             {user && <SidebarUserItem user={user} />}
