@@ -3,8 +3,9 @@
 // #23, seed/session-logs.ts), 3 notifications (#326, seed/notifications.ts),
 // 4 Events with their Spot Requests (#347, seed/events.ts), 1 Feedback
 // (#348, seed/feedback.ts), an Event chat with 3 message reports (#156,
-// seed/message-reports.ts) and a third Athlete with a Contact request (#154,
-// seed/social.ts).
+// seed/message-reports.ts), a third Athlete with a Contact request (#154,
+// seed/social.ts) and manual-test scenarios (no-club, pending requests,
+// blocked user, second club and DataExport; #395, seed/demo-scenarios.ts).
 // make dev loads it on every start; in make mode, only when someone runs make
 // seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
@@ -15,8 +16,10 @@
 // Events linked to it. So its dates stay those of the first run, and a change
 // to seed/session-logs.ts, a moved firstSessionNumber or a different number
 // of Athletes only shows on a new database (make fclean + make dev).
-// The one other write moves the notifications id sequence forward past the
-// demo ids, never back (setval in seed/notifications.ts).
+// The two other writes move the notifications id sequence forward past the
+// demo ids, never back (setval in seed/notifications.ts), and write the demo
+// DataExport ZIP once to /data/uploads (seed/demo-scenarios.ts, renewing
+// expiresAt if the 7-day window has elapsed).
 // A database seeded before users had fixed ids fails here with a duplicate
 // email: recreate it with make fclean + make dev (or make + make seed).
 // WARNING: make fclean DELETES ALL the local data stored in the project's
@@ -38,6 +41,7 @@ import { seedEvents } from "./seed/events";
 import { seedFeedback } from "./seed/feedback";
 import { seedMessageReports } from "./seed/message-reports";
 import { seedSocial } from "./seed/social";
+import { seedDemoScenarios } from "./seed/demo-scenarios";
 import { seedNotifications } from "./seed/notifications";
 import { seededRandom } from "./seed/random";
 import { ensureSessionHistory } from "./seed/session-history";
@@ -184,6 +188,8 @@ async function main() {
   const reportCount = await seedMessageReports(prisma);
   // After the club and the Groups: Athlete 3 joins Iniciación (#154)
   const social = await seedSocial(prisma, passwordHash);
+  // Extra users, pending club requests, blocked account, second club and DataExport (#395)
+  const scenarios = await seedDemoScenarios(prisma, passwordHash, new Date());
 
   // Counts only: RPE and Feedback are health data and never go to logs
   console.log(
@@ -191,7 +197,10 @@ async function main() {
       `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications, ` +
       `${eventCounts.events} events, ${eventCounts.spotRequests} spot requests, ` +
       `${feedbackCount} feedback, ${reportCount} message reports, ` +
-      `${social.users} more user, ${social.contactRequests} contact request ready`,
+      `${social.users} more user, ${social.contactRequests} contact request, ` +
+      `${scenarios.users} scenario users, ${scenarios.clubs} more club, ` +
+      `${scenarios.memberships} more memberships, ${scenarios.membershipRequests} membership requests, ` +
+      `${scenarios.dataExports} data export ready`,
   );
 }
 

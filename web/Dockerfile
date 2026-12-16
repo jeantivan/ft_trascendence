@@ -16,13 +16,13 @@ RUN npm ci
 FROM deps AS dev
 ENV NEXT_TELEMETRY_DISABLED=1
 # Owned by node so the app can write to the uploads volume: Docker copies this
-# owner into the volume the first time it is mounted (issue #23). Only in dev
-# and runner, the stages that mount it. root for mkdir in /data, then node.
-# avatars/ is created here too, not by the app: with rootless Docker make dev runs
-# as root (#236), and an avatars/ it created would not be writable for node in
-# make mode, which shares this volume
+# owner into the volume the first time it is mounted (issue #23). Only in dev,
+# migrate and runner, the stages that mount it. root for mkdir in /data, then node.
+# avatars/ and exports/ are created here too, not by the app: with rootless Docker
+# make dev runs as root (#236, #395), and a folder it created would not be writable
+# for node in make mode, which shares this volume
 USER root
-RUN mkdir -p /data/uploads/avatars && chown -R node:node /data/uploads
+RUN mkdir -p /data/uploads/avatars /data/uploads/exports && chown -R node:node /data/uploads
 USER node
 EXPOSE 3000
 # Generate the Prisma client at start: ./web is bind-mounted over /app,
@@ -39,6 +39,10 @@ CMD ["sh", "-c", "npx prisma generate && { npx prisma db seed || echo 'SEED FAIL
 FROM deps AS migrate
 COPY --chown=node:node . .
 RUN npx prisma generate
+# Same as dev and runner: migrate mounts uploads for make seed (#395), so /data/uploads
+# and its subfolders must exist and belong to node before the volume is initialized
+USER root
+RUN mkdir -p /data/uploads/avatars /data/uploads/exports && chown -R node:node /data/uploads
 USER node
 CMD ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/initial-admin.ts"]
 
@@ -62,8 +66,8 @@ ENV HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-# Same as in dev: the uploads volume and its avatars/ must be writable by node (#23, #236)
-RUN mkdir -p /data/uploads/avatars && chown -R node:node /data/uploads
+# Same as in dev: the uploads volume and its avatars/ and exports/ must be writable by node (#23, #236, #395)
+RUN mkdir -p /data/uploads/avatars /data/uploads/exports && chown -R node:node /data/uploads
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

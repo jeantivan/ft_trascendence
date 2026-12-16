@@ -26,7 +26,7 @@ If `make` or `make dev` fails to start, it prints the last lines of the `migrate
 
 | Command | What it does |
 |---|---|
-| `make seed` | Loads the demo data (demo users, Club Demo and its sessions). It applies the migrations first and starts the database if it is not up, so it also works before the first `make`. Safe to run twice: nothing is duplicated. The demo password is `SEED_USER_PASSWORD` in `.env`. |
+| `make seed` | Loads the demo data (demo users, `Club Demo` with its sessions, `Club Dos`, pending requests, blocked account and a ready `DataExport`). It applies the migrations first and starts the database if it is not up, so it also works before the first `make`. Safe to run twice: nothing is duplicated. The demo password is `SEED_USER_PASSWORD` in `.env`. |
 | `make migrate name=add_users` | Creates a Prisma migration from the changes in `web/prisma/schema.prisma`, applies it and regenerates the client. Needs `make dev` running. The new file lands in `web/prisma/migrations/`. |
 
 **Warning for `make migrate`:** if Prisma finds the database out of step with the migrations, it offers to **reset** it (all data lost). Answer `n` unless losing the data is fine. Never edit a migration that is already applied: create another one.

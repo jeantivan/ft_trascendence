@@ -38,7 +38,15 @@ To show the app with data, load the demo data **before the evaluation**:
 make seed
 ```
 
-It adds the demo users (`admin@demo.local`, `manager@demo.local`, `athlete1@demo.local`, `athlete2@demo.local`), the Club Demo and its training history. Their password is `SEED_USER_PASSWORD` in `.env`. All the demo data, users and their roles included, is defined in [web/prisma/seed.ts](web/prisma/seed.ts). It can run twice without duplicating anything, and training logs added by hand to the demo sessions are kept: the training history is created only on the first run, so its dates are those of that day (new dates need a new database, with `make fclean`). `make dev` loads the same data by itself on every start, and it stays afterwards in `make` too: only `make fclean` deletes the database.
+It adds `Club Demo`, its training history, and the demo accounts (`SEED_USER_PASSWORD` in `.env` for all of them):
+
+- **Core (`Club Demo`):** `admin@demo.local` (Admin), `manager@demo.local` (Manager), `athlete1@demo.local` and `athlete2@demo.local` (Athletes with 6 weeks of history and health consent), `athlete3@demo.local` (Athlete in `Iniciación` with a pending Contact request and **no health consent**).
+- **Club requests & no-club:** `noclub@demo.local` (no club), `invited@demo.local` (pending invitation to `Club Demo`), `requesting@demo.local` (pending join request to `Club Demo`), `revokable@demo.local` (pending invitation sent by `manager@demo.local` to revoke).
+- **Blocked account:** `blocked@demo.local` (blocked on first seed; if an Admin unblocks it during a demo, re-running `make seed` keeps it unblocked until `make fclean`).
+- **Second club (`Club Dos`):** `manager2@demo.local` (Manager) and `athlete4@demo.local` (Athlete, no health consent).
+- **GDPR export:** ready `DataExport` for `athlete4@demo.local` (id `00000000-0000-4000-8000-000000000081`, token `demo-export-download-token`, renewed if expired after 7 days).
+
+All the demo data, users and their roles included, is defined in [web/prisma/seed.ts](web/prisma/seed.ts). It can run twice without duplicating anything, and training logs added by hand to the demo sessions are kept: the training history is created only on the first run, so its dates are those of that day (new dates need a new database, with `make fclean`). `make dev` loads the same data by itself on every start, and it stays afterwards in `make` too: only `make fclean` deletes the database.
 
 The passwords in `.env` are generated randomly the first time and are never printed: open `.env` to read them.
 

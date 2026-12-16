@@ -44,3 +44,22 @@ export const MESSAGE_4_ID = BigInt(910004);
 // Demo Contacts (#154): a third Athlete in Iniciación, so two Athletes share a
 // Group (Flow 7 of #238). Next free number after the users (21 to 24)
 export const ATHLETE_3_ID = "00000000-0000-4000-8000-000000000025";
+
+// Demo scenarios for manual testing (#395): second club, extra users, pending
+// membership requests (71-73) and one ready DataExport (81)
+export const CLUB_2_ID = "00000000-0000-4000-8000-000000000002";
+
+export const NO_CLUB_USER_ID = "00000000-0000-4000-8000-000000000026";
+export const INVITED_USER_ID = "00000000-0000-4000-8000-000000000027";
+export const REQUESTING_USER_ID = "00000000-0000-4000-8000-000000000028";
+export const REVOKABLE_INVITEE_USER_ID = "00000000-0000-4000-8000-000000000029";
+export const BLOCKED_USER_ID = "00000000-0000-4000-8000-00000000002a";
+export const CLUB_2_MANAGER_ID = "00000000-0000-4000-8000-00000000002b";
+export const CLUB_2_ATHLETE_ID = "00000000-0000-4000-8000-00000000002c";
+
+export const INVITATION_TO_USER_ID = "00000000-0000-4000-8000-000000000071";
+export const REQUEST_FROM_USER_ID = "00000000-0000-4000-8000-000000000072";
+export const INVITATION_BY_MANAGER_ID = "00000000-0000-4000-8000-000000000073";
+
+export const DEMO_DATA_EXPORT_ID = "00000000-0000-4000-8000-000000000081";
+export const DEMO_DATA_EXPORT_TOKEN = "demo-export-download-token";
