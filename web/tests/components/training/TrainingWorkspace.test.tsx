@@ -896,7 +896,14 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(dayHeadings[2]).toMatch(/^Hoy · .*24/);
 
     expect(screen.getByText(/Grupo · Grupo Avanzado/)).toBeInTheDocument();
-    expect(screen.getByText("Completada")).toBeInTheDocument();
+    const completedBadge = screen.getByText("Completada");
+    expect(completedBadge).toBeInTheDocument();
+    expect(completedBadge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    const pendingBadges = screen.getAllByText("Pendiente");
+    expect(pendingBadges).toHaveLength(2);
+    for (const badge of pendingBadges) {
+      expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
     expect(screen.getByText("Personalizada")).toBeInTheDocument();
     expect(screen.getByText(/adaptada por tu manager/i)).toBeInTheDocument();
     expect(screen.getByText("Libre")).toBeInTheDocument();
@@ -904,6 +911,26 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     // Solo hay 1 Free Session -> exactamente 1 botón Editar y 1 botón Eliminar
     expect(screen.getAllByRole("button", { name: /^editar$/i })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /^eliminar$/i })).toHaveLength(1);
+  });
+
+  it("renders the decorative status icon for an incomplete athlete session", () => {
+    render(
+      <TrainingWorkspace
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        role="athlete"
+        templates={[SAMPLE_TEMPLATE]}
+        groups={[]}
+        athletes={[]}
+        sessions={[{ ...ATHLETE_SCHEDULE_SESSIONS[0], athleteStatus: "incomplete" }]}
+        defaultStartDate={DEFAULT_START_DATE}
+      />,
+    );
+
+    const schedule = screen.getByRole("region", { name: /mi agenda/i });
+    const incompleteBadge = within(schedule).getByText("No completada");
+    expect(incompleteBadge).toBeInTheDocument();
+    expect(incompleteBadge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
 
   it("permite al atleta crear, editar y eliminar sus propias Free Sessions con cálculo en vivo", async () => {

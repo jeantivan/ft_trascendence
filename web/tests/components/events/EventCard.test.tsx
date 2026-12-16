@@ -33,7 +33,9 @@ describe("EventCard", () => {
     render(<EventCard event={EVENT} timezone="Europe/Madrid" role="athlete" started={false} next={false} />);
 
     expect(screen.getByRole("heading", { level: 3, name: "Rodaje del domingo" })).toBeInTheDocument();
-    expect(screen.getByText("dom 13 dic · 09:30")).toBeInTheDocument();
+    const timeElement = screen.getByText("dom 13 dic · 09:30");
+    expect(timeElement).toBeInTheDocument();
+    expect(timeElement.parentElement?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByText("Parque del Retiro")).toBeInTheDocument();
     expect(screen.getByText("3 apuntados")).toBeInTheDocument();
   });

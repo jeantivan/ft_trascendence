@@ -1,5 +1,6 @@
 import type { SessionOrigin, SessionType } from "@/generated/prisma/client";
 import type { BadgeVariant } from "@/components/ui/Badge";
+import type { IconName } from "@/components/ui/icons";
 import type { IncompletionReason } from "@/lib/training/schemas";
 import type {
   AthleteSessionStatus,
@@ -34,11 +35,11 @@ export const SESSION_ORIGIN_LABELS: Record<SessionOrigin, string> = {
 
 export const ATHLETE_STATUS_META: Record<
   AthleteSessionStatus,
-  { label: string; variant: BadgeVariant }
+  { label: string; variant: BadgeVariant; icon: IconName }
 > = {
-  completed: { label: "Completada", variant: "success" },
-  incomplete: { label: "No completada", variant: "warning" },
-  pending: { label: "Pendiente", variant: "neutral" },
+  completed: { label: "Completada", variant: "success", icon: "check" },
+  incomplete: { label: "No completada", variant: "warning", icon: "warning" },
+  pending: { label: "Pendiente", variant: "neutral", icon: "clock" },
 };
 
 export const INCOMPLETION_REASON_LABELS: Record<IncompletionReason, string> = {

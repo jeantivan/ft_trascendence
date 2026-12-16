@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
 import type { EventMemberView } from "@/lib/events/contracts";
 import { cn } from "@/lib/cn";
 import type { OrgRole } from "@/lib/permissions/org-role";
@@ -54,12 +55,15 @@ export function EventCard({
       </div>
       {/* dateTime: the exact instant, for the browser and screen readers; the text, for people.
           font-heading: DESIGN.md writes numbers in Space Grotesk, with tabular figures */}
-      <time
-        dateTime={event.startsAt.toISOString()}
-        className="font-heading text-body-sm text-text-secondary tabular-nums"
-      >
-        {formatEventTime(event.startsAt, timezone)}
-      </time>
+      <p className="flex items-center gap-1.5 text-text-secondary">
+        <Icon name="calendar" size={14} className="shrink-0" />
+        <time
+          dateTime={event.startsAt.toISOString()}
+          className="font-heading text-body-sm tabular-nums"
+        >
+          {formatEventTime(event.startsAt, timezone)}
+        </time>
+      </p>
       <p className="text-body-sm text-text-secondary">{event.location}</p>
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
         <LiveAttendeesCount eventId={event.id} initialCount={event.approvedCount} />
