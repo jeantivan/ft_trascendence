@@ -1,6 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import { formatTemplateSessionLabel } from "@/components/events/format";
+import type { SerializedChatMessage } from "@/components/events/EventChat";
+import { formatEventTime, formatTemplateSessionLabel } from "@/components/events/format";
 import { organizationRepository, type UserClub } from "@/lib/org/organization-repository";
 import { getMyClubs } from "@/lib/org/queries";
 import { findOrgResource } from "@/lib/permissions/find-org-resource";
@@ -18,6 +19,7 @@ import type {
   EventMemberView,
   ManagerFeedbackView,
 } from "./contracts";
+import { eventChatRepository } from "./chat-repository";
 import { eventRepository, listTemplateSessions } from "./event-repository";
 import { feedbackRepository } from "./feedback-repository";
 
@@ -34,7 +36,31 @@ export type EventFeedback =
   // The Feedback this Athlete received in the Event, from any Manager
   | { role: "athlete"; feedback: AthleteFeedbackView[] };
 
-// For the Event's page (#350). As in the Server Actions, the club comes from the Event and the
+export type EventChatInitial = {
+  access: "write" | "read";
+  messages: SerializedChatMessage[];
+};
+
+async function getInitialEventChat(
+  orgId: string,
+  eventId: string,
+  userId: string,
+  timezone: string,
+): Promise<EventChatInitial | null> {
+  const result = await eventChatRepository.listMessages(orgId, eventId, userId, null);
+  if (!result.ok) {
+    return null;
+  }
+  return {
+    access: result.access,
+    messages: result.messages.map((message) => ({
+      ...message,
+      id: message.id.toString(),
+      createdAt: message.createdAt.toISOString(),
+      createdAtLabel: formatEventTime(message.createdAt, timezone),
+    })),
+  };
+}
 // reader from the session
 export async function getEventFeedback(eventId: string): Promise<EventFeedback> {
   const event = await findOrgResource(eventId, (id) => eventRepository.findEventOrg(id));
@@ -156,9 +182,10 @@ export type EventPageData = {
       initial: EventFormValues;
       // A report of its chat waits for the Admin: "Borrar Event" shows the warning (#352)
       pendingReports: boolean;
+      chat: EventChatInitial | null;
     }
   // How many spots are approved, never who (#2)
-  | { role: "athlete"; event: EventMemberView; feedback: EventFeedback }
+  | { role: "athlete"; event: EventMemberView; feedback: EventFeedback; chat: EventChatInitial | null }
   // Without Feedback: health data, never the Admin's (#2)
   | { role: "admin"; event: EventMemberView }
 );
@@ -201,6 +228,7 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
     };
     // Only for the warning on the button: deleteEvent asks again in its own transaction
     const pendingReports = await hasPendingReports(prisma, resource.id);
+    const chat = await getInitialEventChat(resource.orgId, resource.id, user.id, timezone);
     return {
       role,
       event: managerView,
@@ -210,6 +238,7 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
       templateSessions,
       initial,
       pendingReports,
+      chat,
     };
   }
   const view = await eventRepository.getEventForMember(resource.orgId, resource.id, user.id);
@@ -223,5 +252,6 @@ export async function getEventPage(eventId: string): Promise<EventPageData> {
     return { role, event: view, started: view.startsAt <= now, timezone };
   }
   const feedback = await getEventFeedback(resource.id);
-  return { role, event: view, feedback, started: view.startsAt <= now, timezone };
+  const chat = await getInitialEventChat(resource.orgId, resource.id, user.id, timezone);
+  return { role, event: view, feedback, started: view.startsAt <= now, timezone, chat };
 }

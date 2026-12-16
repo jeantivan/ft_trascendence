@@ -4,7 +4,8 @@ import { Card } from "@/components/ui/Card";
 import type { EventMemberView } from "@/lib/events/contracts";
 import { cn } from "@/lib/cn";
 import type { OrgRole } from "@/lib/permissions/org-role";
-import { attendeesLabel, formatEventTime } from "./format";
+import { formatEventTime } from "./format";
+import { LiveAttendeesCount } from "./LiveAttendeesCount";
 import { SPOT_STATES, spotBadge } from "./spot-states";
 import { SpotRequestButton } from "./SpotRequestButton";
 
@@ -61,7 +62,7 @@ export function EventCard({
       </time>
       <p className="text-body-sm text-text-secondary">{event.location}</p>
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
-        <p className="font-heading text-body-sm text-text-secondary tabular-nums">{attendeesLabel(event.approvedCount)}</p>
+        <LiveAttendeesCount eventId={event.id} initialCount={event.approvedCount} />
         {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
         {!cancelled && spotBadge(status, started)}
       </div>

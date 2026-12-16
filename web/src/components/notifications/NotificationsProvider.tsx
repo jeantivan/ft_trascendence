@@ -1,6 +1,11 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  EVENT_ATTENDEES_CHANNEL,
+  EVENT_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_DELETED_CHANNEL,
+} from "@/lib/realtime/channels";
 
 // One item of GET /api/notifications in JSON: id as a string (JSON has no BigInt), dates as ISO strings
 export type NotificationItem = {
@@ -16,11 +21,15 @@ type NotificationsState = {
   unreadCount: number;
 };
 
-// What useNotifications gives: the state plus the action that changes it
+type SseListener = (data: string) => void;
+
+// What useNotifications gives: the state plus the action that changes it, and subscribe()
+// so other components (EventChat, live attendee counts) share the same EventSource (#338)
 type NotificationsContextValue = {
   notifications: NotificationItem[];
   unreadCount: number;
   markRead: (id: string) => Promise<void>;
+  subscribe: (channel: string, listener: SseListener) => () => void;
 };
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
@@ -29,6 +38,21 @@ const NotificationsContext = createContext<NotificationsContextValue | null>(nul
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   // List and count in one state, so they always change together
   const [state, setState] = useState<NotificationsState>({ notifications: [], unreadCount: 0 });
+  // Map of channel -> Set of listeners kept in a ref: adding/removing a subscriber does not
+  // re-render the provider or reopen the EventSource (#338)
+  const listenersRef = useRef<Map<string, Set<SseListener>>>(new Map());
+
+  const subscribe = useCallback((channel: string, listener: SseListener) => {
+    let channelListeners = listenersRef.current.get(channel);
+    if (!channelListeners) {
+      channelListeners = new Set();
+      listenersRef.current.set(channel, channelListeners);
+    }
+    channelListeners.add(listener);
+    return () => {
+      channelListeners.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     // Ids of the last list received. The listeners are created once, so reading `state` there
@@ -55,16 +79,26 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    function notifySubscribers(channel: string, data: string) {
+      const channelListeners = listenersRef.current.get(channel);
+      if (!channelListeners) return;
+      for (const listener of channelListeners) {
+        listener(data);
+      }
+    }
+
     const source = new EventSource("/api/events");
     // "open" fires on the first connection and after each reconnection: ask for the list
     // only then, so nothing published before the stream was up is missed (I4)
     source.addEventListener("open", () => {
       loadNotifications();
+      notifySubscribers("open", "");
     });
     // The server lost LISTEN/NOTIFY for a while and events may be missing; the stream itself
     // stayed open, so no "open" comes. The event carries no data: just ask again
     source.addEventListener("resync", () => {
       loadNotifications();
+      notifySubscribers("resync", "");
     });
     // The event carries ids only (ADR 0001): the content comes from the GET, which checks permissions
     // A known id means the GET already brought it (the event arrived during that GET)
@@ -75,6 +109,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       }
       loadNotifications();
     });
+    for (const channel of [
+      EVENT_ATTENDEES_CHANNEL,
+      EVENT_MESSAGE_CREATED_CHANNEL,
+      EVENT_MESSAGE_DELETED_CHANNEL,
+    ]) {
+      source.addEventListener(channel, (event) => {
+        notifySubscribers(channel, event.data);
+      });
+    }
 
     // Cleanup: React runs it on unmount (logging out), so the tab stops reconnecting (I8)
     return () => {
@@ -106,7 +149,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  const value = { notifications: state.notifications, unreadCount: state.unreadCount, markRead };
+  const value = {
+    notifications: state.notifications,
+    unreadCount: state.unreadCount,
+    markRead,
+    subscribe,
+  };
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }
 
@@ -116,4 +164,9 @@ export function useNotifications() {
     throw new Error("useNotifications must be used inside NotificationsProvider");
   }
   return value;
+}
+
+// Same context, returning null outside NotificationsProvider (e.g. isolated SSR/unit tests)
+export function useOptionalNotifications() {
+  return useContext(NotificationsContext);
 }

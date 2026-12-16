@@ -16,6 +16,7 @@ const getEventForMember = vi.hoisted(() => vi.fn());
 const findOrganization = vi.hoisted(() => vi.fn());
 const listTemplateSessions = vi.hoisted(() => vi.fn());
 const hasPendingReports = vi.hoisted(() => vi.fn());
+const listMessages = vi.hoisted(() => vi.fn());
 
 // The real "server-only" throws outside a server bundle, as in Vitest: replaced by an empty module
 vi.mock("server-only", () => ({}));
@@ -27,6 +28,9 @@ vi.mock("@/lib/events/event-repository", () => ({
 }));
 vi.mock("@/lib/events/feedback-repository", () => ({
   feedbackRepository: { getFeedbackForManager, getFeedbackForAthlete },
+}));
+vi.mock("@/lib/events/chat-repository", () => ({
+  eventChatRepository: { listMessages },
 }));
 // The user's clubs, read from their memberships: the only source of the active club in /events
 vi.mock("@/lib/org/queries", () => ({ getMyClubs }));
@@ -146,6 +150,7 @@ describe("getEventsPage", () => {
     // Only Date: setTimeout and the Promises keep working
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
+    listMessages.mockResolvedValue({ ok: false, reason: "forbidden" });
     listEvents.mockResolvedValue([]);
     listTemplateSessions.mockResolvedValue([]);
     // Every club exists, in Madrid, unless a test says otherwise
@@ -328,6 +333,7 @@ describe("getEventPage", () => {
     // Only Date: setTimeout and the Promises keep working
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
+    listMessages.mockResolvedValue({ ok: false, reason: "forbidden" });
     getEventForMember.mockResolvedValue(MEMBER_VIEW);
     getEventForManager.mockResolvedValue(MANAGER_VIEW);
     listTemplateSessions.mockResolvedValue([]);

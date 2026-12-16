@@ -52,6 +52,7 @@ const ATHLETE_PAGE = {
   feedback: { role: "athlete", feedback: [] },
   started: false,
   timezone: "Atlantic/Canary",
+  chat: null,
 } satisfies EventPageData;
 
 // The same Event as the Manager reads it: every Spot Request, each with its nick
@@ -81,6 +82,7 @@ const MANAGER_PAGE = {
   templateSessions: [],
   initial: { title: EVENT.title, location: EVENT.location, startsAt: "2026-12-13T08:30", sessionId: "" },
   pendingReports: false,
+  chat: null,
 } satisfies EventPageData;
 
 // A Session the Event is linked to, as an option of the edit form
