@@ -8,13 +8,14 @@ import { type ContactFixture, runContactRepositoryContract } from "../support/co
 // Every row this file creates carries the prefix, so cleanup does not touch other test files
 const PREFIX = "contact-repo-";
 let counter = 0;
-// Conversations carry no name to filter by: the file writes down the ones it creates
-let dmIds: string[] = [];
 
-// Deleting the users and clubs cascades to memberships, group_members and contacts
+// Deleting the users and clubs cascades to memberships, group_members and contacts.
+// Conversations carry no name to filter by: the DMs go first, found by their
+// participants, because deleting the users would leave them with nobody (and no way to find them)
 afterEach(async () => {
-  await prisma.conversation.deleteMany({ where: { id: { in: dmIds } } });
-  dmIds = [];
+  await prisma.conversation.deleteMany({
+    where: { kind: "dm", participants: { some: { user: { email: { startsWith: PREFIX } } } } },
+  });
   await prisma.organization.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: PREFIX } } });
 });
@@ -60,7 +61,6 @@ const createFixture = (): ContactFixture => ({
     const conversation = await prisma.conversation.create({
       data: { kind: "dm", participants: { create: [{ userId: u1 }, { userId: u2 }] } },
     });
-    dmIds.push(conversation.id);
     return conversation.id;
   },
   dmRemovedAt: async (conversationId) => {
@@ -70,13 +70,23 @@ const createFixture = (): ContactFixture => ({
     });
     return participants.map((participant) => participant.removedAt);
   },
+  findDms: async (u1, u2) => {
+    const conversations = await prisma.conversation.findMany({
+      where: {
+        kind: "dm",
+        AND: [{ participants: { some: { userId: u1 } } }, { participants: { some: { userId: u2 } } }],
+      },
+      select: { id: true },
+    });
+    return conversations.map((conversation) => conversation.id);
+  },
 });
 
 runContactRepositoryContract("prisma", createFixture);
 
 // Only on Postgres: in memory nothing runs at the same time
 describe("PrismaContactRepository: concurrency", () => {
-  it("two accepts at once: one wins and afterWrite runs once (#238 rule 3)", async () => {
+  it("two accepts at once: one wins, afterWrite runs once and one DM is made (#238 rule 3, row 20)", async () => {
     const fixture = createFixture();
     const requester = await fixture.addUser();
     const target = await fixture.addUser();
@@ -93,6 +103,7 @@ describe("PrismaContactRepository: concurrency", () => {
 
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(calls).toBe(1);
+    await expect(fixture.findDms(requester, target)).resolves.toHaveLength(1);
   });
 });
 

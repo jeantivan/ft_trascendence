@@ -26,7 +26,9 @@ export interface ContactRepository {
     targetId: string,
     afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<CreatePendingContactResult>;
-  // pending -> accepted, only if requesterId asked targetId. afterWrite as in createPending
+  // pending -> accepted, only if requesterId asked targetId. afterWrite as in createPending.
+  // In the same transaction it opens their DM: the old one comes back with its history
+  // (removedAt cleared), or a new one is made. One DM per pair (#155)
   acceptPending(
     requesterId: string,
     targetId: string,

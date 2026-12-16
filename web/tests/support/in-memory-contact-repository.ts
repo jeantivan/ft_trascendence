@@ -93,7 +93,24 @@ export class InMemoryContactRepository implements ContactRepository {
       row.status = "pending";
       throw error;
     }
+    // After afterWrite, so a failure has no DM to undo. Same result as the Prisma
+    // version, where the transaction undoes both
+    this.openDm(row.userA, row.userB);
     return { ok: true };
+  }
+
+  // Their DM: the old one comes back (history kept), or a new one is made (#155)
+  private openDm(userA: string, userB: string): void {
+    const existing = this.findDms(userA, userB);
+    if (existing.length === 0) {
+      this.createDm(userA, userB);
+      return;
+    }
+    for (const p of this.dmParticipants) {
+      if (p.conversationId === existing[0]) {
+        p.removedAt = null;
+      }
+    }
   }
 
   async deletePending(requesterId: string, targetId: string): Promise<ChangePendingContactResult> {
@@ -183,5 +200,24 @@ export class InMemoryContactRepository implements ContactRepository {
       }
     }
     return removed;
+  }
+
+  findDms(u1: string, u2: string): string[] {
+    const a = normalizeId(u1);
+    const b = normalizeId(u2);
+    const conversationsOfA = new Set<string>();
+    for (const p of this.dmParticipants) {
+      if (p.userId === a) {
+        conversationsOfA.add(p.conversationId);
+      }
+    }
+    // A Set, so each conversation is listed once
+    const shared = new Set<string>();
+    for (const p of this.dmParticipants) {
+      if (p.userId === b && conversationsOfA.has(p.conversationId)) {
+        shared.add(p.conversationId);
+      }
+    }
+    return Array.from(shared);
   }
 }
