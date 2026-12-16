@@ -42,6 +42,10 @@ vi.mock("@/lib/events/actions", () => ({
   updateEventAction: vi.fn(),
   createFeedbackAction: vi.fn(),
 }));
+vi.mock("@/lib/events/chat-actions", () => ({
+  postEventMessageAction: vi.fn(),
+  deleteEventMessageAction: vi.fn(),
+}));
 vi.mock("@/lib/org/queries", () => ({
   getAdminClubWorkspace: vi.fn(),
   getCatalog: vi.fn(),
@@ -62,8 +66,6 @@ vi.mock("@/lib/org/actions", () => ({
   requestToJoinAction: vi.fn(),
   withdrawRequestAction: vi.fn(),
   answerInvitationAction: vi.fn(),
-  approveRequestAction: vi.fn(),
-  rejectRequestAction: vi.fn(),
   inviteByEmailAction: vi.fn(),
   revokeInvitationAction: vi.fn(),
   expelMemberAction: vi.fn(),
@@ -487,13 +489,27 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("4 apuntados");
   });
 
-  it("/events/[id] renders event detail and attendees count on the server", async () => {
+  it("/events/[id] renders event detail, attendees count, and initial chat history on the server", async () => {
     vi.mocked(getEventPage).mockResolvedValue({
       role: "athlete",
       timezone: "Europe/Madrid",
       started: false,
       event: EVENT,
       feedback: { role: "athlete", feedback: [] },
+      chat: {
+        access: "write",
+        messages: [
+          {
+            id: "msg-ssr-1",
+            authorId: "ath-1",
+            authorNick: "Elena",
+            body: "Nos vemos en la puerta norte",
+            createdAt: "2026-12-19T18:00:00.000Z",
+            createdAtLabel: "sáb 19 dic · 19:00",
+            deleted: false,
+          },
+        ],
+      },
     });
 
     const html = serverHtml(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
@@ -501,8 +517,12 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Rodaje del domingo");
     expect(html).toContain("Parque del Retiro");
     expect(html).toContain("4 apuntados");
+    expect(html).toContain("Elena");
+    expect(html).toContain("Nos vemos en la puerta norte");
   });
+});
 
+describe("SSR (#49): server shell for browser-loaded pages", () => {
   it("/notifications renders its server shell while notifications load in the browser via NotificationsProvider", () => {
     const html = serverHtml(
       <NotificationsProvider>
