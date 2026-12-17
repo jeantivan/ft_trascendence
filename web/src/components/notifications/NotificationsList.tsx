@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { cn } from "@/lib/cn";
 import { notificationText } from "@/lib/notifications/catalog";
-import { useNotifications, type NotificationItem } from "./NotificationsProvider";
+import { useNotifications, type NotificationDetail, type NotificationItem } from "./NotificationsProvider";
 
 // Always Madrid time, as the Admin panel: the same text on any machine, also in a CI in UTC.
 // Created once, not on every render
@@ -63,9 +63,12 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
 
   return (
     <li>
-      {/* Read ones dimmed, unread ones in full color (design choice for Jean to confirm in the PR) */}
+      {/* Read ones dimmed, unread ones in full color (confirmed by Jean in #333) */}
       <Card className={cn("flex flex-col items-start gap-3", notification.readAt !== null && "text-text-muted")}>
         <p>{notificationText(notification.type)}</p>
+        {notification.detail !== null && (
+          <WithdrawnMessageLine detail={notification.detail} read={notification.readAt !== null} />
+        )}
         <time dateTime={notification.createdAt} className="text-body-sm text-text-muted">
           {DATE_FORMAT.format(new Date(notification.createdAt))}
         </time>
@@ -77,5 +80,23 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
         )}
       </Card>
     </li>
+  );
+}
+
+// message_withdrawn (#402): the "hecho concreto" of Terms §8, when and where the message
+// was sent. Never its body: the API does not send it
+function WithdrawnMessageLine({ detail, read }: { detail: NotificationDetail; read: boolean }) {
+  // Secondary color only while unread: a read card is dimmed as a whole (text-text-muted of the Card)
+  const className = cn("text-body-sm", !read && "text-text-secondary");
+  const sentAt = <time dateTime={detail.sentAt}>{DATE_FORMAT.format(new Date(detail.sentAt))}</time>;
+  if (detail.chat === "dm") {
+    return <p className={className}>Mensaje privado enviado el {sentAt}.</p>;
+  }
+  // Without a title the user is no longer in the club, and outside it Events are not shown (matrix #2)
+  const chat = detail.eventTitle === null ? "un Event" : `«${detail.eventTitle}»`;
+  return (
+    <p className={className}>
+      Mensaje enviado el {sentAt} en el chat de {chat}.
+    </p>
   );
 }

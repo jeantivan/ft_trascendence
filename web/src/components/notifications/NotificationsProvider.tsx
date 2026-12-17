@@ -7,6 +7,14 @@ import {
   EVENT_MESSAGE_DELETED_CHANNEL,
 } from "@/lib/realtime/channels";
 
+// message_withdrawn (#402): when and where the message was sent, never its body.
+// eventTitle is null in a DM and once the user has left the Event's club
+export type NotificationDetail = {
+  sentAt: string;
+  chat: "dm" | "event";
+  eventTitle: string | null;
+};
+
 // One item of GET /api/notifications in JSON: id as a string (JSON has no BigInt), dates as ISO strings
 export type NotificationItem = {
   id: string;
@@ -14,6 +22,8 @@ export type NotificationItem = {
   payload: unknown;
   readAt: string | null;
   createdAt: string;
+  // null for the other types, and when the message no longer exists
+  detail: NotificationDetail | null;
 };
 
 type NotificationsState = {
