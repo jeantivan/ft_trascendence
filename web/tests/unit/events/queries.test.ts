@@ -549,4 +549,52 @@ describe("getEventPage", () => {
     expect(hasPendingReports).not.toHaveBeenCalled();
     expect(result).not.toHaveProperty("pendingReports");
   });
+
+  it("serializes initial EventChat messages on the club clock when listMessages succeeds", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ATHLETE, role: "athlete" });
+    listMessages.mockResolvedValue({
+      ok: true,
+      access: "write",
+      messages: [
+        {
+          id: BigInt(42),
+          authorId: "user-1",
+          authorNick: "Uno",
+          body: "Calentamos en la entrada",
+          createdAt: new Date("2026-12-12T09:00:00.000Z"),
+          deleted: false,
+        },
+      ],
+    });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(listMessages).toHaveBeenCalledWith(ORG_ID, EVENT_ID, ATHLETE.id, null);
+    expect(result).toMatchObject({
+      role: "athlete",
+      chat: {
+        access: "write",
+        messages: [
+          {
+            id: "42",
+            authorId: "user-1",
+            authorNick: "Uno",
+            body: "Calentamos en la entrada",
+            createdAt: "2026-12-12T09:00:00.000Z",
+            createdAtLabel: "sáb 12 dic · 10:00",
+            deleted: false,
+          },
+        ],
+      },
+    });
+  });
+
+  it("does not read or expose EventChat for the Admin", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(listMessages).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty("chat");
+  });
 });

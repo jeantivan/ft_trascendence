@@ -5,12 +5,18 @@ import { EVENT_ATTENDEES_CHANNEL } from "@/lib/realtime/channels";
 import { FakeEventSource } from "../../support/fake-event-source";
 import { renderWithNotifications, stubNotificationsApi } from "../../support/render-with-notifications";
 
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
+
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
 const OTHER_EVENT_ID = "33333333-3333-4333-8333-333333333333";
 
 describe("LiveAttendeesCount", () => {
   beforeEach(() => {
     stubNotificationsApi();
+    refresh.mockReset();
   });
 
   afterEach(() => {
@@ -42,6 +48,26 @@ describe("LiveAttendeesCount", () => {
         approvedCount: 9,
       });
     });
+    expect(screen.getByText("2 apuntados")).toBeInTheDocument();
+  });
+
+  it("clears the SSE override and refreshes the route on SSE resync", () => {
+    renderWithNotifications(<LiveAttendeesCount eventId={EVENT_ID} initialCount={2} />);
+
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emit(EVENT_ATTENDEES_CHANNEL, {
+        eventId: EVENT_ID,
+        approvedCount: 3,
+      });
+    });
+    expect(screen.getByText("3 apuntados")).toBeInTheDocument();
+
+    act(() => {
+      source.emit("resync", undefined);
+    });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByText("2 apuntados")).toBeInTheDocument();
   });
 });

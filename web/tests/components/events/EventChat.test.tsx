@@ -250,4 +250,74 @@ describe("EventChat", () => {
     );
     expect(screen.queryByText("Nos vemos en la pista")).not.toBeInTheDocument();
   });
+
+  it("scrolls the message list to the bottom when a new message arrives via SSE", async () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    const list = screen.getByRole("list", { name: "Mensajes del chat" });
+    Object.defineProperty(list, "scrollHeight", { value: 420, configurable: true });
+    list.scrollTop = 0;
+
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emit(EVENT_MESSAGE_CREATED_CHANNEL, {
+        orgId: ORG_ID,
+        eventId: EVENT_ID,
+        messageId: "3",
+      });
+    });
+
+    await waitFor(() => expect(screen.getByText("Llevo agua")).toBeInTheDocument());
+    expect(list.scrollTop).toBe(420);
+  });
+
+  it("syncs to read-only and refreshes the page when sending fails after cancel or expulsion", async () => {
+    postEventMessageAction.mockResolvedValue({
+      success: false,
+      error: "El Event está cancelado.",
+    });
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/notifications") {
+        return Promise.resolve(Response.json({ notifications: [], unreadCount: 0 }));
+      }
+      return Promise.resolve(
+        Response.json({
+          access: "read",
+          messages: INITIAL_MESSAGES,
+        }),
+      );
+    });
+
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Escribe un mensaje"), {
+      target: { value: "Llego en 5 min" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("El Event está cancelado."));
+    await waitFor(() => expect(screen.getByText("Solo lectura")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

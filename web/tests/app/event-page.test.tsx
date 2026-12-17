@@ -12,6 +12,13 @@ import type { EventManagerView, EventMemberView } from "@/lib/events/contracts";
 import { getEventPage, type EventPageData } from "@/lib/events/queries";
 import { REASON_MESSAGES } from "@/lib/events/reason-messages";
 
+vi.mock("next/navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/navigation")>();
+  return {
+    ...actual,
+    useRouter: () => ({ refresh: vi.fn() }),
+  };
+});
 // Fake read: what getEventPage decides (role, reads, started) is checked in
 // tests/unit/events/queries.test.ts. Here, only what the page shows with its answer
 vi.mock("@/lib/events/queries", () => ({
@@ -27,6 +34,10 @@ vi.mock("@/lib/events/actions", () => ({
   deleteEventAction: vi.fn(),
   updateEventAction: vi.fn(),
   createFeedbackAction: vi.fn(),
+}));
+vi.mock("@/lib/events/chat-actions", () => ({
+  postEventMessageAction: vi.fn(),
+  deleteEventMessageAction: vi.fn(),
 }));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -566,7 +577,7 @@ describe("/events/[id] page", () => {
   });
 
   // Health data, never the Admin's (#2): getEventPage does not even read it
-  it("gives the Admin no Feedback section", async () => {
+  it("gives the Admin no Feedback section and no EventChat section", async () => {
     vi.mocked(getEventPage).mockResolvedValue({
       role: "admin",
       event: EVENT,
@@ -577,5 +588,33 @@ describe("/events/[id] page", () => {
     render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
 
     expect(screen.queryByRole("region", { name: "Feedback" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chat del Event" })).not.toBeInTheDocument();
+  });
+
+  // Admitted Athlete receives chat from getEventPage and sees the live chat section (#338)
+  it("mounts EventChat with its initial messages for an admitted Athlete", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      ...ATHLETE_PAGE,
+      chat: {
+        access: "write",
+        messages: [
+          {
+            id: "10",
+            authorId: "user-1",
+            authorNick: "lucia",
+            body: "Nos vemos en la pista",
+            createdAt: "2026-12-13T09:00:00.000Z",
+            createdAtLabel: "dom 13 dic · 09:00",
+            deleted: false,
+          },
+        ],
+      },
+    });
+
+    render(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    const chatSection = screen.getByRole("region", { name: "Chat del Event" });
+    expect(within(chatSection).getByText("lucia")).toBeInTheDocument();
+    expect(within(chatSection).getByText("Nos vemos en la pista")).toBeInTheDocument();
   });
 });
