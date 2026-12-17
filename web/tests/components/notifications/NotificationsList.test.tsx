@@ -85,6 +85,27 @@ describe("NotificationsList", () => {
     expect(within(inClub).getByText("3 dic 2026, 18:30")).toHaveAttribute("datetime", "2026-12-03T17:30:00.000Z");
   });
 
+  it("dims the withdrawn message line once the notification is read", async () => {
+    // The same kind of card twice, unread and read (#402; design approved by Jean in #405)
+    const withdrawn = { type: "message_withdrawn", createdAt: "2026-12-04T09:00:00.000Z" };
+    stubNotificationsApi(1, [
+      { ...withdrawn, id: "15", payload: { messageId: "25" }, readAt: null, detail: { sentAt: "2026-12-03T17:30:00.000Z", chat: "dm", eventTitle: null } },
+      { ...withdrawn, id: "16", payload: { messageId: "26" }, readAt: "2026-12-04T10:00:00.000Z", detail: { sentAt: "2026-12-03T17:30:00.000Z", chat: "dm", eventTitle: null } },
+    ]);
+    renderWithNotifications(<NotificationsList />);
+    await act(async () => {
+      FakeEventSource.instances[0].emitOpen();
+    });
+
+    const [unread, read] = screen.getAllByRole("listitem");
+    const unreadLine = within(unread).getByText(/Mensaje privado enviado el/);
+    const readLine = within(read).getByText(/Mensaje privado enviado el/);
+    expect(unreadLine).toHaveClass("text-text-secondary");
+    // Read: no color of its own, so it takes the text-text-muted of its Card
+    expect(readLine).not.toHaveClass("text-text-secondary");
+    expect(readLine.parentElement).toHaveClass("text-text-muted");
+  });
+
   it("shows a withdrawn message without detail with the catalog text only", async () => {
     // The message no longer exists (its Event was deleted): the card stays as before #402
     stubNotificationsApi(1, [
