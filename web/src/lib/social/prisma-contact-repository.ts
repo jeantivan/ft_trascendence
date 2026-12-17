@@ -56,11 +56,13 @@ export class PrismaContactRepository implements ContactRepository {
   }
 
   // One conditional UPDATE: two accepts at once cannot both see the row pending
-  // (Postgres locks it, the second one re-reads it as accepted and updates 0 rows)
-  // Known limit (#238): locks contacts, then (through notify's insert) the requester's
-  // users row; deleteLockedAccount locks users, then contacts (cascade). If the requester
-  // deletes their account at the same instant, Postgres aborts one of the two with a
-  // deadlock error (40P01): no data is lost, and retrying gives the right answer
+  // (Postgres locks it, the second one re-reads it as accepted and updates 0 rows).
+  // So only one transaction reaches openDm: a double click makes one DM (row 20 of #238)
+  // Known limit (#238): locks contacts, then (through the inserts of the DM and of
+  // notify) the users rows of both; deleteLockedAccount locks users, then contacts
+  // (cascade). If one of the two deletes their account at the same instant, Postgres
+  // aborts one transaction with a deadlock error (40P01): no data is lost, and
+  // retrying gives the right answer
   async acceptPending(
     requesterId: string,
     targetId: string,
@@ -75,6 +77,7 @@ export class PrismaContactRepository implements ContactRepository {
       if (count === 0) {
         return { ok: false, reason: "not-found" } as const;
       }
+      await openDm(tx, userA, userB);
       await afterWrite?.(tx);
       return { ok: true } as const;
     });
@@ -119,6 +122,28 @@ export class PrismaContactRepository implements ContactRepository {
       return { ok: true } as const;
     });
   }
+}
+
+// Their DM, inside the accept transaction: the old one comes back with its history
+// (removedAt cleared on both), or a new one is made (#155)
+async function openDm(tx: Prisma.TransactionClient, userA: string, userB: string): Promise<void> {
+  const existing = await tx.conversation.findFirst({
+    where: {
+      kind: "dm",
+      AND: [{ participants: { some: { userId: userA } } }, { participants: { some: { userId: userB } } }],
+    },
+    select: { id: true },
+  });
+  if (existing === null) {
+    await tx.conversation.create({
+      data: { kind: "dm", participants: { create: [{ userId: userA }, { userId: userB }] } },
+    });
+    return;
+  }
+  await tx.conversationParticipant.updateMany({
+    where: { conversationId: existing.id },
+    data: { removedAt: null },
+  });
 }
 
 // Prisma errors carry a `code`; checked structurally, like user-repository.ts does
