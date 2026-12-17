@@ -45,6 +45,8 @@ const MATRIX: Record<string, { manager: boolean; athlete: boolean; admin: boolea
   "feedback.write": { manager: true, athlete: false, admin: false },
   "clubProfile.read": { manager: true, athlete: true, admin: false },
   "clubProfile.update": { manager: false, athlete: true, admin: false },
+  "clubResource.read": { manager: true, athlete: true, admin: false },
+  "clubResource.write": { manager: true, athlete: false, admin: false },
 };
 
 async function activeUser(): Promise<CurrentUserResult> {

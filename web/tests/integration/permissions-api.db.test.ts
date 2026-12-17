@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as getFile } from "@/app/api/files/[id]/route";
 import { GET as getEvents } from "@/app/api/events/route";
@@ -8,13 +11,24 @@ import { POST as postExport } from "@/app/api/gdpr/export/route";
 import { POST as postExportCode } from "@/app/api/gdpr/export/otp/route";
 import { GET as getNotifications } from "@/app/api/notifications/route";
 import { POST as postNotificationRead } from "@/app/api/notifications/[id]/read/route";
+import { DELETE as deleteResource, GET as getResource } from "@/app/api/orgs/[orgId]/resources/[id]/route";
+import { POST as postResource } from "@/app/api/orgs/[orgId]/resources/route";
 import { POST as postUpload } from "@/app/api/upload/route";
 import { prisma } from "@/lib/prisma";
 import { createWorld, destroyWorld, signInAs, type PermissionWorld } from "../support/permission-world";
 
-// Permission battery for the Phase 2 API routes (#367, matrix #2): the real guards
-// and the real database, only the session is faked.
+// Permission battery for the API routes of Phase 2 (#367, matrix #2) and of the club
+// resources (#415): the real guards and the real database, only the session is faked.
 vi.mock("@/auth", async () => (await import("../support/permission-world")).authMock);
+
+// The club resources write to disk: a temporary directory, never the uploads volume.
+// A getter, so the routes read the directory of the current test
+const uploads = vi.hoisted(() => ({ dir: "" }));
+vi.mock("@/lib/uploads/uploads-dir", () => ({
+  get UPLOADS_DIR() {
+    return uploads.dir;
+  },
+}));
 
 const PREFIX = "permissions-api-";
 // A valid id that nothing in the test database has
@@ -23,10 +37,12 @@ const MISSING_ID = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 let world: PermissionWorld;
 
 beforeEach(async () => {
+  uploads.dir = await mkdtemp(path.join(tmpdir(), PREFIX));
   world = await createWorld(PREFIX);
 });
 afterEach(async () => {
   await destroyWorld(PREFIX);
+  await rm(uploads.dir, { recursive: true, force: true });
 });
 afterAll(async () => {
   await prisma.$disconnect();
@@ -60,6 +76,26 @@ const SIGNED_IN_ROUTES: Array<[string, () => Promise<Response>]> = [
       ),
   ],
   ["GET /api/events", () => getEvents(request("GET", "/api/events"))],
+  [
+    "POST /api/orgs/[orgId]/resources",
+    () => postResource(request("POST", `/api/orgs/${MISSING_ID}/resources`), params({ orgId: MISSING_ID })),
+  ],
+  [
+    "GET /api/orgs/[orgId]/resources/[id]",
+    () =>
+      getResource(
+        request("GET", `/api/orgs/${MISSING_ID}/resources/${MISSING_ID}`),
+        params({ orgId: MISSING_ID, id: MISSING_ID }),
+      ),
+  ],
+  [
+    "DELETE /api/orgs/[orgId]/resources/[id]",
+    () =>
+      deleteResource(
+        request("DELETE", `/api/orgs/${MISSING_ID}/resources/${MISSING_ID}`),
+        params({ orgId: MISSING_ID, id: MISSING_ID }),
+      ),
+  ],
 ];
 
 describe("Permissions: API routes need a live account", () => {
@@ -249,5 +285,88 @@ describe("Permissions: a data export belongs to its owner", () => {
     );
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe("Permissions: the resources of a club are for its members (#415)", () => {
+  const PDF = "%PDF-1.7\n%fake body\n";
+
+  // A resource of club A, with its file: without it GET answers 404 to everyone
+  async function resourceOfClubA() {
+    const resource = await prisma.clubResource.create({
+      data: { orgId: world.clubA.id, name: "plan.pdf", sizeBytes: PDF.length, path: `resources/${PREFIX}plan.pdf` },
+    });
+    await mkdir(path.join(uploads.dir, "resources"), { recursive: true });
+    await writeFile(path.join(uploads.dir, resource.path), PDF);
+    return resource;
+  }
+
+  // A correct upload: only the permission can refuse it
+  function upload(): Promise<Response> {
+    const form = new FormData();
+    form.append("file", new File([PDF], "nuevo.pdf", { type: "application/pdf" }));
+    return postResource(
+      request("POST", `/api/orgs/${world.clubA.id}/resources`, { body: form, headers: { "Content-Length": "1000" } }),
+      params({ orgId: world.clubA.id }),
+    );
+  }
+
+  function open(id: string): Promise<Response> {
+    return getResource(
+      request("GET", `/api/orgs/${world.clubA.id}/resources/${id}`),
+      params({ orgId: world.clubA.id, id }),
+    );
+  }
+
+  function remove(id: string): Promise<Response> {
+    return deleteResource(
+      request("DELETE", `/api/orgs/${world.clubA.id}/resources/${id}`),
+      params({ orgId: world.clubA.id, id }),
+    );
+  }
+
+  const namesOfClubA = async () =>
+    (await prisma.clubResource.findMany({ where: { orgId: world.clubA.id } })).map((resource) => resource.name);
+
+  it.each([
+    ["the Manager of another club", () => world.managerB],
+    ["an Athlete of another club", () => world.athleteB],
+    ["a user with no club", () => world.loner],
+    ["an Admin", () => world.admin],
+  ])("answers 404 to %s who uploads, opens or deletes, and changes nothing", async (_who, who) => {
+    const resource = await resourceOfClubA();
+    signInAs(who());
+
+    expect((await upload()).status).toBe(404);
+    expect((await open(resource.id)).status).toBe(404);
+    expect((await remove(resource.id)).status).toBe(404);
+
+    expect(await namesOfClubA()).toEqual(["plan.pdf"]);
+    await access(path.join(uploads.dir, resource.path));
+  });
+
+  it("lets an Athlete of the club open it, and answers 403 to their upload and delete", async () => {
+    const resource = await resourceOfClubA();
+    signInAs(world.athleteA);
+
+    const opened = await open(resource.id);
+    expect(opened.status).toBe(200);
+    expect(await opened.text()).toBe(PDF);
+    expect((await upload()).status).toBe(403);
+    expect((await remove(resource.id)).status).toBe(403);
+
+    expect(await namesOfClubA()).toEqual(["plan.pdf"]);
+    await access(path.join(uploads.dir, resource.path));
+  });
+
+  it("lets the Manager of the club upload, open and delete", async () => {
+    const resource = await resourceOfClubA();
+    signInAs(world.managerA);
+
+    expect((await upload()).status).toBe(201);
+    expect((await open(resource.id)).status).toBe(200);
+    expect((await remove(resource.id)).status).toBe(200);
+
+    expect(await namesOfClubA()).toEqual(["nuevo.pdf"]);
   });
 });

@@ -7,6 +7,7 @@ import {
   getClubGroupPeople,
   getClubGroups,
   getClubProfileMembers,
+  getClubResources,
   getManagerClubData,
   getMyClubs,
   getMyMembershipRequests,
@@ -28,6 +29,7 @@ vi.mock("@/lib/org/queries", () => ({
   getClubGroupPeople: vi.fn(),
   getClubGroups: vi.fn(),
   getClubProfileMembers: vi.fn(),
+  getClubResources: vi.fn(),
   getManagerClubData: vi.fn(),
   getMyClubs: vi.fn(),
   getMyMembershipRequests: vi.fn(),
@@ -108,6 +110,7 @@ describe("/club page", () => {
     vi.mocked(getClubGroups).mockResolvedValue([]);
     vi.mocked(getClubProfileMembers).mockResolvedValue([]);
     vi.mocked(getClubGroupPeople).mockResolvedValue({ membersByGroup: {}, athletes: [] });
+    vi.mocked(getClubResources).mockResolvedValue([]);
   });
 
   it("shows Admin club controls without checking personal memberships or join directory", async () => {
@@ -262,6 +265,49 @@ describe("/club page", () => {
     render(await ClubPage({ searchParams: Promise.resolve({ orgId: CLUB_A_ID }) }));
 
     expect(screen.getByText("Todavía no estás en ningún grupo")).toBeInTheDocument();
+  });
+
+  describe("Club Resources (#415)", () => {
+    const RESOURCE_ID = "33333333-3333-4333-8333-333333333333";
+
+    beforeEach(() => {
+      vi.mocked(getManagerClubData).mockResolvedValue(MANAGER_DATA);
+      vi.mocked(getClubResources).mockResolvedValue([
+        { id: RESOURCE_ID, name: "guia.pdf", sizeBytes: 20_480, createdAt: new Date("2026-12-01T10:00:00Z") },
+      ]);
+    });
+
+    async function renderAs(role: "manager" | "athlete") {
+      vi.mocked(getMyClubs).mockResolvedValue([
+        { orgId: CLUB_A_ID, name: CLUB_A.name, role, isLastManager: false },
+      ]);
+      render(await ClubPage({ searchParams: Promise.resolve({ orgId: CLUB_A_ID }) }));
+      return within(screen.getByRole("region", { name: "Recursos del club" }));
+    }
+
+    it.each(["manager", "athlete"] as const)("shows the resources of the club to its %s", async (role) => {
+      const section = await renderAs(role);
+
+      expect(getClubResources).toHaveBeenCalledWith(CLUB_A_ID);
+      expect(section.getByText("guia.pdf")).toBeInTheDocument();
+      expect(section.getByRole("link", { name: "Ver" })).toHaveAttribute(
+        "href",
+        `/api/orgs/${CLUB_A_ID}/resources/${RESOURCE_ID}`,
+      );
+    });
+
+    it("lets the Manager upload and delete", async () => {
+      const section = await renderAs("manager");
+
+      expect(section.getByRole("button", { name: "Subir PDF" })).toBeInTheDocument();
+      expect(section.getByRole("button", { name: "Borrar" })).toBeInTheDocument();
+    });
+
+    it("only lets the Athlete read", async () => {
+      const section = await renderAs("athlete");
+
+      expect(section.queryByRole("button")).not.toBeInTheDocument();
+    });
   });
 
   it("shows the directory, Miembro badge and Volver a mi club to an Athlete on ?view=directory", async () => {

@@ -7,6 +7,7 @@ import {
   getClubGroupPeople,
   getClubGroups,
   getClubProfileMembers,
+  getClubResources,
   getManagerClubData,
   getMemberClubProfile,
   getMyClubs,
@@ -82,6 +83,7 @@ const ALL_QUERIES: QueryCall[] = [
   ["getAdminClubWorkspace", () => getAdminClubWorkspace()],
   ["getClubGroups", () => getClubGroups(world.clubA.id)],
   ["getClubProfileMembers", () => getClubProfileMembers(world.clubA.id)],
+  ["getClubResources", () => getClubResources(world.clubA.id)],
   ["getMemberClubProfile", () => getMemberClubProfile(world.clubA.id, world.athleteA.id)],
   ["getTrainingPageData", () => getTrainingPageData()],
   ["getAccountsPageForAdmin", () => getAccountsPageForAdmin(undefined)],
@@ -148,6 +150,12 @@ const CLUB_QUERIES: ClubQuery[] = [
   {
     name: "getClubProfileMembers",
     call: getClubProfileMembers,
+    allowed: [A.managerA, A.athleteA],
+    forbidden: [A.admin],
+  },
+  {
+    name: "getClubResources",
+    call: getClubResources,
     allowed: [A.managerA, A.athleteA],
     forbidden: [A.admin],
   },

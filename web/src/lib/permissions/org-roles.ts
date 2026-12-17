@@ -68,4 +68,9 @@ export const ORG_ROLES = {
   "clubProfile.read": ["manager", "athlete"],
   // Only their own (opt-in)
   "clubProfile.update": ["athlete"],
+  // Club Resources (PDFs, #415): every member of the club sees all of them.
+  // Not the Admin: they are club material, not something to moderate
+  "clubResource.read": ["manager", "athlete"],
+  // Upload and delete
+  "clubResource.write": ["manager"],
 } as const satisfies Record<string, readonly OrgRole[]>;

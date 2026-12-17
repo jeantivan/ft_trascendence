@@ -10,7 +10,7 @@ Key Features:
 - **Advanced Permissions**: Distinct roles for Admins (platform governance), Managers (club management), and Athletes (training and events).
 - **Real-time Communication**: Event and direct message (DM) chat using Server-Sent Events (SSE).
 - **Analytics Dashboard**: Performance tracking via dynamic JSONB data models.
-- **File Management**: Avatar uploads stored in a private Docker volume.
+- **File Management**: Avatar images and club resources (PDFs that Managers share with their club), stored in a private Docker volume.
 
 ## Instructions
 ### Prerequisites
@@ -67,7 +67,7 @@ Every command, with its warnings, is in [docs/make.md](docs/make.md).
 
 The port can be changed with `HTTPS_PORT` in `.env`.
 
-With rootless Docker (as on the 42 campus computers), `make dev` and `make test` run their container as `root`, which there is your own user: the default `node` user cannot enter the mounted `web` folder. The Makefile detects it by itself (`scripts/container-user.sh`); nothing changes with normal Docker. If your `uploads` volume was created before #236 and has no `avatars/` folder yet, the first avatar uploaded under `make dev` creates that folder as `root`, and then `make` cannot save avatars there: run `make fclean` once, which **deletes the database and the uploaded avatars**.
+With rootless Docker (as on the 42 campus computers), `make dev` and `make test` run their container as `root`, which there is your own user: the default `node` user cannot enter the mounted `web` folder. The Makefile detects it by itself (`scripts/container-user.sh`); nothing changes with normal Docker. If your `uploads` volume was created before #236 (`avatars/`) or before #415 (`resources/`), it does not have that folder yet. The first file saved under `make dev`, demo data included, creates it as `root`, and then `make` cannot save files there: run `make fclean` once, which **deletes the database and the uploaded files**.
 
 ### Conventions
 - **Frontend tests**: automated frontend tests live in `web/tests/`, grouped by component or feature. Component tests go in `web/tests/components/` and import the code through the `@/` alias.
@@ -106,7 +106,7 @@ With rootless Docker (as on the 42 campus computers), `make dev` and `make test`
 - **Organization system (Major - 2pts)**: Creation and management of sports clubs.
 - **Analytics dashboard (Major - 2pts)**: Dynamic metric visualization.
 - **User Management (Major - 2pts)**: Standard user auth and profiles.
-- **File upload (Minor - 1pt)**: Avatar uploads stored in a private Docker volume.
+- **File upload (Minor - 1pt)**: Avatars (JPG, PNG or WEBP) and club resources (PDF), up to 8 MB each. The browser checks the file before sending it and shows the upload progress; the server checks the size and the first bytes of the file again. Files are stored in a private Docker volume and served only to the users who may see them. An avatar has a preview before it is uploaded, a PDF opens in the browser's viewer, and both can be deleted.
 - **ORM (Minor - 1pt)**: Prisma.
 - **SSR (Minor - 1pt)**: Server-Side Rendering with Next.js App Router (see [Server-Side Rendering](#server-side-rendering)).
 - **Custom Design System (Minor - 1pt)**: Reusable UI component library built on the Kinetic Obsidian design tokens, with no third-party UI libraries. It has 12 components (`Alert`, `Avatar`, `Badge`, `Button`, `Card`, `FormField`, `Icon`, `Input`, `LegalLinks`, `Logo`, `Modal`, `RpeBadge`), documented in `web/src/components/ui/docs/`.

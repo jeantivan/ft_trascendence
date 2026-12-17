@@ -319,6 +319,26 @@ describe("Permissions: /club", () => {
     expect(data).not.toContain(pending.id);
   });
 
+  it.each([
+    ["a Manager", () => world.managerA],
+    ["an Athlete", () => world.athleteA],
+  ])("shows %s the Club Resources of their club, never where the file is on disk", async (_who, who) => {
+    const resource = (orgId: string, name: string) =>
+      prisma.clubResource.create({
+        data: { orgId, name: `${PREFIX}${name}.pdf`, sizeBytes: 1000, path: `resources/${PREFIX}${name}-on-disk` },
+      });
+    const mine = await resource(world.clubA.id, "mine");
+    const theirs = await resource(world.clubB.id, "theirs");
+    signInAs(who());
+
+    const data = await dataOf(() => ClubPage({ searchParams: search({ orgId: world.clubA.id }) }));
+
+    expect(data).toContain(mine.id);
+    expect(data).toContain(mine.name);
+    expect(data).not.toContain(mine.path);
+    expect(data).not.toContain(theirs.id);
+  });
+
   it("shows an Athlete only the Groups they are in", async () => {
     const mine = await prisma.group.create({ data: { orgId: world.clubA.id, name: `${PREFIX}group-mine` } });
     const theirs = await prisma.group.create({ data: { orgId: world.clubA.id, name: `${PREFIX}group-theirs` } });
