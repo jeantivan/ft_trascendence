@@ -44,6 +44,18 @@ afterEach(async () => {
   await prisma.event.deleteMany({ where: { orgId: { in: orgIds } } });
   await prisma.sessionLog.deleteMany({ where: { session: { orgId: { in: orgIds } } } });
   await prisma.trainingSession.deleteMany({ where: { orgId: { in: orgIds } } });
+  const actorIds = [
+    world.admin.id,
+    world.managerA.id,
+    world.athleteA.id,
+    world.otherAthleteA.id,
+    world.managerB.id,
+    world.athleteB.id,
+    world.blockedAthleteA.id,
+    world.loner.id,
+  ];
+  // AuditLog has no foreign key to User, so destroyWorld does not remove its rows
+  await prisma.auditLog.deleteMany({ where: { actorId: { in: actorIds } } });
   await destroyWorld(PREFIX);
 });
 
@@ -62,9 +74,19 @@ async function thrownBy(call: () => Promise<unknown>): Promise<string> {
 
 describe("Permissions Phase 3 (#408): unauthenticated and blocked baseline", () => {
   it("redirects signed-out and blocked callers before reading or writing Phase 3 data", async () => {
+    const eventInput = {
+      title: "X",
+      location: "Y",
+      startsAt: "2026-12-20T09:00",
+      sessionId: "",
+    };
+
     signInAs(null);
     expect(await thrownBy(() => getDashboardPageData({}))).toBe("redirect /auth/signed-out");
     expect(await thrownBy(() => getEventsPage())).toBe("redirect /auth/signed-out");
+    expect(await thrownBy(() => createEventAction(world.clubA.id, eventInput))).toBe(
+      "redirect /auth/signed-out",
+    );
     expect(await thrownBy(() => getPendingReportsForAdmin())).toBe("redirect /auth/signed-out");
 
     signInAs(world.blockedAthleteA);
@@ -72,16 +94,12 @@ describe("Permissions Phase 3 (#408): unauthenticated and blocked baseline", () 
       "redirect /auth/signed-out?reason=blocked",
     );
     expect(await thrownBy(() => getEventsPage())).toBe("redirect /auth/signed-out?reason=blocked");
-    expect(
-      await thrownBy(() =>
-        createEventAction(world.clubA.id, {
-          title: "X",
-          location: "Y",
-          startsAt: "2026-12-20T09:00",
-          sessionId: "",
-        }),
-      ),
-    ).toBe("redirect /auth/signed-out?reason=blocked");
+    expect(await thrownBy(() => createEventAction(world.clubA.id, eventInput))).toBe(
+      "redirect /auth/signed-out?reason=blocked",
+    );
+    expect(await thrownBy(() => getPendingReportsForAdmin())).toBe(
+      "redirect /auth/signed-out?reason=blocked",
+    );
   });
 });
 
@@ -365,7 +383,7 @@ describe("Permissions Phase 3 (#408): Events, SpotRequests & Feedback (#327)", (
     expect(await thrownBy(() => getEventPage(event.id))).toBe("404");
   });
 
-  it("createFeedbackAction refuses when Athlete lacks healthConsentAt", async () => {
+  it("createFeedbackAction refuses when Athlete lacks healthConsentAt and succeeds once granted", async () => {
     const past = new Date(Date.now() - 3600_000);
     await prisma.user.update({
       where: { id: world.otherAthleteA.id },
@@ -398,13 +416,26 @@ describe("Permissions Phase 3 (#408): Events, SpotRequests & Feedback (#327)", (
     });
 
     signInAs(world.managerA);
-    const result = await createFeedbackAction({
+    const refused = await createFeedbackAction({
       eventId: event.id,
       athleteId: world.otherAthleteA.id,
       body: "No debería guardarse",
     });
-    expect(result.success).toBe(false);
+    expect(refused.success).toBe(false);
     expect(await prisma.feedback.count({ where: { eventId: event.id } })).toBe(0);
+
+    // Positive control: granting healthConsentAt to the same Athlete unlocks Feedback creation
+    await prisma.user.update({
+      where: { id: world.otherAthleteA.id },
+      data: { healthConsentAt: past, healthConsentVersion: 1 },
+    });
+    const allowed = await createFeedbackAction({
+      eventId: event.id,
+      athleteId: world.otherAthleteA.id,
+      body: "Ahora sí puede guardarse",
+    });
+    expect(allowed.success).toBe(true);
+    expect(await prisma.feedback.count({ where: { eventId: event.id } })).toBe(1);
   });
 });
 
