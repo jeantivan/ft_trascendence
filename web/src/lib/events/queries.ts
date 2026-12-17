@@ -61,6 +61,8 @@ async function getInitialEventChat(
     })),
   };
 }
+
+// For the Event's page (#350). As in the Server Actions, the club comes from the Event and the
 // reader from the session
 export async function getEventFeedback(eventId: string): Promise<EventFeedback> {
   const event = await findOrgResource(eventId, (id) => eventRepository.findEventOrg(id));

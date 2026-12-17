@@ -84,6 +84,7 @@ export function EventChat({
     setAccess(initialAccess);
   }
 
+  const listRef = useRef<HTMLUListElement>(null);
   const lastIdRef = useRef<string | null>(
     initialMessages.length > 0 ? initialMessages[initialMessages.length - 1].id : null,
   );
@@ -91,6 +92,13 @@ export function EventChat({
   useEffect(() => {
     lastIdRef.current = messages.length > 0 ? messages[messages.length - 1].id : null;
   }, [messages]);
+
+  // Keep the latest message in view on mount and whenever new messages arrive
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [messages.length]);
 
   const fetchMessages = useCallback(
     async (afterId?: string) => {
@@ -171,6 +179,9 @@ export function EventChat({
       const result = await postEventMessageAction(orgId, { eventId, body: trimmed });
       if (!result.success) {
         setError(result.error);
+        // Sync read-only state and Event header if cancelled or expelled from another tab
+        await fetchMessages();
+        router.refresh();
         return;
       }
       setDraft("");
@@ -227,7 +238,7 @@ export function EventChat({
           description={readOnly ? readOnlyNotice : "Escribe el primer mensaje para el grupo."}
         />
       ) : (
-        <ul className="flex max-h-96 flex-col gap-3 overflow-y-auto pr-1" aria-label="Mensajes del chat">
+        <ul ref={listRef} className="flex max-h-96 flex-col gap-3 overflow-y-auto pr-1" aria-label="Mensajes del chat">
           {messages.map((message) => (
             <li
               key={message.id}
