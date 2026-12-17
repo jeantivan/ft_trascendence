@@ -118,12 +118,12 @@ With rootless Docker (as on the 42 campus computers), `make dev` and `make test`
 
 The pages are React Server Components, the default in the Next.js App Router. The server reads the data from the database and sends the browser an HTML page that already has it. No second request is needed to fill the page.
 
-- **Pages with data**: `/admin/accounts` (the list of accounts of the admin panel) and `/training` (the active club and its scheduled Sessions). Every page that reads its data in its `page.tsx` works the same way.
+- **Pages with data**: `/dashboard`, `/club`, `/club/members/[userId]`, `/training`, `/events`, `/events/[id]`, and `/admin/accounts` (plus `/admin/reports`, `/admin/reports/[messageId]`, `/admin/accounts/[id]`, and `/settings`). Every page that reads its data in its `page.tsx` works the same way.
 - **Why**:
   - Performance: the first response already shows the content, without waiting for JavaScript to load and fetch it.
   - Security: the server checks who the user is and their role before it reads the data of the page, so that data never reaches someone who may not see it.
   - SEO: the public pages (`/register`, `/privacy`, `/terms`) are also rendered on the server, as static HTML, so search engines read their content. The pages with data need a session, so SEO does not apply to them.
-- **What runs in the browser**: no page loads its initial data from the browser. Client Components only handle interaction (forms, buttons, modals), such as removing the avatar in `/settings`.
+- **What runs in the browser**: Client Components handle interaction (forms, buttons, modals, such as removing the avatar in `/settings`) and live streams/updates. Specifically, `/notifications` renders its shell on the server while `NotificationsProvider` loads the list from `GET /api/notifications` and keeps it updated over SSE in the browser.
 - **How to check it**:
-  - In the browser: sign in, open one of the pages and view its source (`Ctrl+U`): the data is in the HTML. With JavaScript turned off, the page still shows it.
-  - Test: `make test args="tests/app/ssr.test.tsx"` renders each page component on the server, without running anything in the browser, and checks that the data is in the markup. If one of these pages moves its data loading to the browser, the test fails.
+  - In the browser: sign in, open one of the pages with data and view its source (`Ctrl+U`): the data is in the HTML. With JavaScript turned off, those pages still show it (not `/notifications`, whose list loads in the browser).
+  - Test: `make test args="tests/app/ssr.test.tsx"` renders the page components of `/dashboard`, `/club`, `/club/members/[userId]`, `/training`, `/events`, `/events/[id]` and `/admin/accounts` on the server, without running anything in the browser, and checks that the data is in the markup. If one of these pages moves its data loading to the browser, the test fails. `/notifications` only has its server shell checked, and `/settings`, `/admin/reports`, `/admin/reports/[messageId]` and `/admin/accounts/[id]` have no test: check those by hand.

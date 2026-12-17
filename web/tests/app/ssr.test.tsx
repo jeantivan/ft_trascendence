@@ -4,6 +4,15 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getAccountsPageForAdmin } from "@/lib/admin/queries";
 import { getDashboardPageData } from "@/lib/analytics/dashboard-queries";
+import { getEventPage, getEventsPage } from "@/lib/events/queries";
+import {
+  getClubGroups,
+  getClubProfileMembers,
+  getMemberClubProfile,
+  getMyClubs,
+  getOrganizationPage,
+} from "@/lib/org/queries";
+import { requireAuth } from "@/lib/permissions/require-auth";
 import { getTrainingPageData } from "@/lib/training/queries";
 
 // SSR module (#49): the pages below read their data on the server before they render.
@@ -12,10 +21,62 @@ import { getTrainingPageData } from "@/lib/training/queries";
 // skips the layout, the permission checks (the queries are mocked) and the rest of the
 // Next.js response: the real first response is checked by hand (README, Server-Side Rendering).
 // To add a page: mock its query, render it with serverHtml and look for its data.
+// Exception: /notifications reads nothing on the server; its list loads in the browser (GET
+// /api/notifications + SSE), so its test only checks the server shell.
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/admin/queries", () => ({ getAccountsPageForAdmin: vi.fn() }));
 vi.mock("@/lib/analytics/dashboard-queries", () => ({ getDashboardPageData: vi.fn() }));
+vi.mock("@/lib/events/queries", () => ({
+  getEventsPage: vi.fn(),
+  getEventPage: vi.fn(),
+}));
+vi.mock("@/lib/events/actions", () => ({
+  createEventAction: vi.fn(),
+  requestSpotAction: vi.fn(),
+  withdrawSpotAction: vi.fn(),
+  reviewSpotAction: vi.fn(),
+  cancelEventAction: vi.fn(),
+  deleteEventAction: vi.fn(),
+  updateEventAction: vi.fn(),
+  createFeedbackAction: vi.fn(),
+}));
+vi.mock("@/lib/events/chat-actions", () => ({
+  postEventMessageAction: vi.fn(),
+  deleteEventMessageAction: vi.fn(),
+}));
+vi.mock("@/lib/org/queries", () => ({
+  getAdminClubWorkspace: vi.fn(),
+  getCatalog: vi.fn(),
+  getClubGroupPeople: vi.fn(),
+  getClubGroups: vi.fn(),
+  getClubProfileMembers: vi.fn(),
+  getManagerClubData: vi.fn(),
+  getMemberClubProfile: vi.fn(),
+  getMyClubs: vi.fn(),
+  getMyMembershipRequests: vi.fn(),
+  getOrganizationPage: vi.fn(),
+}));
+vi.mock("@/lib/org/actions", () => ({
+  createOrganizationAction: vi.fn(),
+  assignManagerAction: vi.fn(),
+  removeManagerAction: vi.fn(),
+  leaveClubAction: vi.fn(),
+  requestToJoinAction: vi.fn(),
+  withdrawRequestAction: vi.fn(),
+  answerInvitationAction: vi.fn(),
+  inviteByEmailAction: vi.fn(),
+  revokeInvitationAction: vi.fn(),
+  expelMemberAction: vi.fn(),
+}));
+vi.mock("@/lib/org/group-actions", () => ({
+  createGroupAction: vi.fn(),
+  updateGroupAction: vi.fn(),
+  deleteGroupAction: vi.fn(),
+  addGroupMemberAction: vi.fn(),
+  removeGroupMemberAction: vi.fn(),
+}));
 vi.mock("@/lib/training/queries", () => ({ getTrainingPageData: vi.fn() }));
 vi.mock("@/lib/training/actions", () => ({
   createTrainingTemplateAction: vi.fn(),
@@ -31,8 +92,28 @@ vi.mock("@/lib/training/actions", () => ({
 }));
 
 import AdminAccountsPage from "@/app/(app)/admin/accounts/page";
+import MemberClubProfilePage from "@/app/(app)/club/members/[userId]/page";
+import ClubPage from "@/app/(app)/club/page";
 import DashboardPage from "@/app/(app)/dashboard/page";
+import EventPage from "@/app/(app)/events/[id]/page";
+import EventsPage from "@/app/(app)/events/page";
+import NotificationsPage from "@/app/(app)/notifications/page";
 import TrainingPage from "@/app/(app)/training/page";
+import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
+
+const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const CLUB = { orgId: ORG_ID, name: "Retiro Trail", role: "athlete", isLastManager: false } as const;
+const EVENT = {
+  id: "evt-ssr-1",
+  orgId: ORG_ID,
+  title: "Rodaje del domingo",
+  location: "Parque del Retiro",
+  startsAt: new Date("2026-12-20T08:30:00.000Z"),
+  sessionId: null,
+  cancelledAt: null,
+  approvedCount: 4,
+  mySpotRequest: null,
+};
 
 // The markup of a page component rendered on the server, before any JavaScript runs in the browser
 function serverHtml(page: ReactElement): string {
@@ -314,5 +395,142 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Detalle semanal");
     expect(html).not.toMatch(/RPE \d/);
     expect(html).not.toContain("RPE medio</th>");
+  });
+
+  it("/club renders active club header, groups, and members on the server", async () => {
+    vi.mocked(requireAuth).mockResolvedValue({
+      id: "user-ssr-1",
+      email: "elena@demo.local",
+      nick: "Elena",
+      roleGlobal: "user",
+    });
+    vi.mocked(getMyClubs).mockResolvedValue([
+      CLUB,
+    ]);
+    vi.mocked(getOrganizationPage).mockResolvedValue({
+      id: ORG_ID,
+      name: "Retiro Trail",
+      description: "Club de montaña",
+      timezone: "Europe/Madrid",
+      deleteAt: null,
+    });
+    vi.mocked(getClubGroups).mockResolvedValue([
+      {
+        id: "grp-1",
+        orgId: ORG_ID,
+        name: "Trail Medio",
+        level: "Intermedio",
+        objective: "21K",
+        memberCount: 5,
+      },
+    ]);
+    vi.mocked(getClubProfileMembers).mockResolvedValue([
+      {
+        id: "ath-1",
+        nick: "Elena",
+        image: null,
+        role: "athlete",
+        joinedAt: new Date("2026-11-01T10:00:00Z"),
+      },
+    ]);
+
+    const html = serverHtml(await ClubPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Retiro Trail");
+    expect(html).toContain("Trail Medio");
+    expect(html).toContain("Elena");
+  });
+
+  it("/club/members/[userId] renders member nick, role, and public stats on the server", async () => {
+    const userId = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(getMemberClubProfile).mockResolvedValue({
+      id: userId,
+      nick: "Laura",
+      image: null,
+      role: "athlete",
+      joinedAt: new Date("2026-11-01T10:00:00Z"),
+      isOwnProfile: false,
+      statsPublic: true,
+      stats: {
+        totalDistanceM: 12000,
+        completedSessionsCount: 37,
+        weeklyFrequency: 1,
+      },
+    });
+
+    const html = serverHtml(
+      await MemberClubProfilePage({
+        params: Promise.resolve({ userId }),
+        searchParams: Promise.resolve({ orgId: ORG_ID }),
+      }),
+    );
+
+    expect(html).toContain("Laura");
+    expect(html).toContain("12 km");
+    expect(html).toContain("37");
+  });
+
+  it("/events renders active club and upcoming events on the server", async () => {
+    vi.mocked(getEventsPage).mockResolvedValue({
+      status: "ok",
+      clubs: [CLUB],
+      activeClub: CLUB,
+      timezone: "Europe/Madrid",
+      role: "athlete",
+      templateSessions: [],
+      upcoming: [EVENT],
+      recent: [],
+    });
+
+    const html = serverHtml(await EventsPage({ searchParams: Promise.resolve({ orgId: ORG_ID }) }));
+
+    expect(html).toContain("Rodaje del domingo");
+    expect(html).toContain("Parque del Retiro");
+    expect(html).toContain("4 apuntados");
+  });
+
+  it("/events/[id] renders event detail, attendees count, and initial chat history on the server", async () => {
+    vi.mocked(getEventPage).mockResolvedValue({
+      role: "athlete",
+      timezone: "Europe/Madrid",
+      started: false,
+      event: EVENT,
+      feedback: { role: "athlete", feedback: [] },
+      chat: {
+        access: "write",
+        messages: [
+          {
+            id: "msg-ssr-1",
+            authorId: "ath-1",
+            authorNick: "Elena",
+            body: "Nos vemos en la puerta norte",
+            createdAt: "2026-12-19T18:00:00.000Z",
+            createdAtLabel: "sáb 19 dic · 19:00",
+            deleted: false,
+          },
+        ],
+      },
+    });
+
+    const html = serverHtml(await EventPage({ params: Promise.resolve({ id: EVENT.id }) }));
+
+    expect(html).toContain("Rodaje del domingo");
+    expect(html).toContain("Parque del Retiro");
+    expect(html).toContain("4 apuntados");
+    expect(html).toContain("Elena");
+    expect(html).toContain("Nos vemos en la puerta norte");
+  });
+});
+
+describe("SSR (#49): server shell for browser-loaded pages", () => {
+  it("/notifications renders its server shell while notifications load in the browser via NotificationsProvider", () => {
+    const html = serverHtml(
+      <NotificationsProvider>
+        <NotificationsPage />
+      </NotificationsProvider>,
+    );
+
+    expect(html).toContain("Notificaciones");
+    expect(html).toContain("No tienes notificaciones");
   });
 });
