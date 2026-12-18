@@ -7,6 +7,7 @@ import { ClubInvitationsSection } from "@/components/club/ClubInvitationsSection
 import { ClubMembersSection } from "@/components/club/ClubMembersSection";
 import { ClubProfileMembersSection } from "@/components/club/ClubProfileMembersSection";
 import { ClubRequestsSection } from "@/components/club/ClubRequestsSection";
+import { ClubResourcesSection } from "@/components/club/ClubResourcesSection";
 import { ClubSelector } from "@/components/club/ClubSelector";
 import { CreateClubForm } from "@/components/club/CreateClubForm";
 import { PendingInvitations } from "@/components/club/PendingInvitations";
@@ -17,6 +18,7 @@ import {
   getClubGroupPeople,
   getClubGroups,
   getClubProfileMembers,
+  getClubResources,
   getCatalog,
   getManagerClubData,
   getMyClubs,
@@ -112,11 +114,12 @@ export default async function ClubPage({
     }
 
     if (membership.role === "manager") {
-      const [club, managerData, groups, groupPeople] = await Promise.all([
+      const [club, managerData, groups, groupPeople, resources] = await Promise.all([
         getOrganizationPage(membership.orgId),
         getManagerClubData(membership.orgId),
         getClubGroups(membership.orgId),
         getClubGroupPeople(membership.orgId),
+        getClubResources(membership.orgId),
       ]);
       return (
         <div className="flex flex-col gap-6">
@@ -146,14 +149,21 @@ export default async function ClubPage({
             membersByGroup={groupPeople.membersByGroup}
             athletes={groupPeople.athletes}
           />
+          <ClubResourcesSection
+            key={`resources-${membership.orgId}`}
+            orgId={membership.orgId}
+            resources={resources}
+            canManage
+          />
         </div>
       );
     }
 
-    const [club, groups, members] = await Promise.all([
+    const [club, groups, members, resources] = await Promise.all([
       getOrganizationPage(membership.orgId),
       getClubGroups(membership.orgId),
       getClubProfileMembers(membership.orgId),
+      getClubResources(membership.orgId),
     ]);
     return (
       <div className="flex flex-col gap-6">
@@ -161,6 +171,12 @@ export default async function ClubPage({
         <ClubHeader club={club} membership={membership} />
         <ClubGroupsSection groups={groups} />
         <ClubProfileMembersSection orgId={membership.orgId} members={members} />
+        <ClubResourcesSection
+          key={`resources-${membership.orgId}`}
+          orgId={membership.orgId}
+          resources={resources}
+          canManage={false}
+        />
       </div>
     );
   }

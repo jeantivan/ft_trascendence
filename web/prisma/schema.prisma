@@ -169,9 +169,30 @@ model Organization {
   trainingTemplates  TrainingTemplate[]
   sessions           TrainingSession[]
   events             Event[]
+  clubResources      ClubResource[]
 
   @@index([deleteAt])
   @@map("organizations")
+}
+
+// A PDF a Manager shares with every member of their club (#415).
+// Deleting the club deletes these rows but not the files on disk: the daily sweep
+// removes them, like the avatars (#254).
+model ClubResource {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  // The file name the browser sent (200 characters at most, checked by the route).
+  // Only shown: never part of the path on disk
+  name      String
+  sizeBytes Int      @map("size_bytes")
+  // Relative to /data/uploads, e.g. resources/<uuid>.pdf
+  path      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("club_resources")
 }
 
 enum MembershipRole {

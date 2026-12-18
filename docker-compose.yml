@@ -26,7 +26,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
     volumes:
-      # Shared with app so make seed can write the demo DataExport ZIP (#395)
+      # Shared with app so make seed can write the demo files: the DataExport ZIP (#395)
+      # and the Club Resource PDF (#415)
       - uploads:/data/uploads
     depends_on:
       db:
@@ -45,7 +46,7 @@ services:
       SMTP_PORT: ${SMTP_PORT}
       MAIL_FROM: ${MAIL_FROM}
     volumes:
-      # Uploaded files (avatars/, and exports/ later). Never served by NGINX:
+      # Uploaded files (avatars/, resources/) and data exports (exports/). Never served by NGINX:
       # only by Route Handlers that check the session (issue #23).
       - uploads:/data/uploads
     depends_on:
