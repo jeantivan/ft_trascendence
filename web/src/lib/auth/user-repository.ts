@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import { Prisma, type PrismaClient, type GlobalRole } from "@/generated/prisma/client";
 import { stripCardiacMetrics } from "@/lib/user/strip-cardiac-metrics";
 import { recordAudit } from "@/lib/gdpr/audit";
@@ -130,7 +131,7 @@ export class PrismaUserRepository implements UserRepository {
       });
       return this.toAuthUser(user);
     } catch (error: unknown) {
-      if (typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === "P2002") {
+      if (hasPrismaCode(error, "P2002")) {
         throw new UserAlreadyExistsError("User with this email already exists");
       }
       throw error;
@@ -155,7 +156,7 @@ export class PrismaUserRepository implements UserRepository {
       });
       return this.toAuthUser(user);
     } catch (error: unknown) {
-      if (typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === "P2002") {
+      if (hasPrismaCode(error, "P2002")) {
         throw new UserAlreadyExistsError("User with this email already exists");
       }
       throw error;

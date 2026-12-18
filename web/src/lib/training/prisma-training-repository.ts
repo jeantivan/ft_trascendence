@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import { CURRENT_HEALTH_CONSENT_VERSION } from "@/lib/auth/user-repository";
 import { recordAudit } from "@/lib/gdpr/audit";
 import { isDbId } from "@/lib/permissions/is-db-id";
@@ -162,15 +163,6 @@ export function toSessionLogData(row: {
     performedAt: row.performedAt,
     extra: parseStoredExtra(row.extra),
   };
-}
-
-function isPrismaUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code: unknown }).code === "P2002"
-  );
 }
 
 function assertSessionLogInvariants(state: {
@@ -1611,7 +1603,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
           },
         });
       } catch (error) {
-        if (isPrismaUniqueViolation(error)) {
+        if (hasPrismaCode(error, "P2002")) {
           throw new TrainingConflictError(
             "Ya existe un registro para esta sesión",
             SESSION_LOG_ALREADY_EXISTS

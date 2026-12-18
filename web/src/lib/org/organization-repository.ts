@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import {
   Prisma,
   type MembershipRequestKind,
@@ -253,11 +254,6 @@ export interface OrganizationRepository {
   hasClub(userId: string): Promise<boolean>;
   // The user's clubs with their role, by club name
   listUserClubs(userId: string): Promise<UserClub[]>;
-}
-
-// Prisma errors carry a `code` (P2025, P2002...); checked structurally, like update does
-function hasPrismaCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
 }
 
 // The unique index a P2002 violated: with the pg driver adapter Prisma reports it in

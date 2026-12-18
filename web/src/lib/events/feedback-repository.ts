@@ -16,6 +16,7 @@ import { recordAudit as realRecordAudit } from "@/lib/gdpr/audit";
 import { FEEDBACK_RECEIVED } from "@/lib/notifications/catalog";
 import { notify as realNotify } from "@/lib/notifications/notify";
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import type { AthleteFeedbackView, ManagerFeedbackView } from "./contracts";
 import type { CreateFeedbackInput } from "./schemas";
 
@@ -46,11 +47,6 @@ export type CreateFeedbackResult =
 export type ManagerFeedbackResult =
   | { ok: true; athletes: ManagerFeedbackView[] }
   | { ok: false; reason: "not-found" | "cancelled" | "no-session" | "not-started" };
-
-// Prisma errors carry a `code` (P2002...); checked structurally, like organization-repository
-function hasPrismaCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
-}
 
 // The Event's fields that decide whether it can have Feedback, as $queryRaw returns them
 type EventRow = { orgId: string; cancelledAt: Date | null; sessionId: string | null; startsAt: Date };
