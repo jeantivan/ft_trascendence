@@ -5,7 +5,7 @@ import { recordAudit } from "@/lib/gdpr/audit";
 import { exportZipPath } from "@/lib/gdpr/export/export-zip-path";
 import { verifyOtpWithoutConsuming } from "@/lib/gdpr/otp";
 import { PrismaOtpRepository } from "@/lib/gdpr/prisma-otp-repository";
-import { deleteAvatarFiles } from "@/lib/uploads/delete-avatar-files";
+import { deleteUploadedFiles } from "@/lib/uploads/delete-uploaded-files";
 import { UPLOADS_DIR } from "@/lib/uploads/uploads-dir";
 
 import { notifyAdminsOfClubsWithoutManager } from "@/lib/org/club-without-manager";
@@ -101,7 +101,7 @@ export async function deleteAccountWithOtp(
   }
 
   // Committed: the account is gone. A disk failure must not look like it still exists
-  const failed = await deleteAvatarFiles(filePaths, uploadsDir);
+  const failed = await deleteUploadedFiles(filePaths, uploadsDir);
   if (failed === 0) return { deleted: true };
   // Only the count: no paths, email, code or error
   console.warn(`Account deleted, but ${failed} avatar or export file(s) could not be removed`);
@@ -134,7 +134,7 @@ export async function deleteAccountAsAdmin(
     throw error;
   }
 
-  const failed = await deleteAvatarFiles(filePaths, uploadsDir);
+  const failed = await deleteUploadedFiles(filePaths, uploadsDir);
   if (failed === 0) return { deleted: true };
   console.warn(`Account deleted, but ${failed} avatar or export file(s) could not be removed`);
   return { deleted: true, fileCleanupFailed: failed };
