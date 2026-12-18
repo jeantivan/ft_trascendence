@@ -27,8 +27,9 @@ export async function POST(
     return file;
   }
   // The name is only shown, never part of the path on disk. A browser always sends
-  // one: an empty name comes only from a hand-made request.
-  if (file.name.length === 0 || file.name.length > MAX_PDF_NAME_LENGTH) {
+  // one: an empty or blank name comes only from a hand-made request. trim() only to
+  // check: the name is saved as it came.
+  if (file.name.trim().length === 0 || file.name.length > MAX_PDF_NAME_LENGTH) {
     return Response.json({ error: "Invalid file name" }, { status: 400 });
   }
 
