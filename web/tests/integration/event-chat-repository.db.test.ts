@@ -22,9 +22,14 @@ async function createClub(): Promise<string> {
   return club.id;
 }
 
-async function addMember(orgId: string, role: "manager" | "athlete", nick?: string): Promise<string> {
+async function addMember(
+  orgId: string,
+  role: "manager" | "athlete",
+  nick?: string,
+  image?: string | null,
+): Promise<string> {
   const user = await prisma.user.create({
-    data: { email: `${PREFIX}${count++}@example.com`, nick, memberships: { create: { orgId, role } } },
+    data: { email: `${PREFIX}${count++}@example.com`, nick, image, memberships: { create: { orgId, role } } },
   });
   return user.id;
 }

@@ -602,6 +602,7 @@ describe("/events/[id] page", () => {
             id: "10",
             authorId: "user-1",
             authorNick: "lucia",
+            authorImage: "/api/files/lucia-avatar",
             body: "Nos vemos en la pista",
             createdAt: "2026-12-13T09:00:00.000Z",
             createdAtLabel: "dom 13 dic · 09:00",

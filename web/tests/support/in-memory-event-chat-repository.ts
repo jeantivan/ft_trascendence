@@ -23,6 +23,7 @@ export class InMemoryEventChatRepository implements EventChatRepository {
   // Club role by "orgId/userId", like memberships
   private memberships = new Map<string, "manager" | "athlete">();
   private nicks = new Map<string, string | null>();
+  private images = new Map<string, string | null>();
   private events = new Map<string, { orgId: string; cancelled: boolean }>();
   // Rows of each Event's chat by "eventId/userId", like conversation_participants
   private participants = new Map<string, { removedAt: Date | null }>();
@@ -31,10 +32,11 @@ export class InMemoryEventChatRepository implements EventChatRepository {
   private nextId = BigInt(1);
 
   // For the tests only: the fixture's setters
-  addMember(orgId: string, role: "manager" | "athlete", nick: string | null): string {
+  addMember(orgId: string, role: "manager" | "athlete", nick: string | null, image: string | null = null): string {
     const id = randomUUID();
     this.memberships.set(`${orgId}/${id}`, role);
     this.nicks.set(id, nick);
+    this.images.set(id, image);
     return id;
   }
   addEvent(orgId: string): string {
@@ -87,6 +89,7 @@ export class InMemoryEventChatRepository implements EventChatRepository {
         id: message.id,
         authorId: message.authorId,
         authorNick: this.nicks.get(message.authorId) ?? null,
+        authorImage: this.images.get(message.authorId) ?? null,
         body: message.deletedAt === null ? message.body : null,
         createdAt: message.createdAt,
         deleted: message.deletedAt !== null,

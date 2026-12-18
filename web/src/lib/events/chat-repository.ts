@@ -32,6 +32,8 @@ export type ChatMessage = {
   authorId: string | null;
   // null: deleted account, or no nick yet
   authorNick: string | null;
+  // null: deleted account, or no avatar uploaded
+  authorImage: string | null;
   // null when deleted
   body: string | null;
   createdAt: Date;
@@ -185,7 +187,7 @@ export class PrismaEventChatRepository implements EventChatRepository {
           body: true,
           createdAt: true,
           deletedAt: true,
-          author: { select: { nick: true } },
+          author: { select: { nick: true, image: true } },
         },
       });
       return {
@@ -195,6 +197,7 @@ export class PrismaEventChatRepository implements EventChatRepository {
           id: row.id,
           authorId: row.authorId,
           authorNick: row.author?.nick ?? null,
+          authorImage: row.author?.image ?? null,
           body: row.deletedAt === null ? row.body : null,
           createdAt: row.createdAt,
           deleted: row.deletedAt !== null,

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useOptionalNotifications } from "@/components/notifications/NotificationsProvider";
+import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -20,6 +21,7 @@ export type SerializedChatMessage = {
   id: string;
   authorId: string | null;
   authorNick: string | null;
+  authorImage: string | null;
   body: string | null;
   createdAt: string;
   // Pre-formatted on the server for SSR messages so Node and browser Intl never mismatch
@@ -242,38 +244,41 @@ export function EventChat({
           {messages.map((message) => (
             <li
               key={message.id}
-              className="flex flex-col gap-1 rounded border border-border-subtle bg-surface-overlay p-3"
+              className="flex items-start gap-3 rounded border border-border-subtle bg-surface-overlay p-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-heading text-body-sm font-medium text-text-primary">
-                  {message.authorId === null ? "Cuenta eliminada" : nickLabel(message.authorNick ?? "")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <time
-                    dateTime={message.createdAt}
-                    className="font-heading text-label-badge text-text-muted tabular-nums"
-                  >
-                    {message.createdAtLabel ?? formatEventTime(new Date(message.createdAt), timezone)}
-                  </time>
-                  {canModerate && !message.deleted && (
-                    <Button
-                      variant="ghost"
-                      className="h-auto px-2 py-1 text-body-sm text-rpe-max"
-                      disabled={deletingId === message.id}
-                      onClick={() => void handleDelete(message.id)}
+              <Avatar image={message.authorImage} alt="" size="sm" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-heading text-body-sm font-medium text-text-primary">
+                    {message.authorId === null ? "Cuenta eliminada" : nickLabel(message.authorNick ?? "")}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <time
+                      dateTime={message.createdAt}
+                      className="font-heading text-label-badge text-text-muted tabular-nums"
                     >
-                      {deletingId === message.id ? "Eliminando..." : "Eliminar"}
-                    </Button>
-                  )}
+                      {message.createdAtLabel ?? formatEventTime(new Date(message.createdAt), timezone)}
+                    </time>
+                    {canModerate && !message.deleted && (
+                      <Button
+                        variant="ghost"
+                        className="h-auto px-2 py-1 text-body-sm text-rpe-max"
+                        disabled={deletingId === message.id}
+                        onClick={() => void handleDelete(message.id)}
+                      >
+                        {deletingId === message.id ? "Eliminando..." : "Eliminar"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
+                {message.deleted ? (
+                  <p className="text-body-sm italic text-text-muted">Mensaje eliminado</p>
+                ) : (
+                  <p className="whitespace-pre-wrap break-words text-body-md text-text-secondary">
+                    {message.body}
+                  </p>
+                )}
               </div>
-              {message.deleted ? (
-                <p className="text-body-sm italic text-text-muted">Mensaje eliminado</p>
-              ) : (
-                <p className="whitespace-pre-wrap break-words text-body-md text-text-secondary">
-                  {message.body}
-                </p>
-              )}
             </li>
           ))}
         </ul>
