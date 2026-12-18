@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ATHLETE_STATUS_META,
   INCOMPLETION_REASON_OPTIONS,
   formatScheduleDateLabel,
   groupSessionsByDate,
@@ -63,6 +64,12 @@ describe("training schedule format helpers", () => {
     expect(INCOMPLETION_REASON_OPTIONS.map((opt) => opt.value).sort()).toEqual(
       [...incompletionReasonSchema.options].sort(),
     );
+  });
+
+  it("maps each athlete session status to its expected decorative icon", () => {
+    expect(ATHLETE_STATUS_META.completed.icon).toBe("check");
+    expect(ATHLETE_STATUS_META.incomplete.icon).toBeUndefined();
+    expect(ATHLETE_STATUS_META.pending.icon).toBe("clock");
   });
 });
 
