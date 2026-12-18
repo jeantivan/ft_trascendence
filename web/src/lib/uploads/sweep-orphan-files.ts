@@ -1,7 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { deleteAvatarFiles } from "./delete-avatar-files";
+import { deleteUploadedFiles } from "./delete-uploaded-files";
 
 // An upload writes its file before its row (POST /api/upload, POST
 // /api/orgs/<orgId>/resources), so a recent file with no row may be an upload in
@@ -20,7 +20,7 @@ export interface SweptFolder {
 // Deletes the files of a folder of the uploads volume that no row points to and that are
 // more than MARGIN_MS old (#254, #415). It never deletes a row, so it never leaves a row
 // without its file. Returns how many orphans are gone after it (a file someone else
-// deleted in the meantime counts too: deleteAvatarFile takes "already gone" as deleted).
+// deleted in the meantime counts too: deleteUploadedFile takes "already gone" as deleted).
 // Known limit: one app process. Two processes sweeping at once do not coordinate
 // (one instance, #238), as in cleanupInterruptedExports
 export async function sweepOrphanFiles(
@@ -66,9 +66,8 @@ export async function sweepOrphanFiles(
   const pointed = new Set(rows.map((row) => row.path));
   const orphans = oldFiles.filter((relativePath) => !pointed.has(relativePath));
 
-  // Keeps going when one fails and returns how many it could not delete. Despite its
-  // name, it takes any path inside uploadsDir
-  const notDeleted = await deleteAvatarFiles(orphans, uploadsDir);
+  // Keeps going when one fails and returns how many it could not delete
+  const notDeleted = await deleteUploadedFiles(orphans, uploadsDir);
   failed += notDeleted;
   // Only the count. runJobs logs the deleted ones. A failed stat counts too, even for a
   // file with a row (its date is read before the rows): hence "checked or removed"

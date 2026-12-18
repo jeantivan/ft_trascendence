@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { deleteAvatarFile } from "@/lib/uploads/delete-avatar-file";
+import { deleteUploadedFile } from "@/lib/uploads/delete-uploaded-file";
 import { UPLOADS_DIR } from "@/lib/uploads/uploads-dir";
 
 export type RemoveAvatarResult = {
@@ -12,7 +12,7 @@ async function defaultDeleteAvatarFiles(paths: string[], uploadsDir: string): Pr
   const failed: string[] = [];
   for (const relativePath of paths) {
     try {
-      await deleteAvatarFile(relativePath, uploadsDir);
+      await deleteUploadedFile(relativePath, uploadsDir);
     } catch {
       failed.push(relativePath);
     }
