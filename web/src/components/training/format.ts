@@ -35,10 +35,11 @@ export const SESSION_ORIGIN_LABELS: Record<SessionOrigin, string> = {
 
 export const ATHLETE_STATUS_META: Record<
   AthleteSessionStatus,
-  { label: string; variant: BadgeVariant; icon: IconName }
+  { label: string; variant: BadgeVariant; icon?: IconName }
 > = {
   completed: { label: "Completada", variant: "success", icon: "check" },
-  incomplete: { label: "No completada", variant: "warning", icon: "warning" },
+  // DESIGN.md only defines icons for Completed and Pending; "incomplete" has none.
+  incomplete: { label: "No completada", variant: "warning" },
   pending: { label: "Pendiente", variant: "neutral", icon: "clock" },
 };
 

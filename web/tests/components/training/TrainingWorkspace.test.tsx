@@ -913,7 +913,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(screen.getAllByRole("button", { name: /^eliminar$/i })).toHaveLength(1);
   });
 
-  it("renders the decorative status icon for an incomplete athlete session", () => {
+  it("renders no status icon for an incomplete athlete session (DESIGN.md defines none)", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -930,7 +930,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     const schedule = screen.getByRole("region", { name: /mi agenda/i });
     const incompleteBadge = within(schedule).getByText("No completada");
     expect(incompleteBadge).toBeInTheDocument();
-    expect(incompleteBadge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(incompleteBadge.querySelector("svg")).toBeNull();
   });
 
   it("permite al atleta crear, editar y eliminar sus propias Free Sessions con cálculo en vivo", async () => {

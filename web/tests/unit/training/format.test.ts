@@ -68,7 +68,7 @@ describe("training schedule format helpers", () => {
 
   it("maps each athlete session status to its expected decorative icon", () => {
     expect(ATHLETE_STATUS_META.completed.icon).toBe("check");
-    expect(ATHLETE_STATUS_META.incomplete.icon).toBe("warning");
+    expect(ATHLETE_STATUS_META.incomplete.icon).toBeUndefined();
     expect(ATHLETE_STATUS_META.pending.icon).toBe("clock");
   });
 });

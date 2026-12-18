@@ -327,7 +327,7 @@ export function TrainingScheduleView({
                             </Badge>
                             {statusMeta && (
                               <Badge variant={statusMeta.variant}>
-                                <Icon name={statusMeta.icon} size={12} />
+                                {statusMeta.icon && <Icon name={statusMeta.icon} size={12} />}
                                 {statusMeta.label}
                               </Badge>
                             )}
