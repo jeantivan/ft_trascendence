@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import type { ClubResourceItem } from "@/lib/club-resources/queries";
-import { ClubResourceUpload } from "./ClubResourceUpload";
+import { ClubResourceUpload, SESSION_EXPIRED } from "./ClubResourceUpload";
 import { formatDate } from "./request-status";
 import { formatFileSize } from "./resource-format";
 
@@ -55,7 +55,7 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
     setTarget(null);
 
     if (status !== 200 && status !== 404) {
-      setError("No se pudo borrar el recurso. Inténtalo de nuevo.");
+      setError(status === 401 ? SESSION_EXPIRED : "No se pudo borrar el recurso. Inténtalo de nuevo.");
       return;
     }
     if (status === 404) {

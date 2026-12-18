@@ -216,6 +216,7 @@ describe("ClubResourcesSection: the upload (#415)", () => {
   });
 
   it.each([
+    [401, "Tu sesión ha caducado; vuelve a iniciar sesión."],
     [413, "El PDF supera los 8 MB."],
     [415, "El archivo no es un PDF válido."],
     [500, "No se pudo subir el PDF. Inténtalo de nuevo."],
@@ -313,6 +314,17 @@ describe("ClubResourcesSection: the deletion (#415)", () => {
     rerender(<ClubResourcesSection orgId={ORG_ID} resources={[RESOURCES[0]]} canManage />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Ese recurso ya no existe.");
+  });
+
+  it("says that the session has expired on a 401, instead of asking to try again", async () => {
+    fetchMock.mockResolvedValue(Response.json({ error: "Unauthorized" }, { status: 401 }));
+    render(<ClubResourcesSection orgId={ORG_ID} resources={RESOURCES} canManage />);
+
+    askToDelete("mapa.pdf");
+    await confirmDelete();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Tu sesión ha caducado; vuelve a iniciar sesión.");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it.each([
