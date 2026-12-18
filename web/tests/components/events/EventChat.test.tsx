@@ -28,6 +28,7 @@ const INITIAL_MESSAGES: SerializedChatMessage[] = [
     id: "1",
     authorId: "user-1",
     authorNick: "lucia",
+    authorImage: "/api/files/lucia-avatar",
     body: "Nos vemos en la pista",
     createdAt: "2026-12-13T09:00:00.000Z",
     deleted: false,
@@ -36,6 +37,7 @@ const INITIAL_MESSAGES: SerializedChatMessage[] = [
     id: "2",
     authorId: "user-2",
     authorNick: "alvaro",
+    authorImage: null,
     body: null,
     createdAt: "2026-12-13T09:05:00.000Z",
     deleted: true,
@@ -61,6 +63,7 @@ describe("EventChat", () => {
                 id: "3",
                 authorId: "user-3",
                 authorNick: "carmen",
+                authorImage: "/api/files/carmen-avatar",
                 body: "Llevo agua",
                 createdAt: "2026-12-13T09:10:00.000Z",
                 deleted: false,
@@ -91,7 +94,7 @@ describe("EventChat", () => {
   });
 
   it("renders initial messages and hides delete buttons for non-moderators", () => {
-    renderWithNotifications(
+    const { container } = renderWithNotifications(
       <EventChat
         orgId={ORG_ID}
         eventId={EVENT_ID}
@@ -107,10 +110,19 @@ describe("EventChat", () => {
     expect(screen.getByText("Nos vemos en la pista")).toBeInTheDocument();
     expect(screen.getByText("Mensaje eliminado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+
+    const avatars = container.querySelectorAll("li img");
+    expect(avatars).toHaveLength(2);
+    expect(avatars[0]).toHaveAttribute("src", "/api/files/lucia-avatar");
+    expect(avatars[0]).toHaveAttribute("alt", "");
+    expect(avatars[0]).toHaveAttribute("aria-hidden", "true");
+    expect(avatars[1]).toHaveAttribute("src", expect.stringMatching(/^data:image\/svg\+xml/));
+    expect(avatars[1]).toHaveAttribute("alt", "");
+    expect(avatars[1]).toHaveAttribute("aria-hidden", "true");
   });
 
   it("fetches ?after on event_message_created (case-insensitive ids) and hides on event_message_deleted", async () => {
-    renderWithNotifications(
+    const { container } = renderWithNotifications(
       <EventChat
         orgId={ORG_ID}
         eventId={EVENT_ID}
@@ -135,6 +147,9 @@ describe("EventChat", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/orgs/${ORG_ID}/events/${EVENT_ID}/messages?after=2`,
     );
+    const avatarsAfterSse = container.querySelectorAll("li img");
+    expect(avatarsAfterSse).toHaveLength(3);
+    expect(avatarsAfterSse[2]).toHaveAttribute("src", "/api/files/carmen-avatar");
 
     act(() => {
       source.emit(EVENT_MESSAGE_DELETED_CHANNEL, {

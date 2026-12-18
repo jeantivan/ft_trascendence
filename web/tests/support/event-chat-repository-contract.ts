@@ -16,7 +16,7 @@ export interface EventChatFixture {
   // A new club, empty
   createClub(): Promise<string>;
   // A new user who is a Manager or an Athlete of that club; returns their id
-  addMember(orgId: string, role: "manager" | "athlete", nick?: string): Promise<string>;
+  addMember(orgId: string, role: "manager" | "athlete", nick?: string, image?: string | null): Promise<string>;
   // A new Event of that club, with its chat; returns its id
   addEvent(orgId: string): Promise<string>;
   // The Athlete's row in the chat: removedAt null when admitted, set when they
@@ -47,7 +47,7 @@ export function runEventChatRepositoryContract(name: string, setup: () => EventC
     async function newChat() {
       const fixture = setup();
       const orgId = await fixture.createClub();
-      const managerId = await fixture.addMember(orgId, "manager", "Coach");
+      const managerId = await fixture.addMember(orgId, "manager", "Coach", "/api/files/coach-avatar");
       const athleteId = await fixture.addMember(orgId, "athlete", "Runner");
       const eventId = await fixture.addEvent(orgId);
       await fixture.setChatParticipant(eventId, athleteId, null);
@@ -66,8 +66,8 @@ export function runEventChatRepositoryContract(name: string, setup: () => EventC
           ok: true,
           access: "write",
           messages: [
-            { id: first, authorId: managerId, authorNick: "Coach", body: "Salimos a las 9", createdAt: NOW, deleted: false },
-            { id: second, authorId: athleteId, authorNick: "Runner", body: "Allí estaré", createdAt: LATER, deleted: false },
+            { id: first, authorId: managerId, authorNick: "Coach", authorImage: "/api/files/coach-avatar", body: "Salimos a las 9", createdAt: NOW, deleted: false },
+            { id: second, authorId: athleteId, authorNick: "Runner", authorImage: null, body: "Allí estaré", createdAt: LATER, deleted: false },
           ],
         });
         expect(second > first).toBe(true);
@@ -158,7 +158,7 @@ export function runEventChatRepositoryContract(name: string, setup: () => EventC
           changed: true,
         });
         expect(messagesOf(await repo.listMessages(orgId, eventId, athleteId, null))).toEqual([
-          { id: messageId, authorId: athleteId, authorNick: "Runner", body: null, createdAt: NOW, deleted: true },
+          { id: messageId, authorId: athleteId, authorNick: "Runner", authorImage: null, body: null, createdAt: NOW, deleted: true },
         ]);
       });
       it("changes nothing the second time (a double click)", async () => {
