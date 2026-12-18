@@ -8,17 +8,12 @@ import { idSchema } from "@/lib/org/schemas";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireApiOrgRole } from "@/lib/permissions/require-api-org-role";
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import { UPLOADS_DIR } from "@/lib/uploads/uploads-dir";
 
 type Params = { params: Promise<{ orgId: string; id: string }> };
 
 const NOT_FOUND = () => Response.json({ error: "Not Found" }, { status: 404 });
-
-// Prisma errors carry a `code` (P2025, P2002...); checked structurally, like
-// organization-repository.ts does
-function hasPrismaCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
-}
 
 // The name goes in filename* (RFC 5987) as %XX of its UTF-8 bytes: a quote or a line
 // break cannot cut the header. encodeURIComponent leaves ' ( ) * as they are, and
