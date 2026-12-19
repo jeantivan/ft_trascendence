@@ -116,14 +116,17 @@ export type CreateFeedbackInput = z.infer<typeof createFeedbackSchema>;
 export type UpdateFeedbackInput = z.infer<typeof updateFeedbackSchema>;
 export type DeleteFeedbackInput = z.infer<typeof deleteFeedbackSchema>;
 
-// A message of an Event's chat (#337): no spaces around it, 1 to 2000 characters
+// The text of a chat message, of an Event (#337) or a DM (#155): no spaces around
+// it, 1 to 2000 characters
+export const messageBodySchema = z
+  .string()
+  .trim()
+  .min(1, "El mensaje no puede estar vacío")
+  .max(2000, "El mensaje no puede superar los 2000 caracteres");
+
 export const postEventMessageSchema = z.object({
   eventId: idSchema,
-  body: z
-    .string()
-    .trim()
-    .min(1, "El mensaje no puede estar vacío")
-    .max(2000, "El mensaje no puede superar los 2000 caracteres"),
+  body: messageBodySchema,
 });
 
 // Message ids are a bigserial: they travel as a string (JSON has no BigInt).

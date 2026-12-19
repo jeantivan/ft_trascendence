@@ -31,6 +31,8 @@ export const EVENT_DELETED = "event_deleted";
 export const FEEDBACK_RECEIVED = "feedback_received";
 export const CONTACT_REQUEST_CREATED = "contact_request_created";
 export const CONTACT_REQUEST_ACCEPTED = "contact_request_accepted";
+// One per DM message (#155); the payload carries only the conversation and message ids
+export const DM_MESSAGE_RECEIVED = "dm_message_received";
 // The Admin's decision on a reported message (#105): the reporters are told either way,
 // the author only when the message is withdrawn
 export const MESSAGE_REPORT_DISMISSED = "message_report_dismissed";
@@ -77,6 +79,8 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [FEEDBACK_RECEIVED]: { text: "Tienes un nuevo Feedback", mandatory: false },
   [CONTACT_REQUEST_CREATED]: { text: "Tienes una nueva solicitud de contacto", mandatory: false },
   [CONTACT_REQUEST_ACCEPTED]: { text: "Se ha aceptado tu solicitud de contacto", mandatory: false },
+  // Never the text of the message: notificationText only sees the type (I1)
+  [DM_MESSAGE_RECEIVED]: { text: "Nuevo mensaje", mandatory: false },
   [MESSAGE_REPORT_DISMISSED]: { text: "Hemos revisado tu denuncia y no hemos retirado el mensaje", mandatory: false },
   [MESSAGE_REPORT_RESOLVED]: { text: "Hemos revisado tu denuncia y hemos retirado el mensaje", mandatory: false },
   // A legal notice (Terms 7 and 8): the decision, the rule and how to appeal. The text never
