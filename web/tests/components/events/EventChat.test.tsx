@@ -293,7 +293,7 @@ describe("EventChat", () => {
     });
 
     await waitFor(() => expect(screen.getByText("Llevo agua")).toBeInTheDocument());
-    expect(list.scrollTop).toBe(420);
+    await waitFor(() => expect(list.scrollTop).toBe(420));
   });
 
   it("syncs to read-only and refreshes the page when sending fails after cancel or expulsion", async () => {
