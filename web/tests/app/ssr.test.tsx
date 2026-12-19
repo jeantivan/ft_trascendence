@@ -8,6 +8,7 @@ import { getEventPage, getEventsPage } from "@/lib/events/queries";
 import {
   getClubGroups,
   getClubProfileMembers,
+  getClubResources,
   getMemberClubProfile,
   getMyClubs,
   getOrganizationPage,
@@ -52,6 +53,7 @@ vi.mock("@/lib/org/queries", () => ({
   getClubGroupPeople: vi.fn(),
   getClubGroups: vi.fn(),
   getClubProfileMembers: vi.fn(),
+  getClubResources: vi.fn(),
   getManagerClubData: vi.fn(),
   getMemberClubProfile: vi.fn(),
   getMyClubs: vi.fn(),
@@ -397,7 +399,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).not.toContain("RPE medio</th>");
   });
 
-  it("/club renders active club header, groups, and members on the server", async () => {
+  it("/club renders active club header, groups, members, and resources on the server", async () => {
     vi.mocked(requireAuth).mockResolvedValue({
       id: "user-ssr-1",
       email: "elena@demo.local",
@@ -433,12 +435,16 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
         joinedAt: new Date("2026-11-01T10:00:00Z"),
       },
     ]);
+    vi.mocked(getClubResources).mockResolvedValue([
+      { id: "res-1", name: "plan-de-montana.pdf", sizeBytes: 20_480, createdAt: new Date("2026-12-01T10:00:00Z") },
+    ]);
 
     const html = serverHtml(await ClubPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain("Retiro Trail");
     expect(html).toContain("Trail Medio");
     expect(html).toContain("Elena");
+    expect(html).toContain("plan-de-montana.pdf");
   });
 
   it("/club/members/[userId] renders member nick, role, and public stats on the server", async () => {

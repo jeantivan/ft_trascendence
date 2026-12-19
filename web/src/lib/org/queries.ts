@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { listClubResources, type ClubResourceItem } from "@/lib/club-resources/queries";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireAdmin } from "@/lib/permissions/require-admin";
 import { requireAuth } from "@/lib/permissions/require-auth";
@@ -117,6 +118,14 @@ export async function getClubProfileMembers(orgId: string): Promise<ClubProfileM
   // Outside try/catch: redirects, 404s or 403s by throwing
   await requireOrgRole(orgId, ORG_ROLES["clubProfile.read"]);
   return listClubProfileMembers(orgId);
+}
+
+// The Club Resources (PDFs) of a club, for its Managers and Athletes (#415). The Admin is not a
+// member: 403/404
+export async function getClubResources(orgId: string): Promise<ClubResourceItem[]> {
+  // Outside try/catch: redirects, 404s or 403s by throwing
+  await requireOrgRole(orgId, ORG_ROLES["clubResource.read"]);
+  return listClubResources(orgId);
 }
 
 // The Club Profile of one member of the club (#343). A user who is not a member of that club

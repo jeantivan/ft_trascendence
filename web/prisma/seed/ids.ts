@@ -63,3 +63,6 @@ export const INVITATION_BY_MANAGER_ID = "00000000-0000-4000-8000-000000000073";
 
 export const DEMO_DATA_EXPORT_ID = "00000000-0000-4000-8000-000000000081";
 export const DEMO_DATA_EXPORT_TOKEN = "demo-export-download-token";
+
+// Demo Club Resource (#415): a PDF in the first club
+export const DEMO_CLUB_RESOURCE_ID = "00000000-0000-4000-8000-000000000091";

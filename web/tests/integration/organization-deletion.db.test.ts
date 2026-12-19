@@ -284,6 +284,30 @@ describe("Organization deletion (Postgres)", () => {
     expect(await prisma.user.findUnique({ where: { id: athlete.id } })).not.toBeNull();
   });
 
+  // Their files stay on disk: the sweep that runs after the purge removes them
+  it("purgeExpiredOrganizations deletes the Club Resources of the purged club and no others (#415)", async () => {
+    const now = new Date("2026-12-17T12:00:00Z");
+    const expired = await createClubWithMembers({ deleteAt: new Date("2026-12-17T11:59:59Z") });
+    const active = await createClubWithMembers();
+    await prisma.clubResource.createMany({
+      data: [expired, active].map((orgId) => ({
+        orgId,
+        name: "plan.pdf",
+        sizeBytes: 1000,
+        path: `resources/${orgId}.pdf`,
+      })),
+    });
+
+    await purgeExpiredOrganizations(prisma, now);
+
+    await expect(prisma.organization.findUnique({ where: { id: expired } })).resolves.toBeNull();
+    const left = await prisma.clubResource.findMany({
+      where: { orgId: { in: [expired, active] } },
+      select: { orgId: true },
+    });
+    expect(left).toEqual([{ orgId: active }]);
+  });
+
   it("handles concurrent scheduleDeletion calls so only one wins and the other gets OrganizationDeletionAlreadyScheduledError", async () => {
     const admin = await createUser("admin");
     const manager = await createUser();

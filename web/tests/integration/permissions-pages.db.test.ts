@@ -38,6 +38,12 @@ const SIGNED_OUT = "redirect /auth/signed-out";
 const BLOCKED = "redirect /auth/signed-out?reason=blocked";
 const MISSING_ID = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 const SECRET_HASH = "SECRET-HASH-MUST-NOT-LEAVE";
+// Marker metrics of the logged session. They are matched as whole numbers: a bare "98765" also
+// appears inside a random UUID now and then, and that made the battery fail by chance. A UUID
+// group is never delimited by non-hex characters on both sides, so this cannot match one.
+const DISTANCE_M = 98765;
+const DURATION_S = 43210;
+const METRIC_MARKER = new RegExp(`(?<![0-9a-f])(?:${DISTANCE_M}|${DURATION_S})(?![0-9a-f])`);
 
 let world: PermissionWorld;
 
@@ -88,8 +94,8 @@ async function loggedSession(athleteId: string) {
       athleteId,
       completed: true,
       rpe: 8,
-      distanceM: 98765,
-      durationS: 43210,
+      distanceM: DISTANCE_M,
+      durationS: DURATION_S,
       performedAt: new Date("2026-12-01T09:00:00Z"),
     },
   });
@@ -156,7 +162,8 @@ describe("Permissions: /admin/accounts is the Admin's alone", () => {
 
     expect(data).toContain(email("athlete-a"));
     expect(data).not.toContain(SECRET_HASH);
-    expect(data).not.toMatch(/"rpe"|98765|43210|passwordHash|totpSecret/);
+    expect(data).not.toMatch(/"rpe"|passwordHash|totpSecret/);
+    expect(data).not.toMatch(METRIC_MARKER);
   });
 
   it("answers 404 for an account that does not exist, even to the Admin", async () => {
@@ -237,7 +244,8 @@ describe("Permissions: /training", () => {
     expect(data).toContain(mine);
     expect(data).not.toContain(theirs);
     expect(data).not.toContain(email("other-athlete-a"));
-    expect(data).not.toMatch(/"rpe"|"extra"|98765|43210/);
+    expect(data).not.toMatch(/"rpe"|"extra"/);
+    expect(data).not.toMatch(METRIC_MARKER);
   });
 
   it("gives a Manager the club's schedule without anyone's RPE or metrics, and nothing of another club", async () => {
@@ -250,7 +258,8 @@ describe("Permissions: /training", () => {
     expect(data).toContain(email("athlete-a"));
     expect(data).not.toContain(email("athlete-b"));
     expect(data).not.toContain(world.clubB.id);
-    expect(data).not.toMatch(/"rpe"|"extra"|98765|43210/);
+    expect(data).not.toMatch(/"rpe"|"extra"/);
+    expect(data).not.toMatch(METRIC_MARKER);
   });
 
   it("an Athlete expelled from the club loses the page on the next request", async () => {
@@ -276,7 +285,8 @@ describe("Permissions: /club", () => {
 
     expect(data).toContain(world.clubA.id);
     expect(data).toContain(world.clubB.id);
-    expect(data).not.toMatch(/"rpe"|98765|43210/);
+    expect(data).not.toMatch(/"rpe"/);
+    expect(data).not.toMatch(METRIC_MARKER);
   });
 
   it("shows a Manager the members of their club with their emails, and nothing of another club", async () => {
@@ -317,6 +327,26 @@ describe("Permissions: /club", () => {
     expect(data).not.toContain(email("manager-a"));
     expect(data).not.toContain(email("loner"));
     expect(data).not.toContain(pending.id);
+  });
+
+  it.each([
+    ["a Manager", () => world.managerA],
+    ["an Athlete", () => world.athleteA],
+  ])("shows %s the Club Resources of their club, never where the file is on disk", async (_who, who) => {
+    const resource = (orgId: string, name: string) =>
+      prisma.clubResource.create({
+        data: { orgId, name: `${PREFIX}${name}.pdf`, sizeBytes: 1000, path: `resources/${PREFIX}${name}-on-disk` },
+      });
+    const mine = await resource(world.clubA.id, "mine");
+    const theirs = await resource(world.clubB.id, "theirs");
+    signInAs(who());
+
+    const data = await dataOf(() => ClubPage({ searchParams: search({ orgId: world.clubA.id }) }));
+
+    expect(data).toContain(mine.id);
+    expect(data).toContain(mine.name);
+    expect(data).not.toContain(mine.path);
+    expect(data).not.toContain(theirs.id);
   });
 
   it("shows an Athlete only the Groups they are in", async () => {
@@ -362,18 +392,19 @@ describe("Permissions: /club/members/[userId]", () => {
 
     expect(data).toContain(world.athleteA.id);
     expect(data).not.toContain(email("athlete-a"));
-    expect(data).not.toMatch(/"rpe"|98765|43210/);
+    expect(data).not.toMatch(/"rpe"/);
+    expect(data).not.toMatch(METRIC_MARKER);
   });
 
   it("hides the statistics unless the member turned them on", async () => {
     await loggedSession(world.athleteA.id);
     signInAs(world.otherAthleteA);
-    expect(await dataOf(() => profileOf(world.athleteA.id, world.clubA.id))).not.toContain("98765");
+    expect(await dataOf(() => profileOf(world.athleteA.id, world.clubA.id))).not.toMatch(METRIC_MARKER);
 
     await prisma.user.update({ where: { id: world.athleteA.id }, data: { statsPublic: true } });
     const data = await dataOf(() => profileOf(world.athleteA.id, world.clubA.id));
 
-    expect(data).toContain("98765");
+    expect(data).toMatch(METRIC_MARKER);
     expect(data).not.toMatch(/"rpe"/);
   });
 

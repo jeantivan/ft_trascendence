@@ -29,7 +29,8 @@ export async function purgeExpiredOrganizations(
         // 2. Sessions of this club (TrainingSession.organization has onDelete: Restrict;
         //    cascades to session_logs)
         await tx.trainingSession.deleteMany({ where: { orgId: candidate.id } });
-        // 3. Organization itself (cascades memberships, requests, groups, templates, events & chats)
+        // 3. Organization itself (cascades memberships, requests, groups, templates, events & chats,
+        //    club resources: only their rows, the next sweep in JOBS deletes the files, #415)
         await tx.organization.delete({ where: { id: candidate.id } });
         return true;
       },

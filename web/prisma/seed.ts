@@ -5,7 +5,8 @@
 // (#348, seed/feedback.ts), an Event chat with 3 message reports (#156,
 // seed/message-reports.ts), a third Athlete with a Contact request (#154,
 // seed/social.ts) and manual-test scenarios (no-club, pending requests,
-// blocked user, second club and DataExport; #395, seed/demo-scenarios.ts).
+// blocked user, second club and DataExport; #395, seed/demo-scenarios.ts) and
+// 1 Club Resource, a PDF (#415, seed/club-resources.ts).
 // make dev loads it on every start; in make mode, only when someone runs make
 // seed (#213).
 // Safe to run many times: every write is an upsert ("create it if it does not
@@ -16,10 +17,11 @@
 // Events linked to it. So its dates stay those of the first run, and a change
 // to seed/session-logs.ts, a moved firstSessionNumber or a different number
 // of Athletes only shows on a new database (make fclean + make dev).
-// The two other writes move the notifications id sequence forward past the
-// demo ids, never back (setval in seed/notifications.ts), and write the demo
-// DataExport ZIP once to /data/uploads (seed/demo-scenarios.ts, renewing
-// expiresAt if the 7-day window has elapsed).
+// The three other writes move the notifications id sequence forward past the
+// demo ids, never back (setval in seed/notifications.ts), and write to
+// /data/uploads, only if missing, the demo DataExport ZIP
+// (seed/demo-scenarios.ts, renewing expiresAt if the 7-day window has elapsed)
+// and the demo Club Resource PDF (seed/club-resources.ts).
 // A database seeded before users had fixed ids fails here with a duplicate
 // email: recreate it with make fclean + make dev (or make + make seed).
 // WARNING: make fclean DELETES ALL the local data stored in the project's
@@ -37,6 +39,7 @@ import {
   GROUP_BEGINNERS_ID,
   MANAGER_ID,
 } from "./seed/ids";
+import { seedClubResources } from "./seed/club-resources";
 import { seedEvents } from "./seed/events";
 import { seedFeedback } from "./seed/feedback";
 import { seedMessageReports } from "./seed/message-reports";
@@ -191,6 +194,9 @@ async function main() {
   // Extra users, pending club requests, blocked account, second club and DataExport (#395)
   const scenarios = await seedDemoScenarios(prisma, passwordHash, new Date());
 
+  // After the club: a PDF for its members (#415)
+  const resourceCount = await seedClubResources(prisma, CLUB_ID);
+
   // Counts only: RPE and Feedback are health data and never go to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
@@ -200,7 +206,7 @@ async function main() {
       `${social.users} more user, ${social.contactRequests} contact request, ` +
       `${scenarios.users} scenario users, ${scenarios.clubs} more club, ` +
       `${scenarios.memberships} more memberships, ${scenarios.membershipRequests} membership requests, ` +
-      `${scenarios.dataExports} data export ready`,
+      `${scenarios.dataExports} data export ready, ${resourceCount} club resource`,
   );
 }
 
