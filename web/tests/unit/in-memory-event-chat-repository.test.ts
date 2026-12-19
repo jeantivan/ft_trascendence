@@ -8,7 +8,7 @@ runEventChatRepositoryContract("in memory", () => {
   return {
     repo,
     createClub: async () => randomUUID(),
-    addMember: async (orgId, role, nick) => repo.addMember(orgId, role, nick ?? null),
+    addMember: async (orgId, role, nick, image) => repo.addMember(orgId, role, nick ?? null, image ?? null),
     addEvent: async (orgId) => repo.addEvent(orgId),
     setChatParticipant: async (eventId, userId, removedAt) => repo.setChatParticipant(eventId, userId, removedAt),
     cancelEvent: async (eventId) => repo.cancelEvent(eventId),

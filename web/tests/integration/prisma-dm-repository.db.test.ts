@@ -24,8 +24,8 @@ afterAll(async () => {
 
 runDmRepositoryContract("prisma", () => ({
   repo: new PrismaDmRepository(prisma),
-  addUser: async (nick) => {
-    const user = await prisma.user.create({ data: { email: `${PREFIX}${counter++}@example.com`, nick } });
+  addUser: async (nick, image) => {
+    const user = await prisma.user.create({ data: { email: `${PREFIX}${counter++}@example.com`, nick, image } });
     return user.id;
   },
   createDm: async (u1, u2) => {

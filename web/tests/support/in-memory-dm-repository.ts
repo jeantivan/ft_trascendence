@@ -18,6 +18,7 @@ type StoredMessage = {
 // run the same contract (dm-repository-contract.ts)
 export class InMemoryDmRepository implements DmRepository {
   private nicks = new Map<string, string | null>();
+  private images = new Map<string, string | null>();
   // Conversation id -> kind
   private conversations = new Map<string, "dm" | "event">();
   private participants: Participant[] = [];
@@ -59,6 +60,7 @@ export class InMemoryDmRepository implements DmRepository {
         id: m.id,
         authorId: m.authorId,
         authorNick: this.nicks.get(m.authorId) ?? null,
+        authorImage: this.images.get(m.authorId) ?? null,
         body: m.deletedAt === null ? m.body : null,
         createdAt: m.createdAt,
         deleted: m.deletedAt !== null,
@@ -75,9 +77,10 @@ export class InMemoryDmRepository implements DmRepository {
 
   // ----- Only for the tests: what the database would already hold -----
 
-  addUser(nick: string | null): string {
+  addUser(nick: string | null, image: string | null = null): string {
     const id = randomUUID();
     this.nicks.set(id, nick);
+    this.images.set(id, image);
     return id;
   }
 

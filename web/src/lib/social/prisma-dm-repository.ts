@@ -39,7 +39,7 @@ export class PrismaDmRepository implements DmRepository {
     const rows = await this.db.message.findMany({
       where: { conversationId, ...(afterId === null ? {} : { id: { gt: afterId } }) },
       orderBy: { id: "asc" },
-      select: { id: true, authorId: true, body: true, createdAt: true, deletedAt: true, author: { select: { nick: true } } },
+      select: { id: true, authorId: true, body: true, createdAt: true, deletedAt: true, author: { select: { nick: true, image: true } } },
     });
     return {
       ok: true,
@@ -48,6 +48,7 @@ export class PrismaDmRepository implements DmRepository {
         id: row.id,
         authorId: row.authorId,
         authorNick: row.author?.nick ?? null,
+        authorImage: row.author?.image ?? null,
         body: row.deletedAt === null ? row.body : null,
         createdAt: row.createdAt,
         deleted: row.deletedAt !== null,

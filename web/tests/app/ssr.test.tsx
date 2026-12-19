@@ -509,6 +509,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
             id: "msg-ssr-1",
             authorId: "ath-1",
             authorNick: "Elena",
+            authorImage: "/api/files/elena-avatar",
             body: "Nos vemos en la puerta norte",
             createdAt: "2026-12-19T18:00:00.000Z",
             createdAtLabel: "sáb 19 dic · 19:00",
@@ -524,6 +525,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Parque del Retiro");
     expect(html).toContain("4 apuntados");
     expect(html).toContain("Elena");
+    expect(html).toContain("/api/files/elena-avatar");
     expect(html).toContain("Nos vemos en la puerta norte");
   });
 });

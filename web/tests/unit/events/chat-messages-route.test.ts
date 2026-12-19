@@ -46,7 +46,7 @@ describe("GET /api/orgs/<orgId>/events/<eventId>/messages (#337)", () => {
     repo = new InMemoryEventChatRepository();
     repoHolder.current = repo;
     orgId = randomUUID();
-    athleteId = repo.addMember(orgId, "athlete", "Runner");
+    athleteId = repo.addMember(orgId, "athlete", "Runner", "/api/files/runner-avatar");
     eventId = repo.addEvent(orgId);
     repo.setChatParticipant(eventId, athleteId, null);
   });
@@ -68,6 +68,7 @@ describe("GET /api/orgs/<orgId>/events/<eventId>/messages (#337)", () => {
           id: second.messageId.toString(),
           authorId: athleteId,
           authorNick: "Runner",
+          authorImage: "/api/files/runner-avatar",
           body: "dos",
           createdAt: "2030-01-01T10:01:00.000Z",
           deleted: false,

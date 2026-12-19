@@ -44,7 +44,7 @@ describe("GET /api/dms/<conversationId>/messages (#155)", () => {
     repo = new InMemoryDmRepository();
     repoHolder.current = repo;
     ana = repo.addUser("Ana");
-    bea = repo.addUser("Bea");
+    bea = repo.addUser("Bea", "/api/files/bea-avatar");
     repo.addAcceptedContact(ana, bea);
     dmId = repo.createConversation("dm", [ana, bea]);
   });
@@ -60,7 +60,7 @@ describe("GET /api/dms/<conversationId>/messages (#155)", () => {
     const body = await response.json();
     expect(body.access).toBe("write");
     expect(body.messages).toEqual([
-      expect.objectContaining({ id: second.toString(), authorId: bea, authorNick: "Bea", body: "dos", deleted: false }),
+      expect.objectContaining({ id: second.toString(), authorId: bea, authorNick: "Bea", authorImage: "/api/files/bea-avatar", body: "dos", deleted: false }),
     ]);
   });
 
