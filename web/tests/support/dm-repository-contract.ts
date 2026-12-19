@@ -10,7 +10,7 @@ const REMOVED_AT = new Date("2030-01-01T10:00:00.000Z");
 // by other modules: ContactRepository opens the DM, #155 PR 3 posts the messages)
 export interface DmFixture {
   repo: DmRepository;
-  addUser(nick?: string): Promise<string>;
+  addUser(nick?: string, image?: string | null): Promise<string>;
   // A kind "dm" conversation with both as participants, removedAt null
   createDm(u1: string, u2: string): Promise<string>;
   // What deleteAccepted does to one participant's row
@@ -36,7 +36,7 @@ export function runDmRepositoryContract(name: string, setup: () => DmFixture) {
     // Two Contacts with their DM, as accepting the Contact leaves them
     async function newDm() {
       const fixture = setup();
-      const ana = await fixture.addUser("Ana");
+      const ana = await fixture.addUser("Ana", "/api/files/ana-avatar");
       const bea = await fixture.addUser("Bea");
       await fixture.addAcceptedContact(ana, bea);
       const dmId = await fixture.createDm(ana, bea);
@@ -51,9 +51,9 @@ export function runDmRepositoryContract(name: string, setup: () => DmFixture) {
       const result = readable(await repo.listMessages(dmId, bea, null));
 
       expect(result.access).toBe("write");
-      expect(result.messages.map((m) => [m.authorNick, m.body])).toEqual([
-        ["Ana", "hola"],
-        ["Bea", "qué tal"],
+      expect(result.messages.map((m) => [m.authorNick, m.authorImage, m.body])).toEqual([
+        ["Ana", "/api/files/ana-avatar", "hola"],
+        ["Bea", null, "qué tal"],
       ]);
     });
 

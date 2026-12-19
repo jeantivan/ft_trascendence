@@ -6,7 +6,7 @@ runDmRepositoryContract("in memory", () => {
   const repo = new InMemoryDmRepository();
   return {
     repo,
-    addUser: async (nick) => repo.addUser(nick ?? null),
+    addUser: async (nick, image) => repo.addUser(nick ?? null, image ?? null),
     createDm: async (u1, u2) => repo.createConversation("dm", [u1, u2]),
     setRemovedAt: async (conversationId, userId, removedAt) => repo.setRemovedAt(conversationId, userId, removedAt),
     addAcceptedContact: async (u1, u2) => repo.addAcceptedContact(u1, u2),
