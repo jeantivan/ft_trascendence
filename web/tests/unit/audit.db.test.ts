@@ -5,14 +5,13 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { listAccessesToUser, purgeOldAuditRows, recordAudit, recordAudits } from "@/lib/gdpr/audit";
 import { deleteWithFreshOtp } from "../support/delete-account-helper";
 
-// These tests write and delete rows, so they only run against a database whose name ends in _test
+// The .db.test.ts name lets vitest.config.mts skip this file without DATABASE_URL_TEST and reject any database not ending in _test
 const url = process.env.DATABASE_URL_TEST;
-const isTestDatabase = url !== undefined && new URL(url).pathname.endsWith("_test");
 
 const ACTOR_ID = "99999999-9999-4999-8999-999999999996";
 const SUBJECT_ID = "99999999-9999-4999-8999-999999999992";
 
-describe.skipIf(!isTestDatabase)("recordAudit", { timeout: 30_000 }, () => {
+describe("recordAudit", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   const rows = () => db.auditLog.findMany({ where: { actorId: ACTOR_ID } });
@@ -75,7 +74,7 @@ describe.skipIf(!isTestDatabase)("recordAudit", { timeout: 30_000 }, () => {
   });
 });
 
-describe.skipIf(!isTestDatabase)("purgeOldAuditRows", { timeout: 30_000 }, () => {
+describe("purgeOldAuditRows", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   afterEach(async () => {
@@ -101,7 +100,7 @@ describe.skipIf(!isTestDatabase)("purgeOldAuditRows", { timeout: 30_000 }, () =>
   });
 });
 
-describe.skipIf(!isTestDatabase)("listAccessesToUser", { timeout: 30_000 }, () => {
+describe("listAccessesToUser", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
   const OTHER_SUBJECT_ID = "99999999-9999-4999-8999-999999999993";
 
@@ -141,7 +140,7 @@ describe.skipIf(!isTestDatabase)("listAccessesToUser", { timeout: 30_000 }, () =
   });
 });
 
-describe.skipIf(!isTestDatabase)("audit rows and account deletion", { timeout: 30_000 }, () => {
+describe("audit rows and account deletion", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
   const WATCHER_ID = "99999999-9999-4999-8999-999999999994";
   const WATCHED_ID = "99999999-9999-4999-8999-999999999995";
