@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type {
   ChangePendingContactResult,
@@ -47,7 +48,7 @@ export class PrismaContactRepository implements ContactRepository {
       });
     } catch (error) {
       // The primary key (userA, userB) already exists: same, crossed or accepted request
-      if (isUniqueViolation(error)) {
+      if (hasPrismaCode(error, "P2002")) {
         return { ok: false, reason: "already-exists" };
       }
       throw error;
@@ -144,9 +145,4 @@ async function openDm(tx: Prisma.TransactionClient, userA: string, userB: string
     where: { conversationId: existing.id },
     data: { removedAt: null },
   });
-}
-
-// Prisma errors carry a `code`; checked structurally, like user-repository.ts does
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "P2002";
 }

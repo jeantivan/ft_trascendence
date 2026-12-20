@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { MessageReportReason } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
+import { hasPrismaCode } from "@/lib/prisma-errors";
 
 // Where a reported message was written: a DM, or the chat of an Event
 export type ReportedChat =
@@ -115,12 +116,6 @@ export interface MessageReportRepository {
     now: Date,
     afterWrite?: (tx: Prisma.TransactionClient, closed: ClosedReports) => Promise<void>,
   ): Promise<DecideReportsResult>;
-}
-
-// Prisma errors carry a `code` (P2002: unique index); checked structurally, like
-// organization-repository.ts does
-function hasPrismaCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code: string }).code === code;
 }
 
 // What the views need of the Event of a chat
