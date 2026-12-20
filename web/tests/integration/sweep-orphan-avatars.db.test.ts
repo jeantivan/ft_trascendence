@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { sweepOrphanAvatars } from "@/lib/uploads/sweep-orphan-avatars";
 
 // The real module, except unlink and stat are mocks that call the real ones: a test
-// can still make them fail with mockImplementation (as in delete-avatar-files.test.ts)
+// can still make them fail with mockImplementation (as in delete-uploaded-files.test.ts)
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return { ...actual, unlink: vi.fn(actual.unlink), stat: vi.fn(actual.stat) };

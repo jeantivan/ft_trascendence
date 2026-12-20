@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteAvatarFiles } from "@/lib/uploads/delete-avatar-files";
+import { deleteUploadedFiles } from "@/lib/uploads/delete-uploaded-files";
 
 // The real module, except unlink is a mock that calls the real one: a test can
 // still make it fail with mockImplementation
@@ -31,12 +31,12 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
 
-describe("deleteAvatarFiles", () => {
+describe("deleteUploadedFiles", () => {
   it("deletes the files and reports no failures", async () => {
     await createFile(path.join(uploadsDir, "avatars", "a.png"));
     await createFile(path.join(uploadsDir, "avatars", "b.webp"));
 
-    const failed = await deleteAvatarFiles(["avatars/a.png", "avatars/b.webp"], uploadsDir);
+    const failed = await deleteUploadedFiles(["avatars/a.png", "avatars/b.webp"], uploadsDir);
 
     expect(failed).toBe(0);
     expect(existsSync(path.join(uploadsDir, "avatars", "a.png"))).toBe(false);
@@ -44,11 +44,11 @@ describe("deleteAvatarFiles", () => {
   });
 
   it("does nothing with an empty list", async () => {
-    expect(await deleteAvatarFiles([], uploadsDir)).toBe(0);
+    expect(await deleteUploadedFiles([], uploadsDir)).toBe(0);
   });
 
   it("counts a file that no longer exists as clean", async () => {
-    expect(await deleteAvatarFiles(["avatars/gone.png"], uploadsDir)).toBe(0);
+    expect(await deleteUploadedFiles(["avatars/gone.png"], uploadsDir)).toBe(0);
   });
 
   it("keeps deleting the other files when one fails, and counts only the failure", async () => {
@@ -65,7 +65,7 @@ describe("deleteAvatarFiles", () => {
       await realUnlink(target);
     });
 
-    const failed = await deleteAvatarFiles(["avatars/a.png", "avatars/b.png", "avatars/c.png"], uploadsDir);
+    const failed = await deleteUploadedFiles(["avatars/a.png", "avatars/b.png", "avatars/c.png"], uploadsDir);
 
     expect(failed).toBe(1);
     expect(existsSync(path.join(uploadsDir, "avatars", "a.png"))).toBe(false);
@@ -73,12 +73,12 @@ describe("deleteAvatarFiles", () => {
     expect(existsSync(path.join(uploadsDir, "avatars", "c.png"))).toBe(false);
   });
 
-  // The rules about which paths are allowed are tested in delete-avatar-file.test.ts
+  // The rules about which paths are allowed are tested in delete-uploaded-file.test.ts
   it("counts a path outside uploadsDir as a failure, leaves that file and still deletes the rest", async () => {
     await createFile(path.join(base, "secret.txt"));
     await createFile(path.join(uploadsDir, "avatars", "a.png"));
 
-    const failed = await deleteAvatarFiles(["../secret.txt", "avatars/a.png"], uploadsDir);
+    const failed = await deleteUploadedFiles(["../secret.txt", "avatars/a.png"], uploadsDir);
 
     expect(failed).toBe(1);
     expect(existsSync(path.join(base, "secret.txt"))).toBe(true);

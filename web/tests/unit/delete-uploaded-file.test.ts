@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { deleteAvatarFile } from "@/lib/uploads/delete-avatar-file";
+import { deleteUploadedFile } from "@/lib/uploads/delete-uploaded-file";
 
-describe("deleteAvatarFile", () => {
+describe("deleteUploadedFile", () => {
   let uploadsDir: string;
 
   beforeEach(async () => {
@@ -19,13 +19,13 @@ describe("deleteAvatarFile", () => {
   it("borra un fichero que existe", async () => {
     await writeFile(path.join(uploadsDir, "avatar.png"), "img");
 
-    await deleteAvatarFile("avatar.png", uploadsDir);
+    await deleteUploadedFile("avatar.png", uploadsDir);
 
     await expect(readFile(path.join(uploadsDir, "avatar.png"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("no falla si el fichero ya no existe", async () => {
-    await expect(deleteAvatarFile("missing.png", uploadsDir)).resolves.toBeUndefined();
+    await expect(deleteUploadedFile("missing.png", uploadsDir)).resolves.toBeUndefined();
   });
 
   // Each case builds a path that points at a file outside uploadsDir
@@ -38,7 +38,7 @@ describe("deleteAvatarFile", () => {
     await writeFile(outside, "keep me");
 
     try {
-      await expect(deleteAvatarFile(buildPath(outside), uploadsDir)).rejects.toThrow();
+      await expect(deleteUploadedFile(buildPath(outside), uploadsDir)).rejects.toThrow();
       expect(await readFile(outside, "utf8")).toBe("keep me");
     } finally {
       await rm(outside, { force: true });
@@ -52,7 +52,7 @@ describe("deleteAvatarFile", () => {
     await writeFile(path.join(sibling, "x.png"), "keep me");
 
     try {
-      await expect(deleteAvatarFile(`../${path.basename(sibling)}/x.png`, uploadsDir)).rejects.toThrow();
+      await expect(deleteUploadedFile(`../${path.basename(sibling)}/x.png`, uploadsDir)).rejects.toThrow();
       expect(await readFile(path.join(sibling, "x.png"), "utf8")).toBe("keep me");
     } finally {
       await rm(sibling, { recursive: true, force: true });
@@ -63,19 +63,19 @@ describe("deleteAvatarFile", () => {
     const inside = path.join(uploadsDir, "avatar.png");
     await writeFile(inside, "keep me");
 
-    await expect(deleteAvatarFile(inside, uploadsDir)).rejects.toThrow();
+    await expect(deleteUploadedFile(inside, uploadsDir)).rejects.toThrow();
 
     expect(await readFile(inside, "utf8")).toBe("keep me");
   });
 
   it.each([["vacía", ""], ["'.'", "."]])("rechaza una ruta %s", async (_name, emptyPath) => {
-    await expect(deleteAvatarFile(emptyPath, uploadsDir)).rejects.toThrow();
+    await expect(deleteUploadedFile(emptyPath, uploadsDir)).rejects.toThrow();
   });
 
   it("propaga los errores que no son ENOENT", async () => {
     // A directory cannot be unlinked: the error must reach the caller
     await mkdir(path.join(uploadsDir, "a-directory"));
 
-    await expect(deleteAvatarFile("a-directory", uploadsDir)).rejects.toThrow();
+    await expect(deleteUploadedFile("a-directory", uploadsDir)).rejects.toThrow();
   });
 });
