@@ -4,15 +4,14 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
 import { listAccessesToUser } from "@/lib/gdpr/audit";
 
-// These tests write and delete rows, so they only run against a database whose name ends in _test
+// The .db.test.ts name lets vitest.config.mts skip this file without DATABASE_URL_TEST and reject any database not ending in _test
 const url = process.env.DATABASE_URL_TEST;
-const isTestDatabase = url !== undefined && new URL(url).pathname.endsWith("_test");
 
 // Ids no other test file uses: files run in parallel on the same database (#197)
 const ACTOR_ID = "18300000-0000-4000-8000-000000000001";
 const SUBJECT_ID = "18300000-0000-4000-8000-000000000002";
 
-describe.skipIf(!isTestDatabase)("listAccessesToUser: only accesses, by action too (#183)", { timeout: 30_000 }, () => {
+describe("listAccessesToUser: only accesses, by action too (#183)", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   afterEach(async () => {
