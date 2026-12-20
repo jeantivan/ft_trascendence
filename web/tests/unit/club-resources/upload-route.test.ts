@@ -170,11 +170,25 @@ describe("POST /api/orgs/<orgId>/resources: what it rejects (#415)", () => {
     await expectNothingSaved();
   });
 
+  it("rejects with 400 a name made only of spaces", async () => {
+    const response = await post(formWithFile(PDF_BYTES, "   ", "application/pdf"));
+
+    expect(response.status).toBe(400);
+    await expectNothingSaved();
+  });
+
   it("rejects with 400 a name of 201 characters", async () => {
     const response = await post(formWithFile(PDF_BYTES, `${"a".repeat(197)}.pdf`, "application/pdf"));
 
     expect(response.status).toBe(400);
     await expectNothingSaved();
+  });
+
+  it("keeps the spaces around a name that is not blank", async () => {
+    const response = await post(formWithFile(PDF_BYTES, " plan de mayo.pdf ", "application/pdf"));
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).name).toBe(" plan de mayo.pdf ");
   });
 
   it("accepts a name of exactly 200 characters", async () => {

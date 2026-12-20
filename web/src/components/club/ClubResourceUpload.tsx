@@ -9,6 +9,8 @@ import { uploadClubResource } from "@/lib/club-resources/upload-club-resource";
 
 const MAX_PDF_MB = MAX_PDF_BYTES / (1024 * 1024);
 const TOO_LARGE = `El PDF supera los ${MAX_PDF_MB} MB.`;
+// For a 401, here and in the deletion: without a session, trying again always fails
+export const SESSION_EXPIRED = "Tu sesión ha caducado; vuelve a iniciar sesión.";
 
 // What is wrong with a chosen file, or null. Only to answer at once: the server checks
 // everything again. By extension and not by file.type, which depends on how each
@@ -27,6 +29,9 @@ function findFileError(file: File): string | null {
 }
 
 function uploadErrorMessage(status: number): string {
+  if (status === 401) {
+    return SESSION_EXPIRED;
+  }
   if (status === 413) {
     return TOO_LARGE;
   }
