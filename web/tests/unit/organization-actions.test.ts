@@ -132,10 +132,14 @@ describe("updateOrganizationAction", () => {
     expect(result).toEqual({ success: true });
     expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["organization.updateDescription"]);
-    expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, {
-      description: "Ahora salimos los jueves",
-      timezone: "Europe/London",
-    });
+    expect(updateOrganization).toHaveBeenCalledWith(
+      ORG_ID,
+      {
+        description: "Ahora salimos los jueves",
+        timezone: "Europe/London",
+      },
+      MANAGER.id,
+    );
   });
 
   it("removes the description when the field is sent empty", async () => {
@@ -144,7 +148,7 @@ describe("updateOrganizationAction", () => {
 
     await updateOrganizationAction(ORG_ID, null, formWith({ description: "  ", timezone: "Europe/Madrid" }));
 
-    expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, { description: null, timezone: "Europe/Madrid" });
+    expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, { description: null, timezone: "Europe/Madrid" }, MANAGER.id);
   });
 
   it("propagates the rejection of an Athlete and does not update", async () => {
@@ -189,7 +193,7 @@ describe("updateOrganizationAction", () => {
     const result = await updateOrganizationAction(ORG_ID, null, formWith({ timezone: "Europe/Madrid" }));
 
     expect(result).toEqual({ success: false, error: "Descripción o zona horaria no válidas" });
-    expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, { description: undefined, timezone: "Europe/Madrid" });
+    expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, { description: undefined, timezone: "Europe/Madrid" }, MANAGER.id);
     expect(updateOrganization.mock.calls[0][1].description).not.toBeNull();
   });
 });

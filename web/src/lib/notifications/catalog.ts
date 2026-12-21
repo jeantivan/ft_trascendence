@@ -2,6 +2,12 @@
 // the payload, so no text can show RPE, Feedback or a message (I1)
 
 export const CLUB_WITHOUT_MANAGER = "club_without_manager";
+export const ORGANIZATION_CREATED = "organization_created";
+export const ORGANIZATION_UPDATED = "organization_updated";
+export const MANAGER_ASSIGNED = "manager_assigned";
+export const CLUB_MANAGER_ADDED = "club_manager_added";
+export const MANAGER_REMOVED = "manager_removed";
+export const CLUB_MANAGER_REMOVED = "club_manager_removed";
 export const ORGANIZATION_DELETION_SCHEDULED = "organization_deletion_scheduled";
 export const ORGANIZATION_DELETION_CANCELLED = "organization_deletion_cancelled";
 export const MEMBERSHIP_REQUEST_CREATED = "membership_request_created";
@@ -36,6 +42,10 @@ export const CONTACT_REQUEST_ACCEPTED = "contact_request_accepted";
 export const MESSAGE_REPORT_DISMISSED = "message_report_dismissed";
 export const MESSAGE_REPORT_RESOLVED = "message_report_resolved";
 export const MESSAGE_WITHDRAWN = "message_withdrawn";
+// Admin actions on an account (#444): only when the account can still sign in
+export const ACCOUNT_ROLE_CHANGED = "account_role_changed";
+export const ACCOUNT_NICK_UPDATED = "account_nick_updated";
+export const ACCOUNT_UNBLOCKED = "account_unblocked";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -46,6 +56,12 @@ type CatalogEntry = {
 
 const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [CLUB_WITHOUT_MANAGER]: { text: "Un club se ha quedado sin Manager", mandatory: true },
+  [ORGANIZATION_CREATED]: { text: "Te han nombrado Manager de un nuevo club", mandatory: false },
+  [ORGANIZATION_UPDATED]: { text: "Han cambiado los datos de tu club", mandatory: false },
+  [MANAGER_ASSIGNED]: { text: "Te han nombrado Manager de un club", mandatory: false },
+  [CLUB_MANAGER_ADDED]: { text: "Se ha nombrado un nuevo Manager en tu club", mandatory: false },
+  [MANAGER_REMOVED]: { text: "Ya no eres Manager de un club", mandatory: false },
+  [CLUB_MANAGER_REMOVED]: { text: "Se ha retirado un Manager de tu club", mandatory: false },
   [ORGANIZATION_DELETION_SCHEDULED]: { text: "Se ha programado el borrado de tu club", mandatory: true },
   [ORGANIZATION_DELETION_CANCELLED]: { text: "Se ha cancelado el borrado de tu club", mandatory: true },
   [MEMBERSHIP_REQUEST_CREATED]: { text: "Alguien ha pedido entrar en tu club", mandatory: false },
@@ -87,6 +103,9 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
       "Si no estás de acuerdo, escribe a legal@stridesync.fit en un máximo de 72 horas laborables",
     mandatory: true,
   },
+  [ACCOUNT_ROLE_CHANGED]: { text: "El Admin ha cambiado el rol de tu cuenta", mandatory: false },
+  [ACCOUNT_NICK_UPDATED]: { text: "El Admin ha actualizado tu nick", mandatory: false },
+  [ACCOUNT_UNBLOCKED]: { text: "Tu cuenta ha sido desbloqueada", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

@@ -13,8 +13,15 @@ import {
   ORGANIZATION_DELETION_SCHEDULED,
 } from "./club-deletion-notifier";
 import {
+  CLUB_MANAGER_ADDED,
+  CLUB_MANAGER_REMOVED,
+  MANAGER_ASSIGNED,
+  MANAGER_REMOVED,
+  ORGANIZATION_CREATED,
+  ORGANIZATION_UPDATED,
+} from "@/lib/notifications/catalog";
+import {
   lockOrganization,
-  lockUserThenClub,
   OrganizationNotFoundError,
   UserNotFoundError,
 } from "./club-locks";
@@ -190,8 +197,9 @@ export interface OrganizationRepository {
   listCatalog(): Promise<OrganizationSummary[]>;
   // The club's page, or null when it does not exist
   findById(orgId: string): Promise<OrganizationDetail | null>;
-  // Changes what a Manager may edit; returns the new page, or null when the club does not exist
-  update(orgId: string, data: OrganizationEdit): Promise<OrganizationDetail | null>;
+  // Changes what a Manager may edit and notifies the other Managers (excluding actorId when given);
+  // returns the new page, or null when the club does not exist
+  update(orgId: string, data: OrganizationEdit, actorId?: string): Promise<OrganizationDetail | null>;
   // Admin only: creates the club and makes each of managerIds its Manager, all or
   // nothing (UserNotFoundError if one does not exist, then AdminCannotBeManagerError if one
   // is an Admin account; neither creates anything). adminId is who does it, for the audit rows written in the same transaction.
@@ -303,6 +311,48 @@ async function lockMemberUsers(tx: Prisma.TransactionClient, orgId: string): Pro
     ORDER BY id FOR NO KEY UPDATE`;
 }
 
+// Locks the target user together with the club's current Managers in id order (FOR NO KEY UPDATE)
+// before locking the club, keeping ADR 0004's users -> organizations order when assignManager or
+// removeManager also notifies the other Managers (#444). Known limit: a Manager added between this
+// read and lockOrganization is not pre-locked.
+async function lockTargetAndManagersThenClub(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  userId: string,
+): Promise<{ isAdmin: boolean; isBlocked: boolean; clubDeleteAt: Date | null }> {
+  const managers = await tx.membership.findMany({
+    where: { orgId, role: "manager" },
+    select: { userId: true },
+  });
+  const userIds = [...new Set([userId, ...managers.map((m) => m.userId)])];
+  const users = await tx.$queryRaw<{ id: string; is_admin: boolean; is_blocked: boolean }[]>`
+    SELECT id, role_global = 'admin' AS is_admin, blocked_at IS NOT NULL AS is_blocked
+    FROM users WHERE id = ANY(${userIds}::uuid[])
+    ORDER BY id FOR NO KEY UPDATE`;
+  const target = users.find((user) => user.id === userId);
+  if (!target) throw new UserNotFoundError();
+  const club = await lockOrganization(tx, orgId);
+  return { isAdmin: target.is_admin, isBlocked: target.is_blocked, clubDeleteAt: club.delete_at };
+}
+
+// Locks the club's Managers (excluding actorId when given) in id order before updating the club,
+// so notifying them inside update() follows ADR 0004's users -> organizations order (#444).
+// Known limit: a Manager added between this read and the club update is not pre-locked.
+async function lockOtherManagerUsers(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  excludeUserId?: string,
+): Promise<void> {
+  const managers = await tx.membership.findMany({
+    where: { orgId, role: "manager", ...(excludeUserId ? { userId: { not: excludeUserId } } : {}) },
+    select: { userId: true },
+  });
+  if (managers.length === 0) return;
+  await tx.$queryRaw`
+    SELECT id FROM users WHERE id = ANY(${managers.map((m) => m.userId)}::uuid[])
+    ORDER BY id FOR NO KEY UPDATE`;
+}
+
 // The partial unique index on (org_id, user_id) WHERE status = 'pending' (exported for its test)
 // Known limit: it exists only in the migration SQL, not in schema.prisma (Prisma cannot express
 // it), so `migrate dev` may report drift and propose dropping it: never accept that.
@@ -386,6 +436,11 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
             subjectId: managerId,
             resourceId: club.id,
           });
+          await this.notify(tx, {
+            userId: managerId,
+            type: ORGANIZATION_CREATED,
+            payload: { orgId: club.id },
+          });
         }
         return club;
       });
@@ -404,7 +459,7 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
     userId = normalizeId(userId);
     await this.db.$transaction(
       async (tx) => {
-        const { isAdmin, isBlocked, clubDeleteAt } = await lockUserThenClub(tx, orgId, userId);
+        const { isAdmin, isBlocked, clubDeleteAt } = await lockTargetAndManagersThenClub(tx, orgId, userId);
         if (isAdmin) throw new AdminCannotBeManagerError();
         if (isBlocked) throw new BlockedAccountError();
         const membership = await tx.membership.findUnique({
@@ -429,6 +484,14 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
           subjectId: userId,
           resourceId: orgId,
         });
+        await this.notify(tx, { userId, type: MANAGER_ASSIGNED, payload: { orgId } });
+        const otherManagers = await tx.membership.findMany({
+          where: { orgId, role: "manager", userId: { not: userId } },
+          select: { userId: true },
+        });
+        for (const manager of otherManagers) {
+          await this.notify(tx, { userId: manager.userId, type: CLUB_MANAGER_ADDED, payload: { orgId } });
+        }
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -439,7 +502,7 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
     userId = normalizeId(userId);
     await this.db.$transaction(
       async (tx) => {
-        await lockUserThenClub(tx, orgId, userId);
+        await lockTargetAndManagersThenClub(tx, orgId, userId);
         const membership = await tx.membership.findUnique({
           where: { userId_orgId: { userId, orgId } },
           select: { role: true },
@@ -461,6 +524,14 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
           subjectId: userId,
           resourceId: orgId,
         });
+        await this.notify(tx, { userId, type: MANAGER_REMOVED, payload: { orgId } });
+        const remainingManagers = await tx.membership.findMany({
+          where: { orgId, role: "manager", userId: { not: userId } },
+          select: { userId: true },
+        });
+        for (const manager of remainingManagers) {
+          await this.notify(tx, { userId: manager.userId, type: CLUB_MANAGER_REMOVED, payload: { orgId } });
+        }
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -672,13 +743,33 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
     }));
   }
 
-  async update(orgId: string, data: OrganizationEdit): Promise<OrganizationDetail | null> {
+  async update(
+    orgId: string,
+    data: OrganizationEdit,
+    actorId?: string,
+  ): Promise<OrganizationDetail | null> {
+    orgId = normalizeId(orgId);
+    const excludeUserId = actorId ? normalizeId(actorId) : undefined;
     try {
-      return await this.db.organization.update({
-        where: { id: orgId },
-        data: { description: data.description, timezone: data.timezone },
-        select: { id: true, name: true, description: true, timezone: true, deleteAt: true },
-      });
+      return await this.db.$transaction(
+        async (tx) => {
+          await lockOtherManagerUsers(tx, orgId, excludeUserId);
+          const updated = await tx.organization.update({
+            where: { id: orgId },
+            data: { description: data.description, timezone: data.timezone },
+            select: { id: true, name: true, description: true, timezone: true, deleteAt: true },
+          });
+          const otherManagers = await tx.membership.findMany({
+            where: { orgId, role: "manager", ...(excludeUserId ? { userId: { not: excludeUserId } } : {}) },
+            select: { userId: true },
+          });
+          for (const manager of otherManagers) {
+            await this.notify(tx, { userId: manager.userId, type: ORGANIZATION_UPDATED, payload: { orgId } });
+          }
+          return updated;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
     } catch (error) {
       // P2025: the row to update does not exist
       if (hasPrismaCode(error, "P2025")) {
