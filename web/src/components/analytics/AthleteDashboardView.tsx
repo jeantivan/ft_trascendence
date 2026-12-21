@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
 import { AnalyticsFiltersBar } from "@/components/analytics/AnalyticsFiltersBar";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
+import { ExportAnalyticsButton } from "@/components/analytics/ExportAnalyticsButton";
 import {
   formatAnalyticsPeriodLabel,
   hasEvolutionActivity,
@@ -52,9 +53,12 @@ export function AthleteDashboardView({
       clubs={clubs}
       activeClub={activeClub}
       actions={
-        <Button variant="ghost" href={trainingHref}>
-          Entrenamiento
-        </Button>
+        <div className="flex flex-wrap items-end gap-2">
+          <ExportAnalyticsButton orgId={activeClub.id} filters={filters} />
+          <Button variant="ghost" href={trainingHref}>
+            Entrenamiento
+          </Button>
+        </div>
       }
     >
       <AnalyticsFiltersBar orgId={activeClub.id} filters={filters} />
