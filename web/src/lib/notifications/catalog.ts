@@ -42,7 +42,7 @@ export const CONTACT_REQUEST_ACCEPTED = "contact_request_accepted";
 export const MESSAGE_REPORT_DISMISSED = "message_report_dismissed";
 export const MESSAGE_REPORT_RESOLVED = "message_report_resolved";
 export const MESSAGE_WITHDRAWN = "message_withdrawn";
-// Admin actions on an account (#444): only when the account can still sign in
+// Admin actions on an account (#444); block and delete do not notify
 export const ACCOUNT_ROLE_CHANGED = "account_role_changed";
 export const ACCOUNT_NICK_UPDATED = "account_nick_updated";
 export const ACCOUNT_UNBLOCKED = "account_unblocked";

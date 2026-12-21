@@ -26,7 +26,8 @@ export async function lockOrganization(
   return clubs[0];
 }
 
-// Role changes lock the target user, then the club: the order account deletion uses
+// Locks a single target user, then the club (used by group membership changes; Manager role
+// changes use lockTargetAndManagersThenClub in organization-repository.ts): the order account deletion uses
 // (delete-account.ts), so the two cannot wait on each other. Whatever is read about the
 // membership or the other Managers must be read after this, in a new statement.
 // The user row is taken FOR NO KEY UPDATE, not FOR UPDATE: deleting the last Manager of a club

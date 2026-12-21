@@ -148,16 +148,25 @@ async function setBlocked(
 // the club without Manager: the Admins get the same notice as when they leave or are deleted
 // (#127). Runs after the block, in its transaction, with the account already locked by the
 // guard (lock order: users, then clubs; ADR 0004). The blocked Manager stays in the club.
-// Notifies the affected account inside changeAccount's transaction (#444).
-// Lowercased because forms can carry uppercase UUIDs and SSE matches lowercase ids.
-async function notifyAccount(tx: Prisma.TransactionClient, accountId: string, type: string): Promise<void> {
-  const userId = accountId.toLowerCase();
-  await notify(tx, { userId, type, payload: { userId } });
-}
-
 async function warnClubsWithoutManager(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
   const managed = await tx.membership.findMany({ where: { userId: accountId, role: "manager" }, select: { orgId: true } });
   await notifyAdminsOfClubsWithoutManager(tx, managed.map((membership) => membership.orgId), accountId);
+}
+
+type AccountNotificationType =
+  | typeof ACCOUNT_ROLE_CHANGED
+  | typeof ACCOUNT_NICK_UPDATED
+  | typeof ACCOUNT_UNBLOCKED;
+
+// Notifies the affected account inside changeAccount's transaction (#444).
+// Lowercased because forms can carry uppercase UUIDs and SSE matches lowercase ids.
+async function notifyAccount(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  type: AccountNotificationType,
+): Promise<void> {
+  const userId = accountId.toLowerCase();
+  await notify(tx, { userId, type, payload: { userId } });
 }
 
 // Locks the account with every Admin (lockAccountAndAdmins, one ordered statement) and
@@ -284,7 +293,7 @@ export async function changeGlobalRole(
 
 // An Admin is never a Manager of a club (CONTEXT.md, Admin; decided in #214): naming a Manager
 // refuses the other way round. Read after lockAccountAndAdmins has locked the account
-// FOR UPDATE: assignManager (lockUserThenClub) and createClub (lockUsersExist) lock the same
+// FOR UPDATE: assignManager (lockTargetAndManagersThenClub) and createClub (lockUsersExist) lock the same
 // row FOR NO KEY UPDATE, and the two conflict, so a Manager named at the same time waits for
 // this commit and then sees the Admin, or this waits and sees the Manager. Its isLastAdmin is
 // not used: giving the role cannot break it
