@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardLiveUpdater } from "@/components/analytics/DashboardLiveUpdater";
+import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
 import {
   ANALYTICS_UPDATED_CHANNEL,
   HEALTH_CONSENT_UPDATED_CHANNEL,
@@ -186,6 +187,33 @@ describe("DashboardLiveUpdater", () => {
 
     act(() => {
       vi.advanceTimersByTime(2000);
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes on the very first reconnection after mounting when the stream already opened on another route", () => {
+    const { rerender } = render(
+      <NotificationsProvider>{null}</NotificationsProvider>,
+    );
+    const source = FakeEventSource.instances[0];
+
+    // Stream opened while user was on another route (e.g. /training)
+    act(() => {
+      source.emitOpen();
+      vi.advanceTimersByTime(500);
+    });
+
+    // User navigates client-side to /dashboard
+    rerender(
+      <NotificationsProvider>
+        <DashboardLiveUpdater orgId={ORG_ID} athleteId={ATHLETE_ID} />
+      </NotificationsProvider>,
+    );
+
+    // First reconnect observed by DashboardLiveUpdater must trigger router.refresh()
+    act(() => {
+      source.emitOpen();
+      vi.advanceTimersByTime(200);
     });
     expect(refresh).toHaveBeenCalledTimes(1);
   });

@@ -100,11 +100,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
 
     const source = new EventSource("/api/events");
+    let hasOpened = false;
     // "open" fires on the first connection and after each reconnection: ask for the list
-    // only then, so nothing published before the stream was up is missed (I4)
+    // only then, so nothing published before the stream was up is missed (I4). Pass
+    // "reconnect" after the first open so pages mounted after navigation still refresh (#441).
     source.addEventListener("open", () => {
+      const isReconnect = hasOpened;
+      hasOpened = true;
       loadNotifications();
-      notifySubscribers("open", "");
+      notifySubscribers("open", isReconnect ? "reconnect" : "");
     });
     // The server lost LISTEN/NOTIFY for a while and events may be missing; the stream itself
     // stayed open, so no "open" comes. The event carries no data: just ask again

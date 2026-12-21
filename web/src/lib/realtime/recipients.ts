@@ -11,6 +11,15 @@ import {
 } from "@/lib/realtime/channels";
 import type { CanReceive, RealtimeEvent } from "@/lib/realtime/hub";
 
+function isValidDbId(value: unknown): value is string {
+  return typeof value === "string" && isDbId(value);
+}
+
+function allowIds(rawIds: readonly string[]): CanReceive {
+  const ids = new Set(rawIds);
+  return (userId) => ids.has(userId);
+}
+
 // Who gets an event, looked up in the database when it is delivered (ADR 0001), so
 // someone who left the club or was blocked meanwhile no longer gets it. Called once
 // per event, not once per open stream: the answer is then checked for each stream.
@@ -66,12 +75,7 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
       // Only the target Athlete (if still an active member of the club) and the
       // club's current Managers, excluding blocked users. Never other Athletes or Admins.
       const { orgId, athleteId } = event.payload;
-      if (
-        typeof orgId !== "string" ||
-        !isDbId(orgId) ||
-        typeof athleteId !== "string" ||
-        !isDbId(athleteId)
-      ) {
+      if (!isValidDbId(orgId) || !isValidDbId(athleteId)) {
         return () => false;
       }
       const members = await prisma.membership.findMany({
@@ -82,14 +86,13 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
         },
         select: { userId: true },
       });
-      const ids = new Set(members.map((member) => member.userId));
-      return (userId) => ids.has(userId);
+      return allowIds(members.map((member) => member.userId));
     }
     case HEALTH_CONSENT_UPDATED_CHANNEL: {
       // Only the Athlete (if not blocked) and active Managers of clubs where the
       // user currently has role "athlete". Never other Athletes or Admins.
       const { athleteId } = event.payload;
-      if (typeof athleteId !== "string" || !isDbId(athleteId)) {
+      if (!isValidDbId(athleteId)) {
         return () => false;
       }
       const users = await prisma.user.findMany({
@@ -113,8 +116,7 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
         },
         select: { id: true },
       });
-      const ids = new Set(users.map((user) => user.id));
-      return (userId) => ids.has(userId);
+      return allowIds(users.map((user) => user.id));
     }
     default:
       return () => false;

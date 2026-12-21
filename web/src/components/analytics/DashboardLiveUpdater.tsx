@@ -44,7 +44,6 @@ function DashboardLiveSubscriber({
 }) {
   const router = useRouter();
   const routerRef = useRef(router);
-  const hasOpenedOnceRef = useRef(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -70,13 +69,7 @@ function DashboardLiveSubscriber({
 
     function scheduleRefresh() {
       setUpdatingKey(currentKey);
-      if (debounceTimerRef.current !== null) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      if (statusTimerRef.current !== null) {
-        clearTimeout(statusTimerRef.current);
-        statusTimerRef.current = null;
-      }
+      clearTimers();
       debounceTimerRef.current = setTimeout(() => {
         debounceTimerRef.current = null;
         routerRef.current.refresh();
@@ -107,12 +100,10 @@ function DashboardLiveSubscriber({
       scheduleRefresh();
     });
 
-    const unsubOpen = subscribe("open", () => {
-      if (!hasOpenedOnceRef.current) {
-        hasOpenedOnceRef.current = true;
-        return;
+    const unsubOpen = subscribe("open", (data) => {
+      if (data === "reconnect") {
+        scheduleRefresh();
       }
-      scheduleRefresh();
     });
 
     return () => {
@@ -129,16 +120,9 @@ function DashboardLiveSubscriber({
       variant={isUpdating ? "info" : "neutral"}
       aria-live="polite"
       aria-atomic="true"
-      className="gap-1.5"
+      className="gap-2"
     >
-      <span
-        aria-hidden="true"
-        className={
-          isUpdating
-            ? "h-1.5 w-1.5 rounded-full bg-session-rodaje animate-pulse"
-            : "h-1.5 w-1.5 rounded-full bg-rpe-low"
-        }
-      />
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-current" />
       {isUpdating ? "Actualizando…" : "En vivo"}
     </Badge>
   );

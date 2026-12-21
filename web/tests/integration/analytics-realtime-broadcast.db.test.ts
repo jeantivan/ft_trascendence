@@ -193,7 +193,7 @@ describe("Analytics & health consent realtime broadcast (#441)", () => {
       payload: { athleteId: ATHLETE_ID },
     });
 
-    // Repeat same version -> no-op, no extra event (flush with a sentinel resync)
+    // Repeat same version -> no-op, no extra event (flushed by the subsequent withdrawHealthConsent)
     listener.received.length = 0;
     await userRepo.giveHealthConsent(ATHLETE_ID, 1);
     await userRepo.withdrawHealthConsent(ATHLETE_ID);
