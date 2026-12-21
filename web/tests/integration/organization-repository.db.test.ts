@@ -992,6 +992,19 @@ describe("PrismaOrganizationRepository notifications (#444)", () => {
       payload: { orgId: club.id },
     });
 
+    // Saving again with identical description and timezone must not emit another notification
+    const unchanged = await realRepo.update(
+      club.id,
+      { description: "Actualizada", timezone: "UTC" },
+      actorId,
+    );
+    expect(unchanged).toEqual(updated);
+    expect(
+      await prisma.notification.count({
+        where: { userId: { in: [actorId, otherManagerId, athleteId] }, type: ORGANIZATION_UPDATED },
+      }),
+    ).toBe(1);
+
     const missing = await realRepo.update(
       "00000000-0000-4000-8000-000000000444",
       { description: null, timezone: "UTC" },

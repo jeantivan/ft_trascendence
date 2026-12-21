@@ -103,8 +103,8 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
       "Si no estás de acuerdo, escribe a legal@stridesync.fit en un máximo de 72 horas laborables",
     mandatory: true,
   },
-  [ACCOUNT_ROLE_CHANGED]: { text: "El Admin ha cambiado el rol de tu cuenta", mandatory: false },
-  [ACCOUNT_NICK_UPDATED]: { text: "El Admin ha actualizado tu nick", mandatory: false },
+  [ACCOUNT_ROLE_CHANGED]: { text: "El administrador ha cambiado el rol de tu cuenta", mandatory: false },
+  [ACCOUNT_NICK_UPDATED]: { text: "El administrador ha actualizado tu nick", mandatory: false },
   [ACCOUNT_UNBLOCKED]: { text: "Tu cuenta ha sido desbloqueada", mandatory: false },
 };
 

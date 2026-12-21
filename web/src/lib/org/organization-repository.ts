@@ -753,27 +753,36 @@ export class PrismaOrganizationRepository implements OrganizationRepository {
   ): Promise<OrganizationDetail | null> {
     orgId = normalizeId(orgId);
     const excludeUserId = actorId ? normalizeId(actorId) : undefined;
-    try {
-      return await this.db.$transaction(
-        async (tx) => {
-          await lockOtherManagerUsers(tx, orgId, excludeUserId);
-          const updated = await tx.organization.update({
-            where: { id: orgId },
-            data: { description: data.description, timezone: data.timezone },
-            select: { id: true, name: true, description: true, timezone: true, deleteAt: true },
-          });
-          await this.notifyOtherManagers(tx, orgId, ORGANIZATION_UPDATED, excludeUserId);
-          return updated;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-      );
-    } catch (error) {
-      // P2025: the row to update does not exist
-      if (hasPrismaCode(error, "P2025")) {
-        return null;
-      }
-      throw error;
-    }
+    return this.db.$transaction(
+      async (tx) => {
+        await lockOtherManagerUsers(tx, orgId, excludeUserId);
+        // Lock the club after the Managers (ADR 0004) and skip writing/notifying when nothing changed
+        const rows = await tx.$queryRaw<
+          { id: string; name: string; description: string | null; timezone: string; delete_at: Date | null }[]
+        >`
+          SELECT id, name, description, timezone, delete_at
+          FROM organizations WHERE id = ${orgId}::uuid FOR UPDATE`;
+        if (rows.length === 0) return null;
+        const current = rows[0];
+        if (current.description === data.description && current.timezone === data.timezone) {
+          return {
+            id: current.id,
+            name: current.name,
+            description: current.description,
+            timezone: current.timezone,
+            deleteAt: current.delete_at,
+          };
+        }
+        const updated = await tx.organization.update({
+          where: { id: orgId },
+          data: { description: data.description, timezone: data.timezone },
+          select: { id: true, name: true, description: true, timezone: true, deleteAt: true },
+        });
+        await this.notifyOtherManagers(tx, orgId, ORGANIZATION_UPDATED, excludeUserId);
+        return updated;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async scheduleDeletion(
