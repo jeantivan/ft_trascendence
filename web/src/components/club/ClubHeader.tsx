@@ -44,7 +44,8 @@ export function ClubHeader({ club, membership }: { club: OrganizationDetail; mem
       {club.deleteAt && (
         <Alert variant="warning">
           Este club tiene programado su borrado para el {formatDate(new Date(club.deleteAt))}. Hasta
-          entonces puedes seguir usándolo con normalidad, pero no se admiten nuevos miembros.
+          entonces puedes seguir usándolo con normalidad y descargar tus datos desde tu cuenta, pero
+          no se admiten nuevos miembros.
         </Alert>
       )}
     </div>

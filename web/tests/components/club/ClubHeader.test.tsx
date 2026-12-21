@@ -178,7 +178,7 @@ describe("ClubHeader", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      /Este club tiene programado su borrado para el 20\/01\/2027/,
+      /Este club tiene programado su borrado para el 20\/01\/2027.*descargar tus datos desde tu cuenta/,
     );
   });
 
