@@ -25,6 +25,19 @@ export type AnalyticsFilters = AnalyticsDateRangeFilter & {
   sessionType?: SessionType;
 };
 
+export type AnalyticsDashboardTarget = {
+  orgId: string;
+  athleteId?: string;
+  filters: AnalyticsFilters;
+};
+
+export type CustomDateRangeField = "from" | "to";
+
+export type CustomDateRangeValidationError = {
+  field: CustomDateRangeField;
+  message: string;
+};
+
 export type RawAnalyticsFilterParams = {
   weeks?: string | string[];
   from?: string | string[];
@@ -69,49 +82,78 @@ export function countAlignedWeeks(
   return (toMondayDays - fromMondayDays) / 7 + 1;
 }
 
-export function validateCustomDateRange(
+export function validateCustomDateRangeDetailed(
   from: string,
   to: string,
-): string | null {
+): CustomDateRangeValidationError | null {
   const trimmedFrom = from.trim();
   const trimmedTo = to.trim();
   if (!trimmedFrom || !trimmedTo) {
-    return "Debes indicar tanto la fecha de inicio como la de fin.";
+    return {
+      field: !trimmedFrom ? "from" : "to",
+      message: "Debes indicar tanto la fecha de inicio como la de fin.",
+    };
   }
 
   let fromDay: CalendarDay;
   try {
     fromDay = parseIsoCalendarDay(trimmedFrom);
   } catch (error) {
-    return error instanceof Error
-      ? `Fecha 'Desde' inválida: ${error.message}`
-      : "La fecha 'Desde' no es válida.";
+    return {
+      field: "from",
+      message:
+        error instanceof Error
+          ? `Fecha 'Desde' inválida: ${error.message}`
+          : "La fecha 'Desde' no es válida.",
+    };
   }
 
   let toDay: CalendarDay;
   try {
     toDay = parseIsoCalendarDay(trimmedTo);
   } catch (error) {
-    return error instanceof Error
-      ? `Fecha 'Hasta' inválida: ${error.message}`
-      : "La fecha 'Hasta' no es válida.";
+    return {
+      field: "to",
+      message:
+        error instanceof Error
+          ? `Fecha 'Hasta' inválida: ${error.message}`
+          : "La fecha 'Hasta' no es válida.",
+    };
   }
 
   if (calendarDayToEpochDays(fromDay) > calendarDayToEpochDays(toDay)) {
-    return "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'.";
+    return {
+      field: "from",
+      message: "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'.",
+    };
   }
 
   if (countAlignedWeeks(fromDay, toDay) > MAX_ANALYTICS_RANGE_WEEKS) {
-    return `El rango personalizado no puede superar las ${MAX_ANALYTICS_RANGE_WEEKS} semanas.`;
+    return {
+      field: "from",
+      message: `El rango personalizado no puede superar las ${MAX_ANALYTICS_RANGE_WEEKS} semanas.`,
+    };
   }
 
   return null;
+}
+
+export function validateCustomDateRange(
+  from: string,
+  to: string,
+): string | null {
+  return validateCustomDateRangeDetailed(from, to)?.message ?? null;
 }
 
 type InspectedParam =
   | { status: "absent" }
   | { status: "invalid"; reason: "duplicate" | "empty" }
   | { status: "present"; value: string };
+
+type ParsedParamResult<T> =
+  | { status: "absent" }
+  | { status: "valid"; value: T }
+  | { status: "invalid"; error: string };
 
 function inspectRawParam(
   rawValue: string | string[] | undefined,
@@ -129,6 +171,15 @@ function inspectRawParam(
   return { status: "present", value: normalized };
 }
 
+function formatInvalidParamError(
+  name: string,
+  reason: "duplicate" | "empty",
+): string {
+  return reason === "duplicate"
+    ? `El parámetro '${name}' no puede repetirse.`
+    : `El parámetro '${name}' no puede estar vacío.`;
+}
+
 function parsePresetWeeksString(value: string): AnalyticsPresetWeeks | null {
   if (!PRESET_WEEKS_PATTERN.test(value)) {
     return null;
@@ -137,179 +188,176 @@ function parsePresetWeeksString(value: string): AnalyticsPresetWeeks | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function parseStrictAnalyticsFilters(
-  raw: RawAnalyticsFilterParams = {},
-): StrictAnalyticsFilterResult {
-  const weeksParam = inspectRawParam(raw.weeks);
-  const fromParam = inspectRawParam(raw.from);
-  const toParam = inspectRawParam(raw.to);
-  const sessionTypeParam = inspectRawParam(raw.sessionType);
-
-  let sessionType: SessionType | undefined;
-  if (sessionTypeParam.status === "invalid") {
+function parseSessionTypeParam(
+  rawValue: string | string[] | undefined,
+): ParsedParamResult<SessionType> {
+  const inspected = inspectRawParam(rawValue);
+  if (inspected.status === "absent") {
+    return { status: "absent" };
+  }
+  if (inspected.status === "invalid") {
     return {
-      success: false,
+      status: "invalid",
+      error: formatInvalidParamError("sessionType", inspected.reason),
+    };
+  }
+  const parsed = analyticsSessionTypeSchema.safeParse(inspected.value);
+  if (!parsed.success) {
+    return { status: "invalid", error: "Tipo de sesión inválido." };
+  }
+  return { status: "valid", value: parsed.data };
+}
+
+function parseWeeksParam(
+  rawValue: string | string[] | undefined,
+): ParsedParamResult<AnalyticsPresetWeeks> {
+  const inspected = inspectRawParam(rawValue);
+  if (inspected.status === "absent") {
+    return { status: "absent" };
+  }
+  if (inspected.status === "invalid") {
+    return {
+      status: "invalid",
+      error: formatInvalidParamError("weeks", inspected.reason),
+    };
+  }
+  const parsed = parsePresetWeeksString(inspected.value);
+  if (parsed === null) {
+    return {
+      status: "invalid",
+      error: "El parámetro 'weeks' debe ser 4, 6 o 12.",
+    };
+  }
+  return { status: "valid", value: parsed };
+}
+
+function parseCustomRangeParams(
+  rawFrom: string | string[] | undefined,
+  rawTo: string | string[] | undefined,
+): ParsedParamResult<{ mode: "custom"; from: string; to: string }> {
+  const fromParam = inspectRawParam(rawFrom);
+  const toParam = inspectRawParam(rawTo);
+
+  if (fromParam.status === "absent" && toParam.status === "absent") {
+    return { status: "absent" };
+  }
+  if (fromParam.status === "invalid") {
+    return {
+      status: "invalid",
+      error: formatInvalidParamError("from", fromParam.reason),
+    };
+  }
+  if (toParam.status === "invalid") {
+    return {
+      status: "invalid",
+      error: formatInvalidParamError("to", toParam.reason),
+    };
+  }
+  if (fromParam.status === "absent" || toParam.status === "absent") {
+    return {
+      status: "invalid",
       error:
-        sessionTypeParam.reason === "duplicate"
-          ? "El parámetro 'sessionType' no puede repetirse."
-          : "El parámetro 'sessionType' no puede estar vacío.",
+        "Debes indicar tanto 'from' como 'to' para usar un rango personalizado.",
     };
   }
-  if (sessionTypeParam.status === "present") {
-    const parsedType = analyticsSessionTypeSchema.safeParse(
-      sessionTypeParam.value,
-    );
-    if (!parsedType.success) {
-      return {
-        success: false,
-        error: "Tipo de sesión inválido.",
-      };
-    }
-    sessionType = parsedType.data;
-  }
 
-  let validatedWeeks: AnalyticsPresetWeeks | undefined;
-  if (weeksParam.status === "invalid") {
-    return {
-      success: false,
-      error:
-        weeksParam.reason === "duplicate"
-          ? "El parámetro 'weeks' no puede repetirse."
-          : "El parámetro 'weeks' no puede estar vacío.",
-    };
-  }
-  if (weeksParam.status === "present") {
-    const parsedWeeks = parsePresetWeeksString(weeksParam.value);
-    if (parsedWeeks === null) {
-      return {
-        success: false,
-        error: "El parámetro 'weeks' debe ser 4, 6 o 12.",
-      };
-    }
-    validatedWeeks = parsedWeeks;
-  }
-
-  if (fromParam.status !== "absent" || toParam.status !== "absent") {
-    if (fromParam.status === "invalid") {
-      return {
-        success: false,
-        error:
-          fromParam.reason === "duplicate"
-            ? "El parámetro 'from' no puede repetirse."
-            : "El parámetro 'from' no puede estar vacío.",
-      };
-    }
-    if (toParam.status === "invalid") {
-      return {
-        success: false,
-        error:
-          toParam.reason === "duplicate"
-            ? "El parámetro 'to' no puede repetirse."
-            : "El parámetro 'to' no puede estar vacío.",
-      };
-    }
-    if (fromParam.status === "absent" || toParam.status === "absent") {
-      return {
-        success: false,
-        error:
-          "Debes indicar tanto 'from' como 'to' para usar un rango personalizado.",
-      };
-    }
-
-    const customError = validateCustomDateRange(
-      fromParam.value,
-      toParam.value,
-    );
-    if (customError !== null) {
-      return { success: false, error: customError };
-    }
-
-    return {
-      success: true,
-      data: {
-        mode: "custom",
-        from: fromParam.value,
-        to: toParam.value,
-        ...(sessionType !== undefined ? { sessionType } : {}),
-      },
-    };
+  const customError = validateCustomDateRange(fromParam.value, toParam.value);
+  if (customError !== null) {
+    return { status: "invalid", error: customError };
   }
 
   return {
+    status: "valid",
+    value: { mode: "custom", from: fromParam.value, to: toParam.value },
+  };
+}
+
+export function extractAnalyticsDateRange(
+  filters: AnalyticsFilters,
+): AnalyticsDateRangeFilter {
+  return filters.mode === "custom"
+    ? { mode: "custom", from: filters.from, to: filters.to }
+    : { mode: "preset", weeks: filters.weeks };
+}
+
+export function withAnalyticsSessionType(
+  filters: AnalyticsFilters,
+  sessionType: SessionType | undefined,
+): AnalyticsFilters {
+  const range = extractAnalyticsDateRange(filters);
+  return sessionType !== undefined ? { ...range, sessionType } : range;
+}
+
+export function parseStrictAnalyticsFilters(
+  raw: RawAnalyticsFilterParams = {},
+): StrictAnalyticsFilterResult {
+  const sessionTypeResult = parseSessionTypeParam(raw.sessionType);
+  if (sessionTypeResult.status === "invalid") {
+    return { success: false, error: sessionTypeResult.error };
+  }
+
+  const weeksResult = parseWeeksParam(raw.weeks);
+  if (weeksResult.status === "invalid") {
+    return { success: false, error: weeksResult.error };
+  }
+
+  const customResult = parseCustomRangeParams(raw.from, raw.to);
+  if (customResult.status === "invalid") {
+    return { success: false, error: customResult.error };
+  }
+
+  const dateRange: AnalyticsDateRangeFilter =
+    customResult.status === "valid"
+      ? customResult.value
+      : {
+          mode: "preset",
+          weeks:
+            weeksResult.status === "valid"
+              ? weeksResult.value
+              : DEFAULT_ANALYTICS_WEEKS,
+        };
+
+  return {
     success: true,
-    data: {
-      mode: "preset",
-      weeks: validatedWeeks ?? DEFAULT_ANALYTICS_WEEKS,
-      ...(sessionType !== undefined ? { sessionType } : {}),
-    },
+    data: withAnalyticsSessionType(
+      dateRange,
+      sessionTypeResult.status === "valid"
+        ? sessionTypeResult.value
+        : undefined,
+    ),
   };
 }
 
 export function parseDashboardAnalyticsFilters(
   raw: RawAnalyticsFilterParams = {},
 ): ParsedDashboardAnalyticsFilters {
-  let hasInvalidParams = false;
+  const sessionTypeResult = parseSessionTypeParam(raw.sessionType);
+  const weeksResult = parseWeeksParam(raw.weeks);
+  const customResult = parseCustomRangeParams(raw.from, raw.to);
 
-  const sessionTypeParam = inspectRawParam(raw.sessionType);
-  let sessionType: SessionType | undefined;
-  if (sessionTypeParam.status === "invalid") {
-    hasInvalidParams = true;
-  } else if (sessionTypeParam.status === "present") {
-    const parsedType = analyticsSessionTypeSchema.safeParse(
-      sessionTypeParam.value,
-    );
-    if (parsedType.success) {
-      sessionType = parsedType.data;
-    } else {
-      hasInvalidParams = true;
-    }
-  }
+  const hasInvalidParams =
+    sessionTypeResult.status === "invalid" ||
+    weeksResult.status === "invalid" ||
+    customResult.status === "invalid";
 
-  const weeksParam = inspectRawParam(raw.weeks);
-  let validWeeks: AnalyticsPresetWeeks | null = null;
-  if (weeksParam.status === "invalid") {
-    hasInvalidParams = true;
-  } else if (weeksParam.status === "present") {
-    validWeeks = parsePresetWeeksString(weeksParam.value);
-    if (validWeeks === null) {
-      hasInvalidParams = true;
-    }
-  }
-
-  const fromParam = inspectRawParam(raw.from);
-  const toParam = inspectRawParam(raw.to);
-
-  let dateRange: AnalyticsDateRangeFilter;
-  if (fromParam.status !== "absent" || toParam.status !== "absent") {
-    if (
-      fromParam.status === "present" &&
-      toParam.status === "present" &&
-      validateCustomDateRange(fromParam.value, toParam.value) === null
-    ) {
-      dateRange = {
-        mode: "custom",
-        from: fromParam.value,
-        to: toParam.value,
-      };
-    } else {
-      hasInvalidParams = true;
-      dateRange = {
-        mode: "preset",
-        weeks: validWeeks ?? DEFAULT_ANALYTICS_WEEKS,
-      };
-    }
-  } else {
-    dateRange = {
-      mode: "preset",
-      weeks: validWeeks ?? DEFAULT_ANALYTICS_WEEKS,
-    };
-  }
+  const dateRange: AnalyticsDateRangeFilter =
+    customResult.status === "valid"
+      ? customResult.value
+      : {
+          mode: "preset",
+          weeks:
+            weeksResult.status === "valid"
+              ? weeksResult.value
+              : DEFAULT_ANALYTICS_WEEKS,
+        };
 
   return {
-    filters: {
-      ...dateRange,
-      ...(sessionType !== undefined ? { sessionType } : {}),
-    },
+    filters: withAnalyticsSessionType(
+      dateRange,
+      sessionTypeResult.status === "valid"
+        ? sessionTypeResult.value
+        : undefined,
+    ),
     hasInvalidParams,
     invalidParamsMessage: hasInvalidParams
       ? INVALID_DASHBOARD_FILTERS_MESSAGE

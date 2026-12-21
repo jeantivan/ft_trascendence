@@ -179,11 +179,31 @@ describe("SessionTypeDistributionChart", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders a visible Pie sector for short sub-50m sessions using exact meters", () => {
+    const shortDistance: SessionTypeDistributionItem[] = [
+      {
+        sessionType: "cuestas",
+        volumeMeters: 30,
+        completedSessionsCount: 1,
+        sharePercent: 100,
+      },
+    ];
+
+    const { container } = render(
+      <SessionTypeDistributionChart
+        bySessionType={shortDistance}
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    expect(container.querySelectorAll(".recharts-pie-sector")).toHaveLength(1);
+  });
+
   it("renders SessionTypeTooltip with label, km, sessions, and share percentage", () => {
     const datum: SessionTypePieDatum = {
       sessionType: "cuestas",
       label: "Cuestas",
-      volumeKm: 14.5,
       volumeMeters: 14500,
       completedSessionsCount: 3,
       sharePercent: 28.4,

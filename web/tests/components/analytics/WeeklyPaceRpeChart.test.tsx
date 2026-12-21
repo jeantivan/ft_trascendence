@@ -59,13 +59,13 @@ describe("WeeklyPaceRpeChart", () => {
       expect(screen.getByText("Ritmo medio (min/km)")).toBeInTheDocument();
       expect(screen.getByText("RPE medio (1–10)")).toBeInTheDocument();
 
-      const bothBtn = screen.getByRole("button", { name: "Ambos" });
-      const paceBtn = screen.getByRole("button", { name: "Ritmo" });
-      const rpeBtn = screen.getByRole("button", { name: "RPE" });
+      const bothTab = screen.getByRole("tab", { name: "Ambos" });
+      const paceTab = screen.getByRole("tab", { name: "Ritmo" });
+      const rpeTab = screen.getByRole("tab", { name: "RPE" });
 
-      expect(bothBtn).toHaveAttribute("aria-pressed", "true");
-      expect(paceBtn).toHaveAttribute("aria-pressed", "false");
-      expect(rpeBtn).toHaveAttribute("aria-pressed", "false");
+      expect(bothTab).toHaveAttribute("aria-selected", "true");
+      expect(paceTab).toHaveAttribute("aria-selected", "false");
+      expect(rpeTab).toHaveAttribute("aria-selected", "false");
 
       expect(container.querySelector("svg.recharts-surface")).not.toBeNull();
       expect(container.querySelectorAll(".recharts-line")).toHaveLength(2);
@@ -74,14 +74,14 @@ describe("WeeklyPaceRpeChart", () => {
       expect(figcaption).toHaveTextContent("ritmo 5:10 /km, RPE 5,5");
       expect(figcaption).toHaveTextContent("ritmo 4:40 /km, RPE 7,8");
 
-      fireEvent.click(paceBtn);
-      expect(paceBtn).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(paceTab);
+      expect(paceTab).toHaveAttribute("aria-selected", "true");
       expect(screen.getByText("Ritmo medio (min/km)")).toBeInTheDocument();
       expect(screen.queryByText("RPE medio (1–10)")).not.toBeInTheDocument();
       expect(container.querySelectorAll(".recharts-line")).toHaveLength(1);
 
-      fireEvent.click(rpeBtn);
-      expect(rpeBtn).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(rpeTab);
+      expect(rpeTab).toHaveAttribute("aria-selected", "true");
       expect(screen.queryByText("Ritmo medio (min/km)")).not.toBeInTheDocument();
       expect(screen.getByText("RPE medio (1–10)")).toBeInTheDocument();
       expect(container.querySelectorAll(".recharts-line")).toHaveLength(1);
@@ -109,7 +109,7 @@ describe("WeeklyPaceRpeChart", () => {
     expect(
       screen.getByText("Activa el consentimiento de salud en Ajustes para ver la serie de RPE."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "RPE" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "RPE" })).not.toBeInTheDocument();
     expect(screen.queryByText("RPE medio (1–10)")).not.toBeInTheDocument();
     expect(container.querySelectorAll(".recharts-line")).toHaveLength(1);
 
@@ -149,6 +149,41 @@ describe("WeeklyPaceRpeChart", () => {
       ),
     ).toBeInTheDocument();
     expect(container.querySelector("svg.recharts-surface")).toBeNull();
+  });
+
+  it("shows the empty state when switching to a series that has no data even if the other series has data", () => {
+    const rpeOnlyWeeks: WeeklyEvolutionPoint[] = sampleWeeks.map((w) => ({
+      ...w,
+      averagePaceSecondsPerKm: null,
+    }));
+
+    const { container, rerender } = render(
+      <WeeklyPaceRpeChart weeks={rpeOnlyWeeks} hasHealthConsent={true} />,
+    );
+
+    expect(container.querySelector("svg.recharts-surface")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Ritmo" }));
+    expect(container.querySelector("svg.recharts-surface")).toBeNull();
+    expect(
+      screen.getByText(
+        "Registra distancia y duración en tus sesiones completadas para ver la evolución de ritmo.",
+      ),
+    ).toBeInTheDocument();
+
+    const paceOnlyWeeks: WeeklyEvolutionPoint[] = sampleWeeks.map((w) => ({
+      ...w,
+      averageRpe: null,
+    }));
+
+    rerender(<WeeklyPaceRpeChart weeks={paceOnlyWeeks} hasHealthConsent={true} />);
+    fireEvent.click(screen.getByRole("tab", { name: "RPE" }));
+    expect(container.querySelector("svg.recharts-surface")).toBeNull();
+    expect(
+      screen.getByText(
+        "Registra RPE en tus sesiones completadas para ver la evolución de esfuerzo percibido.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("renders WeeklyPaceRpeTooltip with pace and strictly consent-gated RPE", () => {

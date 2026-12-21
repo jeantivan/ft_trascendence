@@ -142,9 +142,9 @@ describe("analytics format helpers", () => {
       expect(formatPaceAxisTick(Number.NaN)).toBe("");
     });
 
-    it("rounds floating auto-ticks and formats as m:ss", () => {
-      expect(formatPaceAxisTick(299.6)).toBe("5:00");
-      expect(formatPaceAxisTick(275)).toBe("4:35");
+    it("rounds floating auto-ticks and formats as m:ss /km", () => {
+      expect(formatPaceAxisTick(299.6)).toBe("5:00 /km");
+      expect(formatPaceAxisTick(275)).toBe("4:35 /km");
     });
   });
 

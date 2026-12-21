@@ -10,6 +10,10 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AnalyticsChartTooltip,
+  type AnalyticsTooltipRow,
+} from "@/components/analytics/AnalyticsChartTooltip";
+import {
   formatAverageRpe,
   formatPaceOrDash,
   formatVolumeChartHeading,
@@ -63,41 +67,31 @@ export function WeeklyVolumeTooltip({
       ? "1 sesión completada"
       : `${datum.completedSessionsCount.toLocaleString("es-ES")} sesiones completadas`;
 
-  return (
-    <div className="rounded border border-border-strong bg-surface-overlay p-3 text-body-sm text-text-primary">
-      <p className="font-heading font-semibold text-text-primary">
-        {datum.rangeLabel}
-      </p>
-      <dl className="mt-1.5 flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Volumen</dt>
-          <dd className="font-heading font-semibold tabular-nums">
-            {formatVolumeKm(datum.volumeMeters)}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Sesiones</dt>
-          <dd className="font-heading tabular-nums">{sessionsText}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Ritmo medio</dt>
-          <dd className="font-heading tabular-nums">
-            {formatPaceOrDash(datum.averagePaceSecondsPerKm)}
-          </dd>
-        </div>
-        {hasHealthConsent &&
-          datum.averageRpe !== undefined &&
-          datum.averageRpe !== null && (
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-text-secondary">RPE medio</dt>
-              <dd className="font-heading tabular-nums">
-                {formatAverageRpe(datum.averageRpe)} / 10
-              </dd>
-            </div>
-          )}
-      </dl>
-    </div>
-  );
+  const rows: AnalyticsTooltipRow[] = [
+    {
+      label: "Volumen",
+      value: formatVolumeKm(datum.volumeMeters),
+      emphasize: true,
+    },
+    { label: "Sesiones", value: sessionsText },
+    {
+      label: "Ritmo medio",
+      value: formatPaceOrDash(datum.averagePaceSecondsPerKm),
+    },
+  ];
+
+  if (
+    hasHealthConsent &&
+    datum.averageRpe !== undefined &&
+    datum.averageRpe !== null
+  ) {
+    rows.push({
+      label: "RPE medio",
+      value: `${formatAverageRpe(datum.averageRpe)} / 10`,
+    });
+  }
+
+  return <AnalyticsChartTooltip title={datum.rangeLabel} rows={rows} />;
 }
 
 /**

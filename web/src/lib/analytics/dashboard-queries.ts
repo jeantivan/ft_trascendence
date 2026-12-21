@@ -5,6 +5,7 @@ import { formatMemberLabel } from "@/components/club/member-label";
 import {
   type AnalyticsDateRangeFilter,
   type AnalyticsFilters,
+  extractAnalyticsDateRange,
   getDefaultAnalyticsFilters,
   parseDashboardAnalyticsFilters,
 } from "@/lib/analytics/filters";
@@ -148,10 +149,7 @@ function toEvolutionFilterArgs(filters: AnalyticsFilters): {
   range: AnalyticsDateRangeFilter;
   sessionType?: SessionType;
 } {
-  const range: AnalyticsDateRangeFilter =
-    filters.mode === "custom"
-      ? { mode: "custom", from: filters.from, to: filters.to }
-      : { mode: "preset", weeks: filters.weeks };
+  const range = extractAnalyticsDateRange(filters);
   return filters.sessionType !== undefined
     ? { range, sessionType: filters.sessionType }
     : { range };

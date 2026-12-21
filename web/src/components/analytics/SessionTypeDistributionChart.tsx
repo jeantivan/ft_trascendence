@@ -4,19 +4,21 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { SessionType } from "@/generated/prisma/enums";
+import { AnalyticsChartTooltip } from "@/components/analytics/AnalyticsChartTooltip";
 import { formatVolumeKm } from "@/components/analytics/format";
 import { SESSION_TYPE_LABELS } from "@/components/training/format";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
-import { type AnalyticsFilters, buildDashboardHref } from "@/lib/analytics/filters";
+import {
+  type AnalyticsDashboardTarget,
+  buildDashboardHref,
+  withAnalyticsSessionType,
+} from "@/lib/analytics/filters";
 import type { SessionTypeDistributionItem } from "@/lib/analytics/weekly-evolution";
 import { cn } from "@/lib/cn";
 
-export type SessionTypeDistributionChartProps = {
+export type SessionTypeDistributionChartProps = AnalyticsDashboardTarget & {
   bySessionType: readonly SessionTypeDistributionItem[];
-  orgId: string;
-  athleteId?: string;
-  filters: AnalyticsFilters;
 };
 
 const SESSION_TYPE_CHART_COLORS: Record<SessionType, string> = {
@@ -42,12 +44,22 @@ function formatSharePercent(sharePercent: number): string {
 export type SessionTypePieDatum = {
   sessionType: SessionType;
   label: string;
-  volumeKm: number;
   volumeMeters: number;
   completedSessionsCount: number;
   sharePercent: number;
   fill: string;
 };
+
+function extractSessionTypePayload(entry: unknown): SessionTypePieDatum | null {
+  if (typeof entry !== "object" || entry === null) {
+    return null;
+  }
+  const candidate =
+    "payload" in entry && typeof entry.payload === "object" && entry.payload !== null
+      ? entry.payload
+      : entry;
+  return "sessionType" in candidate ? (candidate as SessionTypePieDatum) : null;
+}
 
 type SessionTypeTooltipProps = {
   active?: boolean;
@@ -66,29 +78,18 @@ export function SessionTypeTooltip({ active, payload }: SessionTypeTooltipProps)
       : `${datum.completedSessionsCount.toLocaleString("es-ES")} sesiones`;
 
   return (
-    <div className="rounded border border-border-strong bg-surface-overlay p-3 text-body-sm text-text-primary">
-      <p className="font-heading font-semibold text-text-primary">
-        {datum.label}
-      </p>
-      <dl className="mt-1.5 flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Volumen</dt>
-          <dd className="font-heading font-semibold tabular-nums">
-            {formatVolumeKm(datum.volumeMeters)}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Sesiones</dt>
-          <dd className="font-heading tabular-nums">{sessionsText}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <dt className="text-text-secondary">Cuota</dt>
-          <dd className="font-heading tabular-nums">
-            {formatSharePercent(datum.sharePercent)}
-          </dd>
-        </div>
-      </dl>
-    </div>
+    <AnalyticsChartTooltip
+      title={datum.label}
+      rows={[
+        {
+          label: "Volumen",
+          value: formatVolumeKm(datum.volumeMeters),
+          emphasize: true,
+        },
+        { label: "Sesiones", value: sessionsText },
+        { label: "Cuota", value: formatSharePercent(datum.sharePercent) },
+      ]}
+    />
   );
 }
 
@@ -109,7 +110,6 @@ export function SessionTypeDistributionChart({
   const items: SessionTypePieDatum[] = bySessionType.map((item) => ({
     sessionType: item.sessionType,
     label: SESSION_TYPE_LABELS[item.sessionType],
-    volumeKm: Number((item.volumeMeters / 1000).toFixed(1)),
     volumeMeters: item.volumeMeters,
     completedSessionsCount: item.completedSessionsCount,
     sharePercent: item.sharePercent,
@@ -128,26 +128,13 @@ export function SessionTypeDistributionChart({
   function handleToggleSessionType(sessionType: SessionType) {
     const nextSessionType =
       filters.sessionType === sessionType ? undefined : sessionType;
-    const nextFilters: AnalyticsFilters =
-      filters.mode === "custom"
-        ? {
-            mode: "custom",
-            from: filters.from,
-            to: filters.to,
-            ...(nextSessionType !== undefined ? { sessionType: nextSessionType } : {}),
-          }
-        : {
-            mode: "preset",
-            weeks: filters.weeks,
-            ...(nextSessionType !== undefined ? { sessionType: nextSessionType } : {}),
-          };
 
     startTransition(() => {
       router.push(
         buildDashboardHref({
           orgId,
           athleteId,
-          filters: nextFilters,
+          filters: withAnalyticsSessionType(filters, nextSessionType),
         }),
       );
     });
@@ -215,7 +202,7 @@ export function SessionTypeDistributionChart({
               <PieChart accessibilityLayer>
                 <Pie
                   data={pieData}
-                  dataKey="volumeKm"
+                  dataKey="volumeMeters"
                   nameKey="label"
                   innerRadius={62}
                   outerRadius={92}
@@ -225,16 +212,14 @@ export function SessionTypeDistributionChart({
                   isAnimationActive={false}
                   className="cursor-pointer"
                   onMouseEnter={(entry) => {
-                    const payload = (entry as unknown as { payload?: SessionTypePieDatum })
-                      ?.payload ?? (entry as unknown as SessionTypePieDatum);
-                    if (payload?.sessionType) {
+                    const payload = extractSessionTypePayload(entry);
+                    if (payload) {
                       setInspectedType(payload.sessionType);
                     }
                   }}
                   onClick={(entry) => {
-                    const payload = (entry as unknown as { payload?: SessionTypePieDatum })
-                      ?.payload ?? (entry as unknown as SessionTypePieDatum);
-                    if (payload?.sessionType) {
+                    const payload = extractSessionTypePayload(entry);
+                    if (payload) {
                       handleToggleSessionType(payload.sessionType);
                     }
                   }}

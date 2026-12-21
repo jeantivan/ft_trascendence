@@ -121,7 +121,7 @@ export function formatPaceAxisTick(secondsPerKm: number): string {
   if (!Number.isFinite(rounded) || rounded < 1 || rounded > MAX_PACE_SECONDS) {
     return "";
   }
-  return formatSecondsPerKmToPace(rounded);
+  return `${formatSecondsPerKmToPace(rounded)} /km`;
 }
 
 /**

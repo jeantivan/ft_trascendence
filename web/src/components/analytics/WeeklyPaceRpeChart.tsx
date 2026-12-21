@@ -11,6 +11,10 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AnalyticsChartTooltip,
+  type AnalyticsTooltipRow,
+} from "@/components/analytics/AnalyticsChartTooltip";
+import {
   type AnalyticsViewerRole,
   formatAverageRpe,
   formatPaceAxisTick,
@@ -18,9 +22,9 @@ import {
   formatWeekRangeLabel,
   formatWeekShortLabel,
 } from "@/components/analytics/format";
-import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import type { WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
 
 export type WeeklyPaceRpeChartProps = {
@@ -30,6 +34,10 @@ export type WeeklyPaceRpeChartProps = {
 };
 
 type MetricMode = "both" | "pace" | "rpe";
+
+function isMetricMode(value: string): value is MetricMode {
+  return value === "both" || value === "pace" || value === "rpe";
+}
 
 export type WeeklyPaceRpeDatum = {
   weekStart: string;
@@ -59,33 +67,26 @@ export function WeeklyPaceRpeTooltip({
     return null;
   }
 
-  return (
-    <div className="rounded border border-border-strong bg-surface-overlay p-3 text-body-sm text-text-primary">
-      <p className="font-heading font-semibold text-text-primary">
-        {datum.rangeLabel}
-      </p>
-      <dl className="mt-1.5 flex flex-col gap-1">
-        {showPace && (
-          <div className="flex items-center justify-between gap-4">
-            <dt className="text-text-secondary">Ritmo medio</dt>
-            <dd className="font-heading tabular-nums">
-              {formatPaceOrDash(datum.averagePaceSecondsPerKm)}
-            </dd>
-          </div>
-        )}
-        {hasHealthConsent && showRpe && (
-          <div className="flex items-center justify-between gap-4">
-            <dt className="text-text-secondary">RPE medio</dt>
-            <dd className="font-heading tabular-nums">
-              {datum.averageRpe !== undefined && datum.averageRpe !== null
-                ? `${formatAverageRpe(datum.averageRpe)} / 10`
-                : "—"}
-            </dd>
-          </div>
-        )}
-      </dl>
-    </div>
-  );
+  const rows: AnalyticsTooltipRow[] = [];
+
+  if (showPace) {
+    rows.push({
+      label: "Ritmo medio",
+      value: formatPaceOrDash(datum.averagePaceSecondsPerKm),
+    });
+  }
+
+  if (hasHealthConsent && showRpe) {
+    rows.push({
+      label: "RPE medio",
+      value:
+        datum.averageRpe !== undefined && datum.averageRpe !== null
+          ? `${formatAverageRpe(datum.averageRpe)} / 10`
+          : "—",
+    });
+  }
+
+  return <AnalyticsChartTooltip title={datum.rangeLabel} rows={rows} />;
 }
 
 /**
@@ -119,7 +120,13 @@ export function WeeklyPaceRpeChart({
 
   const hasAnyPace = weeks.some((w) => w.averagePaceSecondsPerKm !== null);
   const hasAnyRpe = hasHealthConsent && weeks.some((w) => w.averageRpe !== null);
-  const hasAnySeriesData = hasAnyPace || hasAnyRpe;
+  const hasVisibleSeriesData =
+    (showPace && hasAnyPace) || (showRpe && hasAnyRpe);
+
+  const emptyMessage =
+    showRpe && !showPace
+      ? "Registra RPE en tus sesiones completadas para ver la evolución de esfuerzo percibido."
+      : "Registra distancia y duración en tus sesiones completadas para ver la evolución de ritmo.";
 
   const heading = hasHealthConsent
     ? "Ritmo medio y RPE semanal"
@@ -130,62 +137,25 @@ export function WeeklyPaceRpeChart({
       ? "La serie de RPE está oculta porque este atleta no ha activado el consentimiento de salud."
       : "Activa el consentimiento de salud en Ajustes para ver la serie de RPE.";
 
-  return (
-    <Card
-      as="section"
-      aria-labelledby="weekly-pace-rpe-chart-heading"
-      className="flex flex-col gap-4 border-volt/25"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-volt/30 bg-volt/12 text-volt"
-          >
-            <Icon name="clock" size={16} />
-          </span>
-          <h2
-            id="weekly-pace-rpe-chart-heading"
-            className="font-heading text-headline-sm text-text-primary"
-          >
-            {heading}
-          </h2>
-        </div>
+  const headerTitle = (
+    <div className="flex items-center gap-3">
+      <span
+        aria-hidden="true"
+        className="flex size-8 shrink-0 items-center justify-center rounded-md border border-volt/30 bg-volt/12 text-volt"
+      >
+        <Icon name="clock" size={16} />
+      </span>
+      <h2
+        id="weekly-pace-rpe-chart-heading"
+        className="font-heading text-headline-sm text-text-primary"
+      >
+        {heading}
+      </h2>
+    </div>
+  );
 
-        {hasHealthConsent && (
-          <div
-            role="group"
-            aria-label="Series visibles de ritmo y RPE"
-            className="flex flex-wrap items-center gap-2"
-          >
-            <Button
-              variant={metricMode === "both" ? "primary" : "ghost"}
-              aria-pressed={metricMode === "both"}
-              className="h-9 px-3 text-body-sm"
-              onClick={() => setMetricMode("both")}
-            >
-              Ambos
-            </Button>
-            <Button
-              variant={metricMode === "pace" ? "primary" : "ghost"}
-              aria-pressed={metricMode === "pace"}
-              className="h-9 px-3 text-body-sm"
-              onClick={() => setMetricMode("pace")}
-            >
-              Ritmo
-            </Button>
-            <Button
-              variant={metricMode === "rpe" ? "primary" : "ghost"}
-              aria-pressed={metricMode === "rpe"}
-              className="h-9 px-3 text-body-sm"
-              onClick={() => setMetricMode("rpe")}
-            >
-              RPE
-            </Button>
-          </div>
-        )}
-      </div>
-
+  const chartBody = (
+    <>
       <ul className="flex flex-wrap items-center gap-4 text-body-sm text-text-secondary">
         {showPace && (
           <li className="inline-flex items-center gap-2">
@@ -222,10 +192,10 @@ export function WeeklyPaceRpeChart({
             .join("; ")}.`}
         </figcaption>
 
-        {!hasAnySeriesData ? (
+        {!hasVisibleSeriesData ? (
           <div className="flex h-72 items-center justify-center rounded border border-border-subtle bg-surface-overlay/40 p-6 text-center">
             <p className="max-w-sm text-body-sm text-text-secondary">
-              Registra distancia y duración en tus sesiones completadas para ver la evolución de ritmo.
+              {emptyMessage}
             </p>
           </div>
         ) : (
@@ -259,7 +229,7 @@ export function WeeklyPaceRpeChart({
                     tickLine={false}
                     tickFormatter={formatPaceAxisTick}
                     domain={["auto", "auto"]}
-                    width={52}
+                    width={76}
                   />
                 )}
                 {showRpe && (
@@ -333,6 +303,46 @@ export function WeeklyPaceRpeChart({
           </div>
         )}
       </figure>
+    </>
+  );
+
+  return (
+    <Card
+      as="section"
+      aria-labelledby="weekly-pace-rpe-chart-heading"
+      className="flex flex-col gap-4 border-volt/25"
+    >
+      {hasHealthConsent ? (
+        <Tabs
+          value={metricMode}
+          onValueChange={(nextValue) => {
+            if (isMetricMode(nextValue)) {
+              setMetricMode(nextValue);
+            }
+          }}
+          variant="segmented"
+          className="gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {headerTitle}
+            <TabsList aria-label="Series visibles de ritmo y RPE">
+              <TabsTrigger value="both">Ambos</TabsTrigger>
+              <TabsTrigger value="pace">Ritmo</TabsTrigger>
+              <TabsTrigger value="rpe">RPE</TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value={metricMode} className="flex flex-col gap-4">
+            {chartBody}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {headerTitle}
+          </div>
+          {chartBody}
+        </>
+      )}
     </Card>
   );
 }

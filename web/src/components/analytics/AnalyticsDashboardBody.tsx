@@ -5,15 +5,12 @@ import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyPaceRpeChart } from "@/components/analytics/WeeklyPaceRpeChart";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
-import type { AnalyticsFilters } from "@/lib/analytics/filters";
+import type { AnalyticsDashboardTarget } from "@/lib/analytics/filters";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 
-export interface AnalyticsDashboardBodyProps {
+export interface AnalyticsDashboardBodyProps extends AnalyticsDashboardTarget {
   evolution: WeeklyEvolution;
   hasHealthConsent: boolean;
-  orgId: string;
-  athleteId?: string;
-  filters: AnalyticsFilters;
   viewerRole?: AnalyticsViewerRole;
   athleteLabel?: string;
 }

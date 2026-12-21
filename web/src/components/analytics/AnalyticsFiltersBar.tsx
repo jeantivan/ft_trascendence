@@ -10,19 +10,18 @@ import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import {
+  type AnalyticsDashboardTarget,
   type AnalyticsFilters,
   type AnalyticsPresetWeeks,
   buildDashboardHref,
+  type CustomDateRangeValidationError,
   getDefaultAnalyticsFilters,
   hasActiveAnalyticsFilters,
-  validateCustomDateRange,
+  validateCustomDateRangeDetailed,
+  withAnalyticsSessionType,
 } from "@/lib/analytics/filters";
 
-export type AnalyticsFiltersBarProps = {
-  orgId: string;
-  athleteId?: string;
-  filters: AnalyticsFilters;
-};
+export type AnalyticsFiltersBarProps = AnalyticsDashboardTarget;
 
 type PeriodSelectValue = "4" | "6" | "12" | "custom";
 
@@ -46,26 +45,6 @@ function serializeFiltersKey(filters: AnalyticsFilters): string {
   return `${rangePart}-${filters.sessionType ?? "all"}`;
 }
 
-function splitCustomError(
-  error: string | null,
-  fromDraft: string,
-  toDraft: string,
-): { fromError?: string; toError?: string } {
-  if (!error) {
-    return {};
-  }
-  if (error.includes("'Hasta'") && !error.includes("'Desde'")) {
-    return { toError: error };
-  }
-  if (!fromDraft.trim() && toDraft.trim()) {
-    return { fromError: error };
-  }
-  if (fromDraft.trim() && !toDraft.trim()) {
-    return { toError: error };
-  }
-  return { fromError: error };
-}
-
 function AnalyticsFiltersForm({
   orgId,
   athleteId,
@@ -85,14 +64,14 @@ function AnalyticsFiltersForm({
   const [toDraft, setToDraft] = useState(
     filters.mode === "custom" ? filters.to : "",
   );
-  const [customError, setCustomError] = useState<string | null>(null);
+  const [customError, setCustomError] =
+    useState<CustomDateRangeValidationError | null>(null);
 
   const showReset = hasActiveAnalyticsFilters(filters);
-  const { fromError, toError } = splitCustomError(
-    customError,
-    fromDraft,
-    toDraft,
-  );
+  const fromError =
+    customError?.field === "from" ? customError.message : undefined;
+  const toError =
+    customError?.field === "to" ? customError.message : undefined;
 
   function navigateWithFilters(nextFilters: AnalyticsFilters) {
     startTransition(() => {
@@ -131,29 +110,12 @@ function AnalyticsFiltersForm({
       rawValue === "" ? undefined : (rawValue as SessionType);
 
     // Preserve the committed filters prop period (never unapplied draft dates).
-    const committedRange =
-      filters.mode === "custom"
-        ? ({
-            mode: "custom",
-            from: filters.from,
-            to: filters.to,
-          } as const)
-        : ({
-            mode: "preset",
-            weeks: filters.weeks,
-          } as const);
-
-    navigateWithFilters({
-      ...committedRange,
-      ...(nextSessionType !== undefined
-        ? { sessionType: nextSessionType }
-        : {}),
-    });
+    navigateWithFilters(withAnalyticsSessionType(filters, nextSessionType));
   }
 
   function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validationError = validateCustomDateRange(fromDraft, toDraft);
+    const validationError = validateCustomDateRangeDetailed(fromDraft, toDraft);
     if (validationError !== null) {
       setCustomError(validationError);
       return;

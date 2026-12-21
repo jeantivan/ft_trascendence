@@ -4,6 +4,7 @@ import {
   buildDashboardHref,
   countAlignedWeeks,
   DEFAULT_ANALYTICS_WEEKS,
+  extractAnalyticsDateRange,
   getDefaultAnalyticsFilters,
   hasActiveAnalyticsFilters,
   INVALID_DASHBOARD_FILTERS_MESSAGE,
@@ -12,6 +13,8 @@ import {
   parseDashboardAnalyticsFilters,
   parseStrictAnalyticsFilters,
   validateCustomDateRange,
+  validateCustomDateRangeDetailed,
+  withAnalyticsSessionType,
 } from "@/lib/analytics/filters";
 
 describe("analytics filters helpers", () => {
@@ -391,5 +394,49 @@ describe("buildDashboardHref", () => {
     ).toBe(
       "/dashboard?orgId=org-1&athleteId=ath-1&from=2026-09-01&to=2026-10-15&sessionType=tirada_larga",
     );
+  });
+});
+
+describe("validateCustomDateRangeDetailed and filter helpers", () => {
+  it("identifies which field owns each custom date range validation error", () => {
+    expect(validateCustomDateRangeDetailed("", "2026-10-01")?.field).toBe("from");
+    expect(validateCustomDateRangeDetailed("2026-10-01", "")?.field).toBe("to");
+    expect(validateCustomDateRangeDetailed("bad", "2026-10-01")?.field).toBe("from");
+    expect(validateCustomDateRangeDetailed("2026-10-01", "bad")?.field).toBe("to");
+    expect(validateCustomDateRangeDetailed("2026-10-10", "2026-10-01")?.field).toBe("from");
+    expect(validateCustomDateRangeDetailed("2026-10-01", "2026-10-10")).toBeNull();
+  });
+
+  it("extracts date range and updates sessionType without dropping custom or preset bounds", () => {
+    const custom = {
+      mode: "custom" as const,
+      from: "2026-09-01",
+      to: "2026-10-15",
+      sessionType: SessionType.rodaje,
+    };
+
+    expect(extractAnalyticsDateRange(custom)).toStrictEqual({
+      mode: "custom",
+      from: "2026-09-01",
+      to: "2026-10-15",
+    });
+    expect(withAnalyticsSessionType(custom, SessionType.cuestas)).toStrictEqual({
+      mode: "custom",
+      from: "2026-09-01",
+      to: "2026-10-15",
+      sessionType: SessionType.cuestas,
+    });
+    expect(withAnalyticsSessionType(custom, undefined)).toStrictEqual({
+      mode: "custom",
+      from: "2026-09-01",
+      to: "2026-10-15",
+    });
+    expect(
+      withAnalyticsSessionType({ mode: "preset", weeks: 12 }, SessionType.fartlek),
+    ).toStrictEqual({
+      mode: "preset",
+      weeks: 12,
+      sessionType: SessionType.fartlek,
+    });
   });
 });
