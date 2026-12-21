@@ -29,7 +29,7 @@ Fuentes: spec final de #8 (último comentario, "Solicitar Borrado de Cuenta", "M
 | `feedback` recibido (`athlete_id` = usuario) | Se borra | Spec | Cascade |
 | `feedback` escrito (`manager_id` = usuario) | **Se conserva** en el Athlete receptor con `manager_id = null` | Decidido | SetNull |
 | `contacts` (cualquiera de las dos puntas) | Se borran | Spec | Cascade |
-| `messages` en DM | Se conservan con `author_id = null` para el otro Contact, hasta que esa persona borre la conversación. Si esa persona también borra su cuenta, se borran | Spec | SetNull |
+| `messages` en DM | Se conservan con `author_id = null` para el otro Contact mientras mantenga su cuenta. Si esa persona también borra su cuenta, se borran | Decidido (Jacobo y Marta, #155) | SetNull |
 | `messages` en chats de Event | Se conservan con `author_id = null` | Spec | SetNull |
 | `conversation_participants` del usuario | Se borra la fila del usuario (`Cascade`). `removed_at` quita la escritura, no la lectura: la conversación DM se conserva mientras quede algún participante con cuenta (incluidas filas con `removed_at`) y se borra cuando ya no quede ninguno | Decidido (Jacobo, #34) | Cascade |
 | `message_reports` hechas (`reporter_id` = usuario) | **Se conservan** con `reporter_id = null`: la denuncia sigue contando para el Admin, que ve "cuenta eliminada". Se borra con el mensaje o la conversación denunciados | Decidido (Marta, #156) | SetNull |
