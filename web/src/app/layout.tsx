@@ -13,7 +13,8 @@ const hankenGrotesk = Hanken_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "StrideSync",
+  // A page with its own title gets the app's name after it; the rest show only the name
+  title: { default: "StrideSync", template: "%s · StrideSync" },
   description: "Plataforma para clubes de running",
 };
 

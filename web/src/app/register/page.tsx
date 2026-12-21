@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { LegalLinks } from "@/components/ui/LegalLinks";
 import { Logo } from "@/components/ui/Logo";
+
+export const metadata: Metadata = {
+  title: "Crear cuenta",
+  description: "Crea tu cuenta en StrideSync y únete a un club de running para seguir tus entrenamientos.",
+};
 
 export default function RegisterPage() {
   return (
