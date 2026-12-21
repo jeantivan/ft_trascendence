@@ -3,6 +3,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { isAboveVolumeAlertThreshold } from "@/lib/analytics/volume-trend";
 import type { AuditEntry } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
+import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import { publish } from "@/lib/realtime/publish";
 import {
   assignTrainingTemplateSchema,
   createCustomizedSessionSchema,
@@ -40,6 +42,7 @@ import {
   type SessionLogReadCallback,
   type SessionLogWriteResult,
   type TrainingNotify,
+  type TrainingRealtimePublisher,
   type TrainingRepository,
   type TrainingSessionData,
   type TrainingSessionMutationTarget,
@@ -184,11 +187,13 @@ function didCrossVolumeAlertThreshold(params: {
 export interface TrainingServiceDependencies {
   calculateVolumeTrend?: VolumeTrendCalculator;
   recordAudits?: SessionLogAuditRecorder;
+  publishEvent?: TrainingRealtimePublisher;
 }
 
 export class TrainingService {
   private readonly calculateVolumeTrendFn?: VolumeTrendCalculator;
   private readonly recordAuditsFn?: SessionLogAuditRecorder;
+  private readonly publishEventFn: TrainingRealtimePublisher;
 
   constructor(
     private readonly repo: TrainingRepository,
@@ -197,6 +202,7 @@ export class TrainingService {
   ) {
     this.calculateVolumeTrendFn = deps?.calculateVolumeTrend;
     this.recordAuditsFn = deps?.recordAudits;
+    this.publishEventFn = deps?.publishEvent ?? publish;
   }
 
   // Re-checked here even when Server Actions call requireOrgRole, so the service enforces
@@ -813,6 +819,12 @@ export class TrainingService {
       }
     }
 
+    await this.publishEventFn(tx, ANALYTICS_UPDATED_CHANNEL, {
+      orgId,
+      athleteId: log.athleteId,
+      sessionId: log.sessionId,
+    });
+
     return { volumeTrend, volumeAlertCrossed };
   }
 
@@ -822,23 +834,28 @@ export class TrainingService {
     deleted: { sessionLogId: string; sessionId: string },
     tx: Prisma.TransactionClient
   ): Promise<void> {
-    if (!this.notifier) {
-      return;
+    if (this.notifier) {
+      const managerIds = await this.repo.findManagerIds(orgId, tx);
+      const payload = {
+        orgId,
+        sessionId: deleted.sessionId,
+        sessionLogId: deleted.sessionLogId,
+        athleteId,
+      };
+      for (const managerId of managerIds) {
+        await this.notifier(tx, {
+          userId: managerId,
+          type: SESSION_LOG_DELETED,
+          payload,
+        });
+      }
     }
-    const managerIds = await this.repo.findManagerIds(orgId, tx);
-    const payload = {
+
+    await this.publishEventFn(tx, ANALYTICS_UPDATED_CHANNEL, {
       orgId,
-      sessionId: deleted.sessionId,
-      sessionLogId: deleted.sessionLogId,
       athleteId,
-    };
-    for (const managerId of managerIds) {
-      await this.notifier(tx, {
-        userId: managerId,
-        type: SESSION_LOG_DELETED,
-        payload,
-      });
-    }
+      sessionId: deleted.sessionId,
+    });
   }
 
   private makeManagerReadAuditor(

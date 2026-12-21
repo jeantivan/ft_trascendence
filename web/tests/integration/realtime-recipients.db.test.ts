@@ -2,7 +2,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { resolveRecipients } from "@/lib/realtime/recipients";
-import { EVENT_MESSAGE_CREATED_CHANNEL, EVENT_MESSAGE_DELETED_CHANNEL } from "@/lib/realtime/channels";
+import {
+  ANALYTICS_UPDATED_CHANNEL,
+  EVENT_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
+} from "@/lib/realtime/channels";
 
 // Recipients are looked up in the database when the event is delivered (ADR 0001),
 // so these tests need a real Postgres (the rules without a query are in
@@ -187,5 +192,237 @@ describe("resolveRecipients for the chat of an Event (#337)", () => {
   it("delivers a chat notice without its club or Event to nobody", async () => {
     const canReceive = await resolveRecipients({ channel: EVENT_MESSAGE_CREATED_CHANNEL, payload: { orgId: CLUB_337 } });
     expect(canReceive(MANAGER_337)).toBe(false);
+  });
+});
+
+// Analytics dashboard sync (#441): only the target Athlete (if still an active member
+// of the club) and the club's current Managers, never other Athletes, former members,
+// blocked accounts, other clubs, or Admins.
+describe("resolveRecipients for analytics_updated (#441)", () => {
+  const AID = (n: string) => `44100000-0000-4000-8000-0000000001${n}`;
+  const MANAGER_441 = AID("01");
+  const BLOCKED_MANAGER_441 = AID("02");
+  const TARGET_ATHLETE = AID("03");
+  const OTHER_ATHLETE = AID("04");
+  const BLOCKED_ATHLETE_441 = AID("05");
+  const FORMER_ATHLETE = AID("06");
+  const OTHER_CLUB_MANAGER_441 = AID("07");
+  const ADMIN_441 = AID("08");
+  const USERS_441 = [
+    MANAGER_441,
+    BLOCKED_MANAGER_441,
+    TARGET_ATHLETE,
+    OTHER_ATHLETE,
+    BLOCKED_ATHLETE_441,
+    FORMER_ATHLETE,
+    OTHER_CLUB_MANAGER_441,
+    ADMIN_441,
+  ];
+  const CLUB_441 = AID("a1");
+  const OTHER_CLUB_441 = AID("a2");
+  const SESSION_441 = AID("b1");
+
+  beforeAll(async () => {
+    await prisma.user.createMany({
+      data: USERS_441.map((id, i) => ({
+        id,
+        email: `rcp441a-${i}@example.test`,
+        roleGlobal: id === ADMIN_441 ? "admin" : "user",
+        blockedAt:
+          id === BLOCKED_MANAGER_441 || id === BLOCKED_ATHLETE_441
+            ? new Date("2026-12-01T00:00:00Z")
+            : null,
+      })),
+    });
+    await prisma.organization.createMany({
+      data: [
+        { id: CLUB_441, name: "Club Rcp 441 A", timezone: "Europe/Madrid" },
+        { id: OTHER_CLUB_441, name: "Club Rcp 441 B", timezone: "Europe/Madrid" },
+      ],
+    });
+    await prisma.membership.createMany({
+      data: [
+        { userId: MANAGER_441, orgId: CLUB_441, role: "manager" },
+        { userId: BLOCKED_MANAGER_441, orgId: CLUB_441, role: "manager" },
+        { userId: TARGET_ATHLETE, orgId: CLUB_441, role: "athlete" },
+        { userId: OTHER_ATHLETE, orgId: CLUB_441, role: "athlete" },
+        { userId: BLOCKED_ATHLETE_441, orgId: CLUB_441, role: "athlete" },
+        { userId: FORMER_ATHLETE, orgId: CLUB_441, role: "athlete" },
+        { userId: OTHER_CLUB_MANAGER_441, orgId: OTHER_CLUB_441, role: "manager" },
+      ],
+    });
+    await prisma.membership.delete({
+      where: { userId_orgId: { userId: FORMER_ATHLETE, orgId: CLUB_441 } },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.organization.deleteMany({ where: { id: { in: [CLUB_441, OTHER_CLUB_441] } } });
+    await prisma.user.deleteMany({ where: { id: { in: USERS_441 } } });
+  });
+
+  it("delivers analytics_updated only to the target Athlete and active Managers of the club", async () => {
+    const canReceive = await resolveRecipients({
+      channel: ANALYTICS_UPDATED_CHANNEL,
+      payload: { orgId: CLUB_441, athleteId: TARGET_ATHLETE, sessionId: SESSION_441 },
+    });
+    expect(canReceive(TARGET_ATHLETE)).toBe(true);
+    expect(canReceive(MANAGER_441)).toBe(true);
+    expect(canReceive(OTHER_ATHLETE)).toBe(false);
+    expect(canReceive(BLOCKED_MANAGER_441)).toBe(false);
+    expect(canReceive(BLOCKED_ATHLETE_441)).toBe(false);
+    expect(canReceive(FORMER_ATHLETE)).toBe(false);
+    expect(canReceive(OTHER_CLUB_MANAGER_441)).toBe(false);
+    expect(canReceive(ADMIN_441)).toBe(false);
+  });
+
+  it("does not deliver analytics_updated to a blocked or former target Athlete", async () => {
+    const blockedCanReceive = await resolveRecipients({
+      channel: ANALYTICS_UPDATED_CHANNEL,
+      payload: { orgId: CLUB_441, athleteId: BLOCKED_ATHLETE_441, sessionId: SESSION_441 },
+    });
+    expect(blockedCanReceive(BLOCKED_ATHLETE_441)).toBe(false);
+    expect(blockedCanReceive(MANAGER_441)).toBe(true);
+
+    const formerCanReceive = await resolveRecipients({
+      channel: ANALYTICS_UPDATED_CHANNEL,
+      payload: { orgId: CLUB_441, athleteId: FORMER_ATHLETE, sessionId: SESSION_441 },
+    });
+    expect(formerCanReceive(FORMER_ATHLETE)).toBe(false);
+    expect(formerCanReceive(MANAGER_441)).toBe(true);
+  });
+
+  it("delivers analytics_updated to nobody when orgId or athleteId is missing", async () => {
+    const missingOrg = await resolveRecipients({
+      channel: ANALYTICS_UPDATED_CHANNEL,
+      payload: { athleteId: TARGET_ATHLETE, sessionId: SESSION_441 },
+    });
+    expect(missingOrg(MANAGER_441)).toBe(false);
+    expect(missingOrg(TARGET_ATHLETE)).toBe(false);
+
+    const missingAthlete = await resolveRecipients({
+      channel: ANALYTICS_UPDATED_CHANNEL,
+      payload: { orgId: CLUB_441, sessionId: SESSION_441 },
+    });
+    expect(missingAthlete(MANAGER_441)).toBe(false);
+    expect(missingAthlete(TARGET_ATHLETE)).toBe(false);
+  });
+});
+
+// Health consent / purge sync (#441): only the Athlete itself (if not blocked) and
+// active Managers of clubs where that user currently has role "athlete".
+describe("resolveRecipients for health_consent_updated (#441)", () => {
+  const HID = (n: string) => `44100000-0000-4000-8000-0000000002${n}`;
+  const SUBJECT_ATHLETE = HID("01");
+  const CLUB_ATH_MANAGER = HID("02");
+  const BLOCKED_CLUB_ATH_MANAGER = HID("03");
+  const CLUB_ATH_OTHER_ATHLETE = HID("04");
+  const CLUB_WHERE_MGR_CO_MANAGER = HID("05");
+  const UNRELATED_MANAGER = HID("06");
+  const SOLO_ATHLETE = HID("07");
+  const BLOCKED_SUBJECT = HID("08");
+  const ADMIN_H = HID("09");
+  const USERS_H = [
+    SUBJECT_ATHLETE,
+    CLUB_ATH_MANAGER,
+    BLOCKED_CLUB_ATH_MANAGER,
+    CLUB_ATH_OTHER_ATHLETE,
+    CLUB_WHERE_MGR_CO_MANAGER,
+    UNRELATED_MANAGER,
+    SOLO_ATHLETE,
+    BLOCKED_SUBJECT,
+    ADMIN_H,
+  ];
+  const CLUB_AS_ATHLETE = HID("a1");
+  const CLUB_AS_MANAGER = HID("a2");
+  const CLUB_UNRELATED = HID("a3");
+  const CLUB_FORMER = HID("a4");
+
+  beforeAll(async () => {
+    await prisma.user.createMany({
+      data: USERS_H.map((id, i) => ({
+        id,
+        email: `rcp441h-${i}@example.test`,
+        roleGlobal: id === ADMIN_H ? "admin" : "user",
+        blockedAt:
+          id === BLOCKED_CLUB_ATH_MANAGER || id === BLOCKED_SUBJECT
+            ? new Date("2026-12-01T00:00:00Z")
+            : null,
+      })),
+    });
+    await prisma.organization.createMany({
+      data: [
+        { id: CLUB_AS_ATHLETE, name: "Club Rcp 441 H Ath", timezone: "Europe/Madrid" },
+        { id: CLUB_AS_MANAGER, name: "Club Rcp 441 H Mgr", timezone: "Europe/Madrid" },
+        { id: CLUB_UNRELATED, name: "Club Rcp 441 H Other", timezone: "Europe/Madrid" },
+        { id: CLUB_FORMER, name: "Club Rcp 441 H Former", timezone: "Europe/Madrid" },
+      ],
+    });
+    await prisma.membership.createMany({
+      data: [
+        { userId: SUBJECT_ATHLETE, orgId: CLUB_AS_ATHLETE, role: "athlete" },
+        { userId: CLUB_ATH_MANAGER, orgId: CLUB_AS_ATHLETE, role: "manager" },
+        { userId: BLOCKED_CLUB_ATH_MANAGER, orgId: CLUB_AS_ATHLETE, role: "manager" },
+        { userId: CLUB_ATH_OTHER_ATHLETE, orgId: CLUB_AS_ATHLETE, role: "athlete" },
+        { userId: SUBJECT_ATHLETE, orgId: CLUB_AS_MANAGER, role: "manager" },
+        { userId: CLUB_WHERE_MGR_CO_MANAGER, orgId: CLUB_AS_MANAGER, role: "manager" },
+        { userId: UNRELATED_MANAGER, orgId: CLUB_UNRELATED, role: "manager" },
+        { userId: SUBJECT_ATHLETE, orgId: CLUB_FORMER, role: "athlete" },
+        { userId: UNRELATED_MANAGER, orgId: CLUB_FORMER, role: "manager" },
+        { userId: BLOCKED_SUBJECT, orgId: CLUB_AS_ATHLETE, role: "athlete" },
+      ],
+    });
+    await prisma.membership.delete({
+      where: { userId_orgId: { userId: SUBJECT_ATHLETE, orgId: CLUB_FORMER } },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.organization.deleteMany({
+      where: { id: { in: [CLUB_AS_ATHLETE, CLUB_AS_MANAGER, CLUB_UNRELATED, CLUB_FORMER] } },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: USERS_H } } });
+  });
+
+  it("delivers health_consent_updated only to the Athlete and active Managers of clubs where they are an athlete", async () => {
+    const canReceive = await resolveRecipients({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: SUBJECT_ATHLETE },
+    });
+    expect(canReceive(SUBJECT_ATHLETE)).toBe(true);
+    expect(canReceive(CLUB_ATH_MANAGER)).toBe(true);
+    expect(canReceive(BLOCKED_CLUB_ATH_MANAGER)).toBe(false);
+    expect(canReceive(CLUB_ATH_OTHER_ATHLETE)).toBe(false);
+    expect(canReceive(CLUB_WHERE_MGR_CO_MANAGER)).toBe(false);
+    expect(canReceive(UNRELATED_MANAGER)).toBe(false);
+    expect(canReceive(ADMIN_H)).toBe(false);
+  });
+
+  it("delivers health_consent_updated to an unblocked Athlete with no clubs", async () => {
+    const canReceive = await resolveRecipients({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: SOLO_ATHLETE },
+    });
+    expect(canReceive(SOLO_ATHLETE)).toBe(true);
+    expect(canReceive(CLUB_ATH_MANAGER)).toBe(false);
+  });
+
+  it("does not deliver health_consent_updated to a blocked Athlete, while still updating active Managers", async () => {
+    const canReceive = await resolveRecipients({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: BLOCKED_SUBJECT },
+    });
+    expect(canReceive(BLOCKED_SUBJECT)).toBe(false);
+    expect(canReceive(CLUB_ATH_MANAGER)).toBe(true);
+    expect(canReceive(BLOCKED_CLUB_ATH_MANAGER)).toBe(false);
+  });
+
+  it("delivers health_consent_updated to nobody when athleteId is missing", async () => {
+    const canReceive = await resolveRecipients({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: {},
+    });
+    expect(canReceive(SUBJECT_ATHLETE)).toBe(false);
+    expect(canReceive(CLUB_ATH_MANAGER)).toBe(false);
   });
 });

@@ -2,9 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ANALYTICS_UPDATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
 } from "@/lib/realtime/channels";
 
 // message_withdrawn (#402): when and where the message was sent, never its body.
@@ -123,6 +125,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       EVENT_ATTENDEES_CHANNEL,
       EVENT_MESSAGE_CREATED_CHANNEL,
       EVENT_MESSAGE_DELETED_CHANNEL,
+      ANALYTICS_UPDATED_CHANNEL,
+      HEALTH_CONSENT_UPDATED_CHANNEL,
     ]) {
       source.addEventListener(channel, (event) => {
         notifySubscribers(channel, event.data);

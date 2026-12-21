@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 
 export interface DashboardShellProps {
   subtitle?: string;
+  liveStatus?: ReactNode;
   clubs?: readonly DashboardClubOption[];
   activeClub?: DashboardClubOption;
   actions?: ReactNode;
@@ -26,6 +27,7 @@ export function buildClubScopedHref(
  */
 export function DashboardShell({
   subtitle,
+  liveStatus,
   clubs,
   activeClub,
   actions,
@@ -42,9 +44,12 @@ export function DashboardShell({
         )}
       >
         <div>
-          <h1 className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
-            Dashboard
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
+              Dashboard
+            </h1>
+            {liveStatus}
+          </div>
           {subtitle && (
             <p className="mt-1 text-body-sm text-text-secondary">{subtitle}</p>
           )}
