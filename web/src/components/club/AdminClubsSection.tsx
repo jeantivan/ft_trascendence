@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -49,6 +50,7 @@ function AdminClubCard({
   club: AdminClubSummary;
   candidates: ManagerCandidate[];
 }) {
+  const router = useRouter();
   const [selectedUserId, setSelectedUserId] = useState("");
   const [confirmTarget, setConfirmTarget] = useState<AdminClubManager | null>(null);
   const [deletionModal, setDeletionModal] = useState<"schedule" | "cancel" | null>(null);
@@ -65,7 +67,7 @@ function AdminClubCard({
 
   function handleAssignSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (assignPending || removePending) return;
+    if (pending) return;
     const formData = new FormData(event.currentTarget);
     setLastPressed("assign");
     startAssignTransition(async () => {
@@ -83,7 +85,7 @@ function AdminClubCard({
 
   function handleRemoveSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (assignPending || removePending) return;
+    if (pending) return;
     const formData = new FormData(event.currentTarget);
     setLastPressed("remove");
     startRemoveTransition(async () => {
@@ -118,8 +120,10 @@ function AdminClubCard({
           });
         } else {
           setDeletionFeedback({ variant: "error", text: result.error });
+          router.refresh();
         }
-      } catch {
+      } catch (error) {
+        unstable_rethrow(error);
         setDeletionFeedback({
           variant: "error",
           text:
@@ -127,6 +131,7 @@ function AdminClubCard({
               ? "No se pudo programar el borrado del club. Inténtalo de nuevo."
               : "No se pudo cancelar el borrado del club. Inténtalo de nuevo.",
         });
+        router.refresh();
       } finally {
         setDeletionModal(null);
       }

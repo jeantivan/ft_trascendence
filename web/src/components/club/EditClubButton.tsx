@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -49,12 +50,14 @@ export function EditClubButton({
         } else {
           setError(result.error);
         }
-      } catch {
+      } catch (err) {
+        unstable_rethrow(err);
         setError("No se pudo actualizar el club. Inténtalo de nuevo.");
       }
     });
   }
 
+  const formId = `edit-club-form-${orgId}`;
   const descriptionId = `edit-club-description-${orgId}`;
   const timezoneId = `edit-club-timezone-${orgId}`;
 
@@ -67,12 +70,27 @@ export function EditClubButton({
         open={open}
         onClose={() => !pending && setOpen(false)}
         title={`Editar ${clubName}`}
+        footer={
+          open ? (
+            <>
+              <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" form={formId} disabled={pending}>
+                {pending ? "Guardando..." : "Guardar cambios"}
+              </Button>
+            </>
+          ) : undefined
+        }
       >
         {open && (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
             {error && <Alert variant="error">{error}</Alert>}
 
-            <FormField label="Descripción (opcional)" htmlFor={descriptionId}>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={descriptionId} className="text-body-sm font-medium text-text-primary">
+                Descripción (opcional)
+              </label>
               <Textarea
                 id={descriptionId}
                 name="description"
@@ -81,7 +99,7 @@ export function EditClubButton({
                 maxLength={DESCRIPTION_MAX_LENGTH}
                 disabled={pending}
               />
-            </FormField>
+            </div>
 
             <FormField label="Zona horaria" htmlFor={timezoneId}>
               <Select
@@ -93,15 +111,6 @@ export function EditClubButton({
                 disabled={pending}
               />
             </FormField>
-
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={pending}>
-                {pending ? "Guardando..." : "Guardar cambios"}
-              </Button>
-            </div>
           </form>
         )}
       </Modal>

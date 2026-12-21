@@ -13,6 +13,7 @@ import { deleteGroupAction } from "@/lib/org/group-actions";
 const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
+  unstable_rethrow: vi.fn(),
   useRouter: () => ({ refresh }),
 }));
 
@@ -242,5 +243,30 @@ describe("AdminClubsSection", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("El borrado del club ya está programado");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows error and refreshes when cancelling club deletion fails", async () => {
+    vi.mocked(cancelOrganizationDeletionAction).mockResolvedValue({
+      success: false,
+      error: "El club no tiene un borrado programado activo",
+    });
+
+    render(
+      <AdminClubsSection
+        clubs={[{ ...CLUB, deleteAt: new Date("2027-01-20T12:00:00.000Z") }]}
+        candidates={CANDIDATES}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar borrado" }));
+    const dialog = screen.getByRole("dialog", { name: "¿Cancelar el borrado de Club Demo?" });
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, cancelar borrado" }));
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("El club no tiene un borrado programado activo");
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

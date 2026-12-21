@@ -3,6 +3,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClubHeader } from "@/components/club/ClubHeader";
 import { updateOrganizationAction } from "@/lib/org/actions";
 
+vi.mock("next/navigation", () => ({
+  unstable_rethrow: vi.fn(),
+}));
+
 vi.mock("@/lib/org/actions", () => ({
   leaveClubAction: vi.fn(),
   updateOrganizationAction: vi.fn(),
@@ -108,7 +112,7 @@ describe("ClubHeader", () => {
     fireEvent.change(timezoneSelect, { target: { value: "UTC" } });
 
     await act(async () => {
-      fireEvent.submit(within(dialog).getByRole("button", { name: "Guardar cambios" }).closest("form")!);
+      fireEvent.submit(dialog.querySelector("form")!);
     });
 
     expect(updateOrganizationAction).toHaveBeenCalledTimes(1);
@@ -147,7 +151,7 @@ describe("ClubHeader", () => {
     const dialog = screen.getByRole("dialog", { name: "Editar Club Norte" });
 
     await act(async () => {
-      fireEvent.submit(within(dialog).getByRole("button", { name: "Guardar cambios" }).closest("form")!);
+      fireEvent.submit(dialog.querySelector("form")!);
     });
 
     expect(screen.getByRole("dialog", { name: "Editar Club Norte" })).toBeInTheDocument();
@@ -176,5 +180,47 @@ describe("ClubHeader", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       /Este club tiene programado su borrado para el 20\/01\/2027/,
     );
+  });
+
+  it("disables submit button while updateOrganizationAction is pending", async () => {
+    let resolveSave!: (value: { success: true }) => void;
+    vi.mocked(updateOrganizationAction).mockImplementation(
+      () => new Promise((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+
+    render(
+      <ClubHeader
+        club={{
+          id: ORG_ID,
+          name: "Club Norte",
+          description: "Salidas por el parque",
+          timezone: "Europe/Madrid",
+          deleteAt: null,
+        }}
+        membership={{
+          orgId: ORG_ID,
+          name: "Club Norte",
+          role: "manager",
+          isLastManager: false,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar club" }));
+    const dialog = screen.getByRole("dialog", { name: "Editar Club Norte" });
+
+    await act(async () => {
+      fireEvent.submit(dialog.querySelector("form")!);
+    });
+
+    expect(within(dialog).getByRole("button", { name: "Guardando..." })).toBeDisabled();
+
+    await act(async () => {
+      resolveSave({ success: true });
+    });
+
+    expect(screen.queryByRole("dialog", { name: "Editar Club Norte" })).not.toBeInTheDocument();
   });
 });
