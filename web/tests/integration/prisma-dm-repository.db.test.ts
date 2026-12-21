@@ -6,7 +6,7 @@ import { DM_MESSAGE_CREATED_CHANNEL } from "@/lib/realtime/channels";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/hub";
 import { closeListener, ensureListener } from "@/lib/realtime/listener";
 import { orderedPair } from "@/lib/social/contact-pair";
-import { PrismaDmRepository } from "@/lib/social/prisma-dm-repository";
+import { lockContactForPost, PrismaDmRepository } from "@/lib/social/prisma-dm-repository";
 import { runDmRepositoryContract } from "../support/dm-repository-contract";
 import { withLockHarness } from "../support/lock-harness";
 
@@ -153,12 +153,13 @@ describe("PrismaDmRepository notices (#155)", () => {
   });
 });
 
-// Row 21 of #238: A deletes the Contact in one browser while B posts in another.
-// Rule 4: the post waits for the deletion and is checked against it
+// The races of #238 the contract cannot see: posting while another transaction
+// changes what the post depends on. Rule 4: the post waits for it and is checked against it
 describe("PrismaDmRepository.postMessage at the same time (#238)", () => {
   const NOW = new Date("2030-01-02T10:00:00.000Z");
 
-  it("rejects a post while the other deletes the Contact", { timeout: 30_000 }, async () => {
+  // Two Contacts with their DM, as accepting the Contact leaves them
+  async function newDm() {
     const ana = await prisma.user.create({ data: { email: `${PREFIX}${counter++}@example.com` } });
     const bea = await prisma.user.create({ data: { email: `${PREFIX}${counter++}@example.com` } });
     const pair = orderedPair(ana.id, bea.id);
@@ -166,6 +167,12 @@ describe("PrismaDmRepository.postMessage at the same time (#238)", () => {
     const dm = await prisma.conversation.create({
       data: { kind: "dm", participants: { create: [{ userId: ana.id }, { userId: bea.id }] } },
     });
+    return { ana, bea, pair, dm };
+  }
+
+  // Row 21: A deletes the Contact in one browser while B posts in another
+  it("rejects a post while the other deletes the Contact", { timeout: 30_000 }, async () => {
+    const { bea, pair, dm } = await newDm();
 
     const result = await withLockHarness(async (harness) => {
       // G is a deleteAccepted by Ana that has not committed: the Contact is gone
@@ -183,5 +190,51 @@ describe("PrismaDmRepository.postMessage at the same time (#238)", () => {
 
     expect(result).toEqual({ ok: false, reason: "read-only" });
     await expect(prisma.message.count({ where: { conversationId: dm.id } })).resolves.toBe(0);
+  });
+
+  // A block (#102) commits while the author posts: requireAuth let them in before
+  it("rejects the post of someone blocked while they write", { timeout: 30_000 }, async () => {
+    const { ana, dm } = await newDm();
+
+    const result = await withLockHarness(async (harness) => {
+      // G is the Admin's block: it locks the account FOR UPDATE, as lockAccountAndAdmins
+      // does, and sets blockedAt, not committed
+      const gate = await harness.holdLock("block", async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${ana.id}::uuid FOR UPDATE`;
+        await tx.user.update({ where: { id: ana.id }, data: { blockedAt: NOW } });
+      });
+      const client = harness.client("post");
+      const posting = harness.track(new PrismaDmRepository(client.db).postMessage(dm.id, ana.id, "Hola", NOW));
+      await harness.waitUntilWaiting(gate, [{ name: "post", client, queryFragment: "FROM users" }]);
+      gate.release();
+      return posting;
+    });
+
+    expect(result).toEqual({ ok: false, reason: "not-found" });
+    await expect(prisma.message.count({ where: { conversationId: dm.id } })).resolves.toBe(0);
+  });
+
+  // Row 15: ids are given at insert but posts commit in any order. Had a later id
+  // committed first, a tab asking ?after=<that id> would skip the earlier one forever
+  it("makes a second post wait for the first one, so ids commit in order", { timeout: 30_000 }, async () => {
+    const { ana, bea, dm } = await newDm();
+
+    const { firstId, second } = await withLockHarness(async (harness) => {
+      // G is Ana's post: it holds the Contact and has inserted its message, not committed
+      let firstId = BigInt(0);
+      const gate = await harness.holdLock("first post", async (tx) => {
+        await lockContactForPost(tx, ana.id, bea.id);
+        const message = await tx.message.create({ data: { conversationId: dm.id, authorId: ana.id, body: "primero" } });
+        firstId = message.id;
+      });
+      const client = harness.client("post");
+      const posting = harness.track(new PrismaDmRepository(client.db).postMessage(dm.id, bea.id, "segundo", NOW));
+      await harness.waitUntilWaiting(gate, [{ name: "post", client, queryFragment: "FROM contacts" }]);
+      gate.release();
+      return { firstId, second: await posting };
+    });
+
+    if (!second.ok) throw new Error(second.reason);
+    expect(second.messageId > firstId).toBe(true);
   });
 });
