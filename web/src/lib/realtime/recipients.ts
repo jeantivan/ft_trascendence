@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import {
+  DM_MESSAGE_CREATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
@@ -57,6 +58,26 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
         select: { userId: true },
       });
       const ids = new Set(members.map((member) => member.userId));
+      return (userId) => ids.has(userId);
+    }
+    case DM_MESSAGE_CREATED_CHANNEL: {
+      // The participants of that DM still in it: deleting the Contact sets removedAt
+      // (#154), so who is no longer a Contact reads the history but is not told live.
+      // Only kind "dm": an Event chat id here reaches nobody
+      const conversationId = event.payload.conversationId;
+      if (typeof conversationId !== "string") {
+        return () => false;
+      }
+      const participants = await prisma.conversationParticipant.findMany({
+        where: {
+          conversationId,
+          removedAt: null,
+          conversation: { kind: "dm" },
+          user: { blockedAt: null },
+        },
+        select: { userId: true },
+      });
+      const ids = new Set(participants.map((participant) => participant.userId));
       return (userId) => ids.has(userId);
     }
     default:
