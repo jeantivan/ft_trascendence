@@ -99,6 +99,297 @@ With rootless Docker (as on the 42 campus computers), `make dev` and `make test`
 - **Next.js Full-Stack**: Selected to unify the codebase, reducing context switching and deployment complexity while fulfilling both frontend and backend requirements.
 - **SSE + Postgres LISTEN/NOTIFY**: Chosen for real-time features to maintain a strictly HTTP-based stack, avoiding the overhead of maintaining a separate WebSocket server.
 
+## Database Schema
+
+PostgreSQL, with 26 tables. They are defined in [web/prisma/schema.prisma](web/prisma/schema.prisma), and every change is a migration in `web/prisma/migrations/`. The diagrams below show every table and every relationship, but only the key fields of each table.
+
+**How to read them**: `PK` is the primary key (two fields marked `PK` form it together), `FK` a foreign key and `UK` a unique field. In `organizations ||--o{ groups`, one club has zero or more Groups. `|o` on the left means that the link can be null, and `o|` on the right that there is at most one. The word on each line is the column that links the two tables. A box without fields belongs to another diagram.
+
+### Accounts and personal files
+
+Everyone who signs up is a row in `users`. The files themselves are in the private uploads volume: the tables only say whose they are and where they are.
+
+```mermaid
+erDiagram
+    users ||--o{ accounts : user_id
+    users ||--o{ email_otp_codes : user_id
+    users ||--o{ recovery_codes : user_id
+    users ||--o{ avatars : owner_id
+    users ||--o{ data_exports : user_id
+    users {
+        uuid id PK
+        text email UK
+        text password_hash
+        text nick
+        enum role_global "admin, user"
+        timestamptz blocked_at
+        timestamptz health_consent_at
+        integer health_consent_version
+        timestamptz created_at
+    }
+    accounts {
+        text provider PK
+        text provider_account_id PK
+        uuid user_id FK
+    }
+    email_otp_codes {
+        uuid id PK
+        uuid user_id FK
+        enum purpose "delete_account, export_data"
+        text code_hash
+        timestamptz expires_at
+        integer attempts
+        timestamptz consumed_at
+    }
+    recovery_codes {
+        uuid id PK
+        uuid user_id FK
+        text code_hash
+        timestamptz used_at
+    }
+    avatars {
+        uuid id PK
+        uuid owner_id FK
+        text mime_type
+        integer size_bytes
+        text path
+    }
+    data_exports {
+        uuid id PK
+        uuid user_id FK
+        enum status "pending, ready, failed"
+        text token_hash
+        text path
+        timestamptz expires_at
+    }
+```
+
+### Clubs
+
+A `memberships` row gives a person one role in one club, so the same person can be a Manager in one and an Athlete in another. `membership_requests` holds both the invitations and the requests to join.
+
+```mermaid
+erDiagram
+    organizations ||--o{ memberships : org_id
+    users ||--o{ memberships : user_id
+    users |o--o{ membership_requests : created_by
+    organizations ||--o{ membership_requests : org_id
+    users ||--o{ membership_requests : user_id
+    organizations ||--o{ groups : org_id
+    groups ||--o{ group_members : group_id
+    users ||--o{ group_members : user_id
+    organizations ||--o{ club_resources : org_id
+    organizations {
+        uuid id PK
+        text name UK
+        text description
+        text timezone
+        timestamptz delete_at
+    }
+    memberships {
+        uuid user_id PK, FK
+        uuid org_id PK, FK
+        enum role "manager, athlete"
+        timestamptz joined_at
+    }
+    membership_requests {
+        uuid id PK
+        uuid org_id FK
+        uuid user_id FK
+        uuid created_by FK
+        enum kind "invite, request"
+        enum status "pending, accepted, rejected, revoked"
+    }
+    groups {
+        uuid id PK
+        uuid org_id FK
+        text name
+        text level
+        text objective
+    }
+    group_members {
+        uuid group_id PK, FK
+        uuid user_id PK, FK
+    }
+    club_resources {
+        uuid id PK
+        uuid org_id FK
+        text name
+        integer size_bytes
+        text path
+    }
+```
+
+### Training
+
+A Training Template is a reusable plan. Assigning it to a Group copies its Template Sessions into `sessions`, so editing the template later does not change what was already assigned. A `session_logs` row is what one Athlete really did in one Session. The values of `session_type` are in Spanish, as in the app: `rodaje` is an easy run, `intervalos` are intervals, `cuestas` are hills, `tirada_larga` is a long run and `fartlek` is the same word.
+
+```mermaid
+erDiagram
+    users |o--o{ training_templates : created_by
+    organizations ||--o{ training_templates : org_id
+    training_templates ||--o{ template_sessions : template_id
+    users |o--o{ sessions : athlete_id
+    sessions |o--o{ sessions : customizes_session_id
+    groups |o--o{ sessions : group_id
+    organizations ||--o{ sessions : org_id
+    training_templates |o--o{ sessions : source_template_id
+    users ||--o{ session_logs : athlete_id
+    sessions ||--o{ session_logs : session_id
+    training_templates {
+        uuid id PK
+        uuid org_id FK
+        uuid created_by FK
+        text name
+    }
+    template_sessions {
+        uuid template_id PK, FK
+        integer position PK
+        enum session_type "rodaje, intervalos, cuestas, tirada_larga, fartlek"
+        integer target_distance_m
+        integer day_offset
+    }
+    sessions {
+        uuid id PK
+        uuid org_id FK
+        uuid group_id FK
+        uuid athlete_id FK
+        uuid source_template_id FK
+        uuid customizes_session_id FK
+        enum origin "template, customized, free"
+        enum session_type "rodaje, intervalos, cuestas, tirada_larga, fartlek"
+        timestamptz scheduled_at
+    }
+    session_logs {
+        uuid id PK
+        uuid session_id FK
+        uuid athlete_id FK
+        boolean completed
+        smallint rpe
+        integer distance_m
+        integer duration_s
+        timestamptz performed_at
+        jsonb extra
+    }
+```
+
+### Events and chat
+
+`conversations` serves both kinds of chat: the one of an Event (`event_id` set) and a DM between two people (`event_id` null).
+
+```mermaid
+erDiagram
+    users |o--o{ events : created_by
+    organizations ||--o{ events : org_id
+    sessions |o--o{ events : session_id
+    events ||--o{ spot_requests : event_id
+    users ||--o{ spot_requests : user_id
+    users ||--o{ feedback : athlete_id
+    events |o--o{ feedback : event_id
+    users |o--o{ feedback : manager_id
+    events |o--o| conversations : event_id
+    conversations ||--o{ conversation_participants : conversation_id
+    users ||--o{ conversation_participants : user_id
+    users |o--o{ messages : author_id
+    conversations ||--o{ messages : conversation_id
+    messages ||--o{ message_reports : message_id
+    users |o--o{ message_reports : reporter_id
+    users |o--o{ message_reports : resolved_by
+    events {
+        uuid id PK
+        uuid org_id FK
+        uuid session_id FK
+        uuid created_by FK
+        text title
+        text location
+        timestamptz starts_at
+        timestamptz cancelled_at
+    }
+    spot_requests {
+        uuid event_id PK, FK
+        uuid user_id PK, FK
+        enum status "pending, approved, rejected, withdrawn"
+    }
+    feedback {
+        uuid id PK
+        uuid event_id FK
+        uuid athlete_id FK
+        uuid manager_id FK
+        text body
+    }
+    conversations {
+        uuid id PK
+        uuid event_id FK, UK
+        enum kind "event, dm"
+    }
+    conversation_participants {
+        uuid conversation_id PK, FK
+        uuid user_id PK, FK
+        timestamptz removed_at
+    }
+    messages {
+        bigint id PK
+        uuid conversation_id FK
+        uuid author_id FK
+        text body
+        timestamptz created_at
+        timestamptz deleted_at
+    }
+    message_reports {
+        uuid id PK
+        bigint message_id FK
+        uuid reporter_id FK
+        uuid resolved_by FK
+        enum reason "harassment, spam, inappropriate, other"
+        enum status "pending, dismissed, resolved"
+    }
+```
+
+### Contacts, notifications and audit
+
+`audit_log` has no line to `users` on purpose (see below).
+
+```mermaid
+erDiagram
+    users ||--o{ contacts : requested_by
+    users ||--o{ contacts : user_a
+    users ||--o{ contacts : user_b
+    users ||--o{ notifications : user_id
+    contacts {
+        uuid user_a PK, FK
+        uuid user_b PK, FK
+        uuid requested_by FK
+        enum status "pending, accepted"
+    }
+    notifications {
+        bigint id PK
+        uuid user_id FK
+        text type
+        jsonb payload
+        timestamptz read_at
+    }
+    audit_log {
+        bigint id PK
+        uuid actor_id
+        uuid subject_id
+        enum actor_role "admin, manager"
+        enum action "read, update, consent_given..."
+        text resource
+        text resource_id
+        timestamptz created_at
+    }
+```
+
+### Why it is like this
+
+- **Ids and dates**: most ids are `uuid`, so nobody can guess the next one from a URL. `messages`, `notifications` and `audit_log` use an increasing `bigint` instead, which also gives their order: an open chat asks only for the messages after the last id it has. Dates are `timestamptz` (UTC); each club has its own `timezone`, because its weekly stats start on its own Monday.
+- **Deleting an account**: what belongs to the person is deleted with it (logs, received Feedback, Contacts, notifications). What other people still need stays without its author: messages, Events, templates and the Feedback they wrote keep the row, with that column set to null. A DM is deleted when neither of its two people has an account any more. The full list is in [docs/gdpr/account-deletion-table.md](docs/gdpr/account-deletion-table.md) (in Spanish).
+- **Deleting a club**: the database refuses to delete a club that still has sessions, so nobody loses their training history by accident. Only the cleanup job does it (when the app starts and once a day), once the date in `delete_at` has passed.
+- **Audit log**: `audit_log` records who read or changed someone's sensitive data, the health consents given or withdrawn, the deleted accounts and what an Admin does, such as blocking an account. Its ids are not foreign keys, so the record outlives a deleted account. It never stores the data itself, and the rows are deleted after 12 months.
+- **Rules kept by the database**: some rules are constraints and not only code, so they hold even if two requests arrive at once or the code has a bug: one log per Athlete and session, one pending request per person and club, one report per person and message, and the health consent always with both its date and its version, or neither.
+- **JSON only where the shape changes**: `notifications.payload` depends on the type of notification, and `session_logs.extra` holds optional metrics. Everything else has its own column.
+- **Reserved, not used yet**: `accounts` (sign-in with Google, GitHub or 42), `recovery_codes` and the `totp_*` and `email_2fa_enabled` columns of `users` (two-factor login) were created with the first schema. The app does not offer those features, so they stay empty (or `false`).
+
 ## Modules
 - **Web (Major - 2pts)**: Next.js used for both frontend and backend.
 - **User interaction (Major - 2pts)**: Real-time chat via SSE and contact network.
