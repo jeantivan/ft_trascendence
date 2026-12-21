@@ -49,38 +49,50 @@ function buildActiveEvolution(withRpe: boolean): WeeklyEvolution {
   const weeks = [
     {
       weekStart: "2026-10-19",
+      isCurrentWeek: false,
       volumeMeters: 18000,
       completedSessionsCount: 2,
+      averagePaceSecondsPerKm: 310,
       averageRpe: withRpe ? 5.0 : null,
     },
     {
       weekStart: "2026-10-26",
+      isCurrentWeek: false,
       volumeMeters: 21000,
       completedSessionsCount: 3,
+      averagePaceSecondsPerKm: 300,
       averageRpe: withRpe ? 6.0 : null,
     },
     {
       weekStart: "2026-11-02",
+      isCurrentWeek: false,
       volumeMeters: 19500,
       completedSessionsCount: 2,
+      averagePaceSecondsPerKm: 295,
       averageRpe: null,
     },
     {
       weekStart: "2026-11-09",
+      isCurrentWeek: false,
       volumeMeters: 24000,
       completedSessionsCount: 3,
+      averagePaceSecondsPerKm: 290,
       averageRpe: withRpe ? 6.5 : null,
     },
     {
       weekStart: "2026-11-16",
+      isCurrentWeek: false,
       volumeMeters: 25000,
       completedSessionsCount: 3,
+      averagePaceSecondsPerKm: 285,
       averageRpe: withRpe ? 6.2 : null,
     },
     {
       weekStart: "2026-11-23",
+      isCurrentWeek: true,
       volumeMeters: 30500,
       completedSessionsCount: 4,
+      averagePaceSecondsPerKm: 280,
       averageRpe: withRpe ? 7.4 : null,
     },
   ];
@@ -95,17 +107,79 @@ function buildActiveEvolution(withRpe: boolean): WeeklyEvolution {
       deltaPercent: 22,
       volumeAlertTriggered: true,
     },
+    summary: {
+      totalVolumeMeters: 138000,
+      totalCompletedSessions: 17,
+      averagePaceSecondsPerKm: 291,
+      averageRpe: withRpe ? 6.3 : null,
+    },
+    bySessionType: [
+      {
+        sessionType: "rodaje",
+        volumeMeters: 90000,
+        completedSessionsCount: 11,
+        sharePercent: 65.2,
+      },
+      {
+        sessionType: "intervalos",
+        volumeMeters: 48000,
+        completedSessionsCount: 6,
+        sharePercent: 34.8,
+      },
+    ],
   };
 }
 
 function buildEmptyEvolution(): WeeklyEvolution {
   const weeks = [
-    { weekStart: "2026-10-19", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-    { weekStart: "2026-10-26", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-    { weekStart: "2026-11-02", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-    { weekStart: "2026-11-09", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-    { weekStart: "2026-11-16", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-    { weekStart: "2026-11-23", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
+    {
+      weekStart: "2026-10-19",
+      isCurrentWeek: false,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    {
+      weekStart: "2026-10-26",
+      isCurrentWeek: false,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    {
+      weekStart: "2026-11-02",
+      isCurrentWeek: false,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    {
+      weekStart: "2026-11-09",
+      isCurrentWeek: false,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    {
+      weekStart: "2026-11-16",
+      isCurrentWeek: false,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    {
+      weekStart: "2026-11-23",
+      isCurrentWeek: true,
+      volumeMeters: 0,
+      completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
   ];
 
   return {
@@ -118,6 +192,13 @@ function buildEmptyEvolution(): WeeklyEvolution {
       deltaPercent: null,
       volumeAlertTriggered: false,
     },
+    summary: {
+      totalVolumeMeters: 0,
+      totalCompletedSessions: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    bySessionType: [],
   };
 }
 
@@ -187,6 +268,12 @@ describe("ManagerDashboardView", () => {
     expect(screen.getAllByLabelText("RPE 7").length).toBeGreaterThanOrEqual(1);
     expect(
       screen.getByRole("heading", { name: /evolución de volumen \(6 semanas\)/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /ritmo medio y rpe semanal/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /distribución por tipo de sesión/i }),
     ).toBeInTheDocument();
 
     const table = screen.getByRole("table");
@@ -284,5 +371,45 @@ describe("ManagerDashboardView", () => {
     fireEvent.change(clubSelect, { target: { value: CLUB_B.id } });
     expect(push).toHaveBeenCalledWith(`/dashboard?orgId=${encodeURIComponent(CLUB_B.id)}`);
     expect(push.mock.calls[0]?.[0]).not.toContain("athleteId");
+  });
+
+  it("mantiene visible la barra de filtros en estado vacío filtrado, restablece conservando athleteId y muestra filterError", () => {
+    render(
+      <ManagerDashboardView
+        clubs={[CLUB_A]}
+        activeClub={CLUB_A}
+        athletes={[ATHLETE_A, ATHLETE_B]}
+        selectedAthlete={ATHLETE_B}
+        hasHealthConsent={false}
+        evolution={buildEmptyEvolution()}
+        filters={{ mode: "preset", weeks: 12, sessionType: "fartlek" }}
+        filterError="Algunos filtros de la URL no eran válidos y se han restablecido a valores seguros."
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveValue("12");
+    expect(screen.getByLabelText("Tipo de sesión")).toHaveValue("fartlek");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Algunos filtros de la URL no eran válidos y se han restablecido a valores seguros.",
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        name: `${ATHLETE_B.label} no tiene sesiones completadas con los filtros actuales`,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Restablecer filtros" }),
+    ).toHaveAttribute(
+      "href",
+      `/dashboard?orgId=${encodeURIComponent(CLUB_A.id)}&athleteId=${encodeURIComponent(ATHLETE_B.id)}`,
+    );
+
+    fireEvent.change(screen.getByLabelText("Atleta"), {
+      target: { value: ATHLETE_A.id },
+    });
+    expect(push).toHaveBeenCalledWith(
+      `/dashboard?orgId=${encodeURIComponent(CLUB_A.id)}&athleteId=${encodeURIComponent(ATHLETE_A.id)}&weeks=12&sessionType=fartlek`,
+    );
   });
 });

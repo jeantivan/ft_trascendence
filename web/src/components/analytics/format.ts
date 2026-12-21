@@ -1,6 +1,8 @@
+import type { AnalyticsFilters } from "@/lib/analytics/filters";
 import { addCalendarDays, type CalendarDay } from "@/lib/time/club-time";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import type { RpeValue } from "@/lib/training/rpe";
+import { formatSecondsPerKmToPace, MAX_PACE_SECONDS } from "@/lib/training/units";
 
 const ES_NUMBER_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
   maximumFractionDigits: 1,
@@ -100,12 +102,58 @@ export function formatWeekRangeLabel(weekStart: string): string {
 }
 
 /**
+ * Formats an average pace in seconds/km as "m:ss /km" or "—" when unavailable.
+ */
+export function formatPaceOrDash(secondsPerKm: number | null): string {
+  if (secondsPerKm === null) return "—";
+  const rounded = Math.round(secondsPerKm);
+  if (!Number.isFinite(rounded) || rounded < 1 || rounded > MAX_PACE_SECONDS) {
+    return "—";
+  }
+  return `${formatSecondsPerKmToPace(rounded)} /km`;
+}
+
+/**
+ * Formats a pace Y-axis tick safely for Recharts auto-generated ticks.
+ */
+export function formatPaceAxisTick(secondsPerKm: number): string {
+  const rounded = Math.round(secondsPerKm);
+  if (!Number.isFinite(rounded) || rounded < 1 || rounded > MAX_PACE_SECONDS) {
+    return "";
+  }
+  return formatSecondsPerKmToPace(rounded);
+}
+
+/**
+ * Formats the active analytics date range filter as a concise subtitle label.
+ */
+export function formatAnalyticsPeriodLabel(filters: AnalyticsFilters): string {
+  if (filters.mode === "custom") {
+    return `${formatWeekShortLabel(filters.from)} – ${formatWeekShortLabel(filters.to)}`;
+  }
+  return `Últimas ${filters.weeks} semanas`;
+}
+
+/**
+ * Formats the WeeklyVolumeChart heading dynamically while preserving the 6-week default.
+ */
+export function formatVolumeChartHeading(
+  weeksCount: number,
+  filters?: AnalyticsFilters,
+): string {
+  if (filters?.mode === "custom") {
+    return `Evolución de volumen (${formatWeekShortLabel(filters.from)} – ${formatWeekShortLabel(filters.to)})`;
+  }
+  return `Evolución de volumen (${filters?.weeks ?? weeksCount} semanas)`;
+}
+
+/**
  * Viewer role for analytics copy variations inside `/dashboard`.
  */
 export type AnalyticsViewerRole = "athlete" | "manager";
 
 /**
- * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
+ * Returns true if any week in the evolution has completed sessions, volume, or RPE.
  */
 export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
   return evolution.weeks.some(

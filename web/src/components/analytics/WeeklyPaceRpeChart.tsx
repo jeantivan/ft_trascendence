@@ -1,0 +1,319 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  type AnalyticsViewerRole,
+  formatAverageRpe,
+  formatPaceAxisTick,
+  formatPaceOrDash,
+  formatWeekRangeLabel,
+  formatWeekShortLabel,
+} from "@/components/analytics/format";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import type { WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
+
+export type WeeklyPaceRpeChartProps = {
+  weeks: readonly WeeklyEvolutionPoint[];
+  hasHealthConsent: boolean;
+  viewerRole?: AnalyticsViewerRole;
+};
+
+type MetricMode = "both" | "pace" | "rpe";
+
+export type WeeklyPaceRpeDatum = {
+  weekStart: string;
+  label: string;
+  rangeLabel: string;
+  averagePaceSecondsPerKm: number | null;
+  averageRpe?: number | null;
+};
+
+type WeeklyPaceRpeTooltipProps = {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: WeeklyPaceRpeDatum }>;
+  hasHealthConsent: boolean;
+  showPace: boolean;
+  showRpe: boolean;
+};
+
+export function WeeklyPaceRpeTooltip({
+  active,
+  payload,
+  hasHealthConsent,
+  showPace,
+  showRpe,
+}: WeeklyPaceRpeTooltipProps) {
+  const datum = payload?.[0]?.payload;
+  if (!active || !datum) {
+    return null;
+  }
+
+  return (
+    <div className="rounded border border-border-strong bg-surface-overlay p-3 text-body-sm text-text-primary">
+      <p className="font-heading font-semibold text-text-primary">
+        {datum.rangeLabel}
+      </p>
+      <dl className="mt-1.5 flex flex-col gap-1">
+        {showPace && (
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-text-secondary">Ritmo medio</dt>
+            <dd className="font-heading tabular-nums">
+              {formatPaceOrDash(datum.averagePaceSecondsPerKm)}
+            </dd>
+          </div>
+        )}
+        {hasHealthConsent && showRpe && (
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-text-secondary">RPE medio</dt>
+            <dd className="font-heading tabular-nums">
+              {datum.averageRpe !== undefined && datum.averageRpe !== null
+                ? `${formatAverageRpe(datum.averageRpe)} / 10`
+                : "—"}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Interactive Recharts v3 line chart for weekly average pace (min/km) and
+ * consent-gated average RPE (1-10).
+ */
+export function WeeklyPaceRpeChart({
+  weeks,
+  hasHealthConsent,
+  viewerRole = "athlete",
+}: WeeklyPaceRpeChartProps) {
+  const [metricMode, setMetricMode] = useState<MetricMode>("both");
+
+  const effectiveMode: MetricMode = hasHealthConsent ? metricMode : "pace";
+  const showPace = effectiveMode === "both" || effectiveMode === "pace";
+  const showRpe = hasHealthConsent && (effectiveMode === "both" || effectiveMode === "rpe");
+
+  const chartData: WeeklyPaceRpeDatum[] = weeks.map((w) => {
+    const base: WeeklyPaceRpeDatum = {
+      weekStart: w.weekStart,
+      label: formatWeekShortLabel(w.weekStart),
+      rangeLabel: formatWeekRangeLabel(w.weekStart),
+      averagePaceSecondsPerKm: w.averagePaceSecondsPerKm,
+    };
+
+    if (hasHealthConsent) {
+      return { ...base, averageRpe: w.averageRpe };
+    }
+    return base;
+  });
+
+  const hasAnyPace = weeks.some((w) => w.averagePaceSecondsPerKm !== null);
+  const hasAnyRpe = hasHealthConsent && weeks.some((w) => w.averageRpe !== null);
+  const hasAnySeriesData = hasAnyPace || hasAnyRpe;
+
+  const heading = hasHealthConsent
+    ? "Ritmo medio y RPE semanal"
+    : "Ritmo medio semanal";
+
+  const consentNotice =
+    viewerRole === "manager"
+      ? "La serie de RPE está oculta porque este atleta no ha activado el consentimiento de salud."
+      : "Activa el consentimiento de salud en Ajustes para ver la serie de RPE.";
+
+  return (
+    <Card
+      as="section"
+      aria-labelledby="weekly-pace-rpe-chart-heading"
+      className="flex flex-col gap-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2
+          id="weekly-pace-rpe-chart-heading"
+          className="font-heading text-headline-sm text-text-primary"
+        >
+          {heading}
+        </h2>
+
+        {hasHealthConsent && (
+          <div
+            role="group"
+            aria-label="Series visibles de ritmo y RPE"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <Button
+              variant={metricMode === "both" ? "primary" : "ghost"}
+              aria-pressed={metricMode === "both"}
+              className="h-9 px-3 text-body-sm"
+              onClick={() => setMetricMode("both")}
+            >
+              Ambos
+            </Button>
+            <Button
+              variant={metricMode === "pace" ? "primary" : "ghost"}
+              aria-pressed={metricMode === "pace"}
+              className="h-9 px-3 text-body-sm"
+              onClick={() => setMetricMode("pace")}
+            >
+              Ritmo
+            </Button>
+            <Button
+              variant={metricMode === "rpe" ? "primary" : "ghost"}
+              aria-pressed={metricMode === "rpe"}
+              className="h-9 px-3 text-body-sm"
+              onClick={() => setMetricMode("rpe")}
+            >
+              RPE
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <ul className="flex flex-wrap items-center gap-4 text-body-sm text-text-secondary">
+        {showPace && (
+          <li className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="size-2 rounded-full bg-session-rodaje" />
+            <span>Ritmo medio (min/km)</span>
+          </li>
+        )}
+        {showRpe && (
+          <li className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="size-2 rounded-full bg-volt" />
+            <span>RPE medio (1–10)</span>
+          </li>
+        )}
+      </ul>
+
+      {!hasHealthConsent && (
+        <p className="text-body-sm text-text-secondary">{consentNotice}</p>
+      )}
+
+      <figure className="flex flex-col gap-2">
+        <figcaption className="sr-only">
+          {`Evolución semanal de ritmo${hasHealthConsent ? " y RPE" : ""}: ${weeks
+            .map((w) => {
+              const parts = [
+                `${formatWeekRangeLabel(w.weekStart)}: ritmo ${formatPaceOrDash(w.averagePaceSecondsPerKm)}`,
+              ];
+              if (hasHealthConsent) {
+                parts.push(
+                  `RPE ${w.averageRpe !== null ? formatAverageRpe(w.averageRpe) : "sin dato"}`,
+                );
+              }
+              return parts.join(", ");
+            })
+            .join("; ")}.`}
+        </figcaption>
+
+        {!hasAnySeriesData ? (
+          <div className="flex h-64 items-center justify-center rounded border border-border-subtle bg-surface-overlay/40 p-6 text-center">
+            <p className="max-w-sm text-body-sm text-text-secondary">
+              Registra distancia y duración en tus sesiones completadas para ver la evolución de ritmo.
+            </p>
+          </div>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer
+              width="100%"
+              height={256}
+              initialDimension={{ width: 640, height: 256 }}
+            >
+              <LineChart
+                data={chartData}
+                accessibilityLayer
+                margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+              >
+                <CartesianGrid
+                  stroke="var(--color-border-subtle)"
+                  strokeDasharray="3 3"
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="label"
+                  stroke="var(--color-text-muted)"
+                  tick={{ fill: "var(--color-text-secondary)", fontSize: 12 }}
+                  tickLine={false}
+                />
+                {showPace && (
+                  <YAxis
+                    yAxisId="pace"
+                    stroke="var(--color-text-muted)"
+                    tick={{ fill: "var(--color-text-secondary)", fontSize: 12 }}
+                    tickLine={false}
+                    tickFormatter={formatPaceAxisTick}
+                    domain={["auto", "auto"]}
+                    width={52}
+                  />
+                )}
+                {showRpe && (
+                  <YAxis
+                    yAxisId="rpe"
+                    orientation="right"
+                    domain={[1, 10]}
+                    ticks={[1, 3, 5, 7, 10]}
+                    stroke="var(--color-text-muted)"
+                    tick={{ fill: "var(--color-text-secondary)", fontSize: 12 }}
+                    tickLine={false}
+                    width={36}
+                  />
+                )}
+                <Tooltip
+                  cursor={{ stroke: "var(--color-border-strong)" }}
+                  content={(tooltipProps) => (
+                    <WeeklyPaceRpeTooltip
+                      active={tooltipProps.active}
+                      payload={
+                        tooltipProps.payload as
+                          | ReadonlyArray<{ payload?: WeeklyPaceRpeDatum }>
+                          | undefined
+                      }
+                      hasHealthConsent={hasHealthConsent}
+                      showPace={showPace}
+                      showRpe={showRpe}
+                    />
+                  )}
+                />
+                {showPace && (
+                  <Line
+                    yAxisId="pace"
+                    type="monotone"
+                    dataKey="averagePaceSecondsPerKm"
+                    name="Ritmo medio"
+                    stroke="var(--color-session-rodaje)"
+                    strokeWidth={2}
+                    dot={{ r: 4, fill: "var(--color-session-rodaje)" }}
+                    activeDot={{ r: 6 }}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                )}
+                {showRpe && (
+                  <Line
+                    yAxisId="rpe"
+                    type="monotone"
+                    dataKey="averageRpe"
+                    name="RPE medio"
+                    stroke="var(--color-volt)"
+                    strokeWidth={2}
+                    dot={{ r: 4, fill: "var(--color-volt)" }}
+                    activeDot={{ r: 6 }}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                )}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </figure>
+    </Card>
+  );
+}

@@ -54,7 +54,7 @@ function getVariationBadge(volumeTrend: VolumeTrend): {
 }
 
 /**
- * Renders the 4 current-week KPI cards (volume, delta, sessions, average RPE)
+ * Renders the 4 KPI cards (volume, delta, sessions, average RPE)
  * while omitting all RPE values when health consent is absent.
  */
 export function AnalyticsKpiGrid({
@@ -62,7 +62,9 @@ export function AnalyticsKpiGrid({
   hasHealthConsent,
   viewerRole = "athlete",
 }: AnalyticsKpiGridProps) {
-  const { currentWeek, volumeTrend } = evolution;
+  const { currentWeek, volumeTrend, weeks, summary } = evolution;
+  const isCurrentWeek = currentWeek.isCurrentWeek;
+  const isSingleWeek = weeks.length === 1;
   const variationBadge = getVariationBadge(volumeTrend);
   const noConsentCopy = NO_CONSENT_COPY[viewerRole];
   const rpeBadgeValue =
@@ -73,19 +75,26 @@ export function AnalyticsKpiGrid({
   return (
     <section aria-labelledby="dashboard-kpis-heading">
       <h2 id="dashboard-kpis-heading" className="sr-only">
-        Indicadores de la semana actual
+        {isCurrentWeek
+          ? "Indicadores de la semana actual"
+          : "Indicadores del periodo seleccionado"}
       </h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="flex flex-col gap-2">
           <span className="font-heading text-label-caps uppercase text-text-secondary">
-            Volumen semanal
+            {isCurrentWeek ? "Volumen semanal" : "Volumen última semana"}
           </span>
           <p className="font-heading text-metric-huge tabular-nums text-text-primary">
             {formatVolumeKm(currentWeek.volumeMeters)}
           </p>
-          <p className="mt-auto text-body-sm tabular-nums text-text-secondary">
-            Semana anterior: {formatVolumeKm(volumeTrend.previousWeekMeters)}
-          </p>
+          <div className="mt-auto flex flex-col gap-0.5 text-body-sm tabular-nums text-text-secondary">
+            {!isSingleWeek && (
+              <p>Semana anterior: {formatVolumeKm(volumeTrend.previousWeekMeters)}</p>
+            )}
+            {(isSingleWeek || !isCurrentWeek) && (
+              <p>Total periodo: {formatVolumeKm(summary.totalVolumeMeters)}</p>
+            )}
+          </div>
         </Card>
 
         <Card className="flex flex-col gap-2">
@@ -99,9 +108,11 @@ export function AnalyticsKpiGrid({
             {variationBadge.label}
           </Badge>
           <p className="mt-auto text-body-sm text-text-secondary">
-            {volumeTrend.deltaPercent === null
-              ? "Sin datos en la semana anterior"
-              : "Respecto a la semana anterior"}
+            {isSingleWeek
+              ? "Rango de 1 semana"
+              : volumeTrend.deltaPercent === null
+                ? "Sin datos en la semana anterior"
+                : "Respecto a la semana anterior"}
           </p>
         </Card>
 
@@ -112,9 +123,14 @@ export function AnalyticsKpiGrid({
           <p className="font-heading text-metric-huge tabular-nums text-text-primary">
             {currentWeek.completedSessionsCount.toLocaleString("es-ES")}
           </p>
-          <p className="mt-auto text-body-sm tabular-nums text-text-secondary">
-            Media 6 sem.: {formatWeeklyFrequency(evolution.weeklyFrequency)} ses./sem.
-          </p>
+          <div className="mt-auto flex flex-col gap-0.5 text-body-sm tabular-nums text-text-secondary">
+            <p>
+              Media {weeks.length} sem.: {formatWeeklyFrequency(evolution.weeklyFrequency)} ses./sem.
+            </p>
+            <p>
+              Total periodo: {summary.totalCompletedSessions.toLocaleString("es-ES")}
+            </p>
+          </div>
         </Card>
 
         <Card className="flex flex-col gap-2">
@@ -138,7 +154,9 @@ export function AnalyticsKpiGrid({
               <>
                 <p className="font-heading text-metric-huge tabular-nums text-text-muted">—</p>
                 <p className="mt-auto text-body-sm text-text-secondary">
-                  Sin RPE registrado esta semana
+                  {isCurrentWeek
+                    ? "Sin RPE registrado esta semana"
+                    : "Sin RPE registrado esa semana"}
                 </p>
               </>
             )

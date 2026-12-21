@@ -1,5 +1,6 @@
 import {
   formatAverageRpe,
+  formatPaceOrDash,
   formatVolumeKm,
   formatWeekRangeLabel,
   toRpeBadgeValue,
@@ -16,7 +17,7 @@ export type WeeklyEvolutionTableProps = {
 };
 
 /**
- * Chronological 6-week analytics breakdown table, hiding RPE when health consent is off.
+ * Chronological weekly analytics breakdown table, including pace and hiding RPE when health consent is off.
  */
 export function WeeklyEvolutionTable({ weeks, hasHealthConsent }: WeeklyEvolutionTableProps) {
   return (
@@ -46,12 +47,18 @@ export function WeeklyEvolutionTable({ weeks, hasHealthConsent }: WeeklyEvolutio
               </th>
               <th
                 scope="col"
+                className="whitespace-nowrap px-4 pb-3 text-right font-heading text-label-caps uppercase text-text-secondary"
+              >
+                Sesiones
+              </th>
+              <th
+                scope="col"
                 className={cn(
                   "whitespace-nowrap pb-3 text-right font-heading text-label-caps uppercase text-text-secondary",
                   hasHealthConsent ? "px-4" : "pl-4",
                 )}
               >
-                Sesiones
+                Ritmo medio
               </th>
               {hasHealthConsent && (
                 <th
@@ -65,8 +72,8 @@ export function WeeklyEvolutionTable({ weeks, hasHealthConsent }: WeeklyEvolutio
           </thead>
 
           <tbody className="divide-y divide-border-subtle">
-            {weeks.map((week, index) => {
-              const isCurrent = index === weeks.length - 1;
+            {weeks.map((week) => {
+              const isCurrent = week.isCurrentWeek;
 
               return (
                 <tr key={week.weekStart} className={cn(isCurrent && "bg-surface-overlay/50")}>
@@ -83,13 +90,18 @@ export function WeeklyEvolutionTable({ weeks, hasHealthConsent }: WeeklyEvolutio
                     {formatVolumeKm(week.volumeMeters)}
                   </td>
 
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-heading text-body-sm text-text-primary tabular-nums">
+                    {week.completedSessionsCount.toLocaleString("es-ES")}
+                  </td>
+
                   <td
                     className={cn(
-                      "whitespace-nowrap py-3 text-right font-heading text-body-sm text-text-primary tabular-nums",
+                      "whitespace-nowrap py-3 text-right font-heading text-body-sm tabular-nums",
+                      week.averagePaceSecondsPerKm !== null ? "text-text-primary" : "text-text-muted",
                       hasHealthConsent ? "px-4" : "pl-4",
                     )}
                   >
-                    {week.completedSessionsCount.toLocaleString("es-ES")}
+                    {formatPaceOrDash(week.averagePaceSecondsPerKm)}
                   </td>
 
                   {hasHealthConsent && (

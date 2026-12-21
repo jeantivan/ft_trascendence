@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@/generated/prisma/client";
+import { SessionType } from "@/generated/prisma/enums";
 import {
+  buildClubWeekWindowsForRange,
   buildSixWeekWindows,
   computeWeeklyEvolution,
   getAthleteWeeklyEvolution,
@@ -116,6 +118,102 @@ describe("buildSixWeekWindows", () => {
   });
 });
 
+describe("buildClubWeekWindowsForRange", () => {
+  const referenceDate = new Date("2026-11-04T12:00:00.000Z");
+
+  it("builds 4, 6, and 12 preset club weeks ending on referenceDate's club week", () => {
+    const four = buildClubWeekWindowsForRange({ mode: "preset", weeks: 4 }, referenceDate, "Europe/Madrid");
+    expect(four).toHaveLength(4);
+    expect(four[0].weekStart).toBe("2026-10-12");
+    expect(four[3].weekStart).toBe("2026-11-02");
+
+    const six = buildClubWeekWindowsForRange({ mode: "preset", weeks: 6 }, referenceDate, "Europe/Madrid");
+    expect(six).toEqual(buildSixWeekWindows(referenceDate, "Europe/Madrid"));
+
+    const twelve = buildClubWeekWindowsForRange({ mode: "preset", weeks: 12 }, referenceDate, "Europe/Madrid");
+    expect(twelve).toHaveLength(12);
+    expect(twelve[0].weekStart).toBe("2026-08-17");
+    expect(twelve[11].weekStart).toBe("2026-11-02");
+  });
+
+  it("aligns custom [from, to] ranges to Monday 00:00 -> Monday 00:00 in club timezone across DST", () => {
+    // 2026-10-21 (Wed) to 2026-11-01 (Sun) -> 2 club weeks: 2026-10-19 (169h DST fall-back) and 2026-10-26
+    const custom = buildClubWeekWindowsForRange(
+      { mode: "custom", from: "2026-10-21", to: "2026-11-01" },
+      referenceDate,
+      "Europe/Madrid",
+    );
+    expect(custom).toEqual([
+      {
+        weekStart: "2026-10-19",
+        start: new Date("2026-10-18T22:00:00.000Z"),
+        end: new Date("2026-10-25T23:00:00.000Z"),
+      },
+      {
+        weekStart: "2026-10-26",
+        start: new Date("2026-10-25T23:00:00.000Z"),
+        end: new Date("2026-11-01T23:00:00.000Z"),
+      },
+    ]);
+
+    // Single-week custom range in west-of-UTC timezone
+    const singleNy = buildClubWeekWindowsForRange(
+      { mode: "custom", from: "2026-10-07", to: "2026-10-11" },
+      referenceDate,
+      "America/New_York",
+    );
+    expect(singleNy).toEqual([
+      {
+        weekStart: "2026-10-05",
+        start: new Date("2026-10-05T04:00:00.000Z"),
+        end: new Date("2026-10-12T04:00:00.000Z"),
+      },
+    ]);
+
+    // Maximum 52 aligned weeks
+    const fiftyTwo = buildClubWeekWindowsForRange(
+      { mode: "custom", from: "2026-01-05", to: "2027-01-03" },
+      referenceDate,
+      "Europe/Madrid",
+    );
+    expect(fiftyTwo).toHaveLength(52);
+  });
+
+  it("rejects invalid dates, reversed ranges, >52 weeks, and invalid timezones", () => {
+    expect(() =>
+      buildClubWeekWindowsForRange(
+        { mode: "custom", from: "2026-10-01", to: "2026-10-10" },
+        new Date("invalid"),
+        "Europe/Madrid",
+      ),
+    ).toThrow(TypeError);
+
+    expect(() =>
+      buildClubWeekWindowsForRange(
+        { mode: "custom", from: "2026-10-10", to: "2026-10-01" },
+        referenceDate,
+        "Europe/Madrid",
+      ),
+    ).toThrow("Custom range 'from' must not be after 'to'");
+
+    expect(() =>
+      buildClubWeekWindowsForRange(
+        { mode: "custom", from: "2026-01-05", to: "2027-01-04" },
+        referenceDate,
+        "Europe/Madrid",
+      ),
+    ).toThrow("Custom range cannot exceed 52 weeks");
+
+    expect(() =>
+      buildClubWeekWindowsForRange(
+        { mode: "custom", from: "2026-10-01", to: "2026-10-10" },
+        referenceDate,
+        "Madrid",
+      ),
+    ).toThrow(RangeError);
+  });
+});
+
 describe("computeWeeklyEvolution", () => {
   const referenceDate = new Date("2026-11-04T12:00:00.000Z"); // Wed 4 Nov 2026 in Europe/Madrid
   const timezone = "Europe/Madrid";
@@ -129,17 +227,19 @@ describe("computeWeeklyEvolution", () => {
     });
 
     expect(result.weeks).toEqual([
-      { weekStart: "2026-09-28", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-05", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-12", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-19", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-26", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-11-02", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
+      { weekStart: "2026-09-28", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-05", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-12", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-11-02", isCurrentWeek: true, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
     ]);
     expect(result.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 0,
       completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
       averageRpe: null,
     });
     expect(result.weeklyFrequency).toBe(0);
@@ -149,34 +249,41 @@ describe("computeWeeklyEvolution", () => {
       deltaPercent: null,
       volumeAlertTriggered: false,
     });
+    expect(result.summary).toEqual({
+      totalVolumeMeters: 0,
+      totalCompletedSessions: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    });
+    expect(result.bySessionType).toEqual([]);
   });
 
-  it("aggregates volume, completed sessions, average RPE, frequency, and trend across 6 weeks", () => {
+  it("aggregates volume, completed sessions, weighted pace, average RPE, summary, bySessionType, frequency, and trend across 6 weeks", () => {
     const result = computeWeeklyEvolution({
       referenceDate,
       timezone,
       includeRpe: true,
       logs: [
-        // Week 0 (2026-09-28)
-        { performedAt: new Date("2026-09-29T10:00:00.000Z"), completed: true, distanceM: 8000, rpe: 5 },
-        // Week 2 (2026-10-12) - unsorted input order
-        { performedAt: new Date("2026-10-14T10:00:00.000Z"), completed: true, distanceM: 12000, rpe: 7 },
-        { performedAt: new Date("2026-10-16T10:00:00.000Z"), completed: true, distanceM: 6000, rpe: 5 },
-        // Week 4 (2026-10-26, previous week)
-        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 10000, rpe: 6 },
-        // Week 5 (2026-11-02, current week) - >10% jump over 10000m
-        { performedAt: new Date("2026-11-02T10:00:00.000Z"), completed: true, distanceM: 6000, rpe: 4 },
-        { performedAt: new Date("2026-11-04T10:00:00.000Z"), completed: true, distanceM: 5500, rpe: 7 },
+        // Week 0 (2026-09-28): 8km in 40m = 300 s/km
+        { performedAt: new Date("2026-09-29T10:00:00.000Z"), completed: true, distanceM: 8000, durationS: 2400, sessionType: SessionType.rodaje, rpe: 5 },
+        // Week 2 (2026-10-12) - unsorted input order: (3000+1800)=4800s / 18km = 267 s/km
+        { performedAt: new Date("2026-10-14T10:00:00.000Z"), completed: true, distanceM: 12000, durationS: 3000, sessionType: SessionType.tirada_larga, rpe: 7 },
+        { performedAt: new Date("2026-10-16T10:00:00.000Z"), completed: true, distanceM: 6000, durationS: 1800, sessionType: SessionType.intervalos, rpe: 5 },
+        // Week 4 (2026-10-26, previous week): 10km without durationS -> pace null
+        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 10000, durationS: null, sessionType: SessionType.rodaje, rpe: 6 },
+        // Week 5 (2026-11-02, current week) - >10% jump over 10000m: (1800+1650)=3450s / 11.5km = 300 s/km
+        { performedAt: new Date("2026-11-02T10:00:00.000Z"), completed: true, distanceM: 6000, durationS: 1800, sessionType: SessionType.cuestas, rpe: 4 },
+        { performedAt: new Date("2026-11-04T10:00:00.000Z"), completed: true, distanceM: 5500, durationS: 1650, sessionType: SessionType.fartlek, rpe: 7 },
       ],
     });
 
     expect(result.weeks).toEqual([
-      { weekStart: "2026-09-28", volumeMeters: 8000, completedSessionsCount: 1, averageRpe: 5 },
-      { weekStart: "2026-10-05", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-12", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: 6 },
-      { weekStart: "2026-10-19", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-26", volumeMeters: 10000, completedSessionsCount: 1, averageRpe: 6 },
-      { weekStart: "2026-11-02", volumeMeters: 11500, completedSessionsCount: 2, averageRpe: 5.5 },
+      { weekStart: "2026-09-28", isCurrentWeek: false, volumeMeters: 8000, completedSessionsCount: 1, averagePaceSecondsPerKm: 300, averageRpe: 5 },
+      { weekStart: "2026-10-05", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-12", isCurrentWeek: false, volumeMeters: 18000, completedSessionsCount: 2, averagePaceSecondsPerKm: 267, averageRpe: 6 },
+      { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 10000, completedSessionsCount: 1, averagePaceSecondsPerKm: null, averageRpe: 6 },
+      { weekStart: "2026-11-02", isCurrentWeek: true, volumeMeters: 11500, completedSessionsCount: 2, averagePaceSecondsPerKm: 300, averageRpe: 5.5 },
     ]);
     expect(result.currentWeek).toEqual(result.weeks[5]);
     // 6 completed sessions across 6 weeks
@@ -187,25 +294,162 @@ describe("computeWeeklyEvolution", () => {
       deltaPercent: 15,
       volumeAlertTriggered: true,
     });
+    // Weighted pace excludes the 10km log without durationS: (2400+3000+1800+1800+1650)=10650s / 37.5km = 284 s/km
+    expect(result.summary).toEqual({
+      totalVolumeMeters: 47500,
+      totalCompletedSessions: 6,
+      averagePaceSecondsPerKm: 284,
+      averageRpe: (5 + 7 + 5 + 6 + 4 + 7) / 6,
+    });
+    // Canonical order: rodaje, intervalos, cuestas, tirada_larga, fartlek
+    expect(result.bySessionType).toEqual([
+      { sessionType: SessionType.rodaje, volumeMeters: 18000, completedSessionsCount: 2, sharePercent: (18000 / 47500) * 100 },
+      { sessionType: SessionType.intervalos, volumeMeters: 6000, completedSessionsCount: 1, sharePercent: (6000 / 47500) * 100 },
+      { sessionType: SessionType.cuestas, volumeMeters: 6000, completedSessionsCount: 1, sharePercent: (6000 / 47500) * 100 },
+      { sessionType: SessionType.tirada_larga, volumeMeters: 12000, completedSessionsCount: 1, sharePercent: (12000 / 47500) * 100 },
+      { sessionType: SessionType.fartlek, volumeMeters: 5500, completedSessionsCount: 1, sharePercent: (5500 / 47500) * 100 },
+    ]);
   });
 
-  it("excludes completed:false from volume, completed count and averageRpe, and ignores non-positive or null distances", () => {
+  it("supports 1-week custom range without TypeError and preserves null deltaPercent", () => {
+    const result = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: true,
+      range: { mode: "custom", from: "2026-10-12", to: "2026-10-16" },
+      logs: [
+        { performedAt: new Date("2026-10-13T10:00:00.000Z"), completed: true, distanceM: 10000, durationS: 3000, sessionType: SessionType.rodaje, rpe: 6 },
+        { performedAt: new Date("2026-10-15T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1200, sessionType: SessionType.intervalos, rpe: 8 },
+      ],
+    });
+
+    expect(result.weeks).toHaveLength(1);
+    expect(result.weeks[0]).toEqual({
+      weekStart: "2026-10-12",
+      isCurrentWeek: false,
+      volumeMeters: 15000,
+      completedSessionsCount: 2,
+      averagePaceSecondsPerKm: 280,
+      averageRpe: 7,
+    });
+    expect(result.currentWeek).toEqual(result.weeks[0]);
+    expect(result.weeklyFrequency).toBe(2);
+    expect(result.volumeTrend).toEqual({
+      currentWeekMeters: 15000,
+      previousWeekMeters: 0,
+      deltaPercent: null,
+      volumeAlertTriggered: false,
+    });
+  });
+
+  it("supports 4-week and 12-week presets with accurate weeklyFrequency divisor and historical custom isCurrentWeek=false", () => {
+    const fourWeeks = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: false,
+      range: { mode: "preset", weeks: 4 },
+      logs: [
+        { performedAt: new Date("2026-10-14T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500 },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500 },
+      ],
+    });
+    expect(fourWeeks.weeks).toHaveLength(4);
+    expect(fourWeeks.weeklyFrequency).toBe(2 / 4);
+    expect(fourWeeks.weeks.map((w) => w.isCurrentWeek)).toEqual([false, false, false, true]);
+
+    const twelveWeeks = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: false,
+      range: { mode: "preset", weeks: 12 },
+      logs: [
+        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 10000, durationS: 3000 },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 12000, durationS: 3600 },
+      ],
+    });
+    expect(twelveWeeks.weeks).toHaveLength(12);
+    expect(twelveWeeks.weeklyFrequency).toBe(2 / 12);
+    expect(twelveWeeks.volumeTrend).toEqual({
+      currentWeekMeters: 12000,
+      previousWeekMeters: 10000,
+      deltaPercent: 20,
+      volumeAlertTriggered: true,
+    });
+
+    const historical = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: false,
+      range: { mode: "custom", from: "2026-09-01", to: "2026-09-20" },
+      logs: [],
+    });
+    expect(historical.weeks).toHaveLength(3);
+    expect(historical.weeks.every((w) => w.isCurrentWeek === false)).toBe(true);
+    expect(historical.currentWeek.isCurrentWeek).toBe(false);
+  });
+
+  it("filters by sessionType when provided and handles zero-volume bySessionType / omitted sessionType", () => {
+    const filtered = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: true,
+      sessionType: SessionType.intervalos,
+      logs: [
+        { performedAt: new Date("2026-11-02T10:00:00.000Z"), completed: true, distanceM: 10000, durationS: 3000, sessionType: SessionType.rodaje, rpe: 5 },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 4000, durationS: 1000, sessionType: SessionType.intervalos, rpe: 8 },
+        { performedAt: new Date("2026-11-04T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500, rpe: 6 },
+      ],
+    });
+
+    expect(filtered.summary).toEqual({
+      totalVolumeMeters: 4000,
+      totalCompletedSessions: 1,
+      averagePaceSecondsPerKm: 250,
+      averageRpe: 8,
+    });
+    expect(filtered.bySessionType).toEqual([
+      { sessionType: SessionType.intervalos, volumeMeters: 4000, completedSessionsCount: 1, sharePercent: 100 },
+    ]);
+
+    // Without sessionType filter: logs missing sessionType still count in weekly totals but are skipped in bySessionType,
+    // and zero-volume sessions yield sharePercent: 0
+    const zeroVolume = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: false,
+      logs: [
+        { performedAt: new Date("2026-11-02T10:00:00.000Z"), completed: true, distanceM: null, durationS: 1200, sessionType: SessionType.cuestas },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 0, durationS: 600 },
+      ],
+    });
+    expect(zeroVolume.summary).toEqual({
+      totalVolumeMeters: 0,
+      totalCompletedSessions: 2,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    });
+    expect(zeroVolume.bySessionType).toEqual([
+      { sessionType: SessionType.cuestas, volumeMeters: 0, completedSessionsCount: 1, sharePercent: 0 },
+    ]);
+  });
+
+  it("excludes completed:false from volume, completed count, pace, and averageRpe, and ignores non-positive or null distances", () => {
     const result = computeWeeklyEvolution({
       referenceDate,
       timezone,
       includeRpe: true,
       logs: [
-        // Incomplete with positive distance and RPE: the app does not allow it
+        // Incomplete with positive distance, duration, and RPE: the app does not allow it
         // (#142), but a direct write to the database still can
-        { performedAt: new Date("2026-11-02T08:00:00.000Z"), completed: false, distanceM: 4000, rpe: 8 },
+        { performedAt: new Date("2026-11-02T08:00:00.000Z"), completed: false, distanceM: 4000, durationS: 1000, rpe: 8 },
         // Completed with null distance and null RPE
-        { performedAt: new Date("2026-11-02T12:00:00.000Z"), completed: true, distanceM: null, rpe: null },
+        { performedAt: new Date("2026-11-02T12:00:00.000Z"), completed: true, distanceM: null, durationS: 1000, rpe: null },
         // Completed with zero distance
-        { performedAt: new Date("2026-11-03T08:00:00.000Z"), completed: true, distanceM: 0, rpe: 4 },
+        { performedAt: new Date("2026-11-03T08:00:00.000Z"), completed: true, distanceM: 0, durationS: 600, rpe: 4 },
         // Completed with negative distance (must not subtract volume)
-        { performedAt: new Date("2026-11-03T12:00:00.000Z"), completed: true, distanceM: -500, rpe: null },
-        // Completed with valid distance
-        { performedAt: new Date("2026-11-04T08:00:00.000Z"), completed: true, distanceM: 5000, rpe: 6 },
+        { performedAt: new Date("2026-11-03T12:00:00.000Z"), completed: true, distanceM: -500, durationS: 300, rpe: null },
+        // Completed with valid distance and duration
+        { performedAt: new Date("2026-11-04T08:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500, rpe: 6 },
       ],
     });
 
@@ -214,28 +458,33 @@ describe("computeWeeklyEvolution", () => {
     // incomplete log does not count)
     expect(result.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 5000,
       completedSessionsCount: 4,
+      averagePaceSecondsPerKm: 300,
       averageRpe: 5,
     });
     expect(result.weeklyFrequency).toBeCloseTo(4 / 6, 10);
   });
 
-  it("returns averageRpe: null for all weeks when includeRpe is false, even if logs carry rpe", () => {
+  it("returns averageRpe: null for all weeks and summary when includeRpe is false, while still computing pace", () => {
     const result = computeWeeklyEvolution({
       referenceDate,
       timezone,
       includeRpe: false,
       logs: [
-        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 5000, rpe: 7 },
-        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 6000, rpe: 8 },
+        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500, rpe: 7 },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 6000, durationS: 1620, rpe: 8 },
       ],
     });
 
     expect(result.weeks.every((w) => w.averageRpe === null)).toBe(true);
+    expect(result.summary.averageRpe).toBeNull();
+    expect(result.summary.averagePaceSecondsPerKm).toBe(284);
     expect(result.currentWeek.averageRpe).toBeNull();
     expect(result.currentWeek.volumeMeters).toBe(6000);
     expect(result.currentWeek.completedSessionsCount).toBe(1);
+    expect(result.currentWeek.averagePaceSecondsPerKm).toBe(270);
   });
 
   it("assigns logs strictly inside [start, end) boundaries across DST transitions and ignores out-of-window logs", () => {
@@ -318,11 +567,11 @@ describe("computeWeeklyEvolution", () => {
     });
   });
 
-  it("does not alias currentWeek object to weeks[5] and ignores logs with invalid performedAt", () => {
+  it("does not alias currentWeek object to weeks[last] and ignores logs with invalid performedAt", () => {
     const result = computeWeeklyEvolution({
       logs: [
-        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 5000, rpe: 6 },
-        { performedAt: new Date("invalid"), completed: true, distanceM: 9000, rpe: 9 },
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 5000, durationS: 1500, rpe: 6 },
+        { performedAt: new Date("invalid"), completed: true, distanceM: 9000, durationS: 2000, rpe: 9 },
       ],
       referenceDate,
       timezone,
@@ -332,8 +581,10 @@ describe("computeWeeklyEvolution", () => {
     expect(result.currentWeek).not.toBe(result.weeks[5]);
     expect(result.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 5000,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: 300,
       averageRpe: 6,
     });
   });
@@ -354,9 +605,15 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
     return { db, findUnique, findMany };
   }
 
-  it("does not select rpe in the database query when includeRpe is false", async () => {
+  it("does not select rpe in the database query when includeRpe is false while still selecting durationS and sessionType", async () => {
     const { db, findMany } = createFakeDb("Europe/Madrid", [
-      { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 8000 },
+      {
+        performedAt: new Date("2026-11-03T10:00:00.000Z"),
+        completed: true,
+        distanceM: 8000,
+        durationS: 2400,
+        session: { sessionType: SessionType.rodaje },
+      },
     ]);
 
     const result = await getAthleteWeeklyEvolution({
@@ -373,6 +630,8 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       performedAt: true,
       completed: true,
       distanceM: true,
+      durationS: true,
+      session: { select: { sessionType: true } },
     });
     expect("rpe" in queryArg.select).toBe(false);
     expect(queryArg.where).toEqual({
@@ -385,12 +644,25 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       },
     });
     expect(result.currentWeek.volumeMeters).toBe(8000);
+    expect(result.currentWeek.averagePaceSecondsPerKm).toBe(300);
     expect(result.weeks.every((w) => w.averageRpe === null)).toBe(true);
+    expect(result.summary.averageRpe).toBeNull();
+    expect(result.summary.averagePaceSecondsPerKm).toBe(300);
+    expect(result.bySessionType).toEqual([
+      { sessionType: SessionType.rodaje, volumeMeters: 8000, completedSessionsCount: 1, sharePercent: 100 },
+    ]);
   });
 
-  it("selects rpe and queries only completed logs in the 6-week window when includeRpe is true", async () => {
+  it("selects rpe and applies sessionType and custom range filters in the database query", async () => {
     const { db, findMany } = createFakeDb("Europe/Madrid", [
-      { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 8000, rpe: 6 },
+      {
+        performedAt: new Date("2026-10-14T10:00:00.000Z"),
+        completed: true,
+        distanceM: 6000,
+        durationS: 1500,
+        rpe: 7,
+        session: { sessionType: SessionType.intervalos },
+      },
     ]);
 
     const result = await getAthleteWeeklyEvolution({
@@ -398,6 +670,8 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       orgId,
       referenceDate,
       includeRpe: true,
+      range: { mode: "custom", from: "2026-10-12", to: "2026-10-25" },
+      sessionType: SessionType.intervalos,
       db,
     });
 
@@ -407,19 +681,23 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       performedAt: true,
       completed: true,
       distanceM: true,
+      durationS: true,
       rpe: true,
+      session: { select: { sessionType: true } },
     });
-    // Incomplete logs count for nothing, so their RPE is never read (#383)
     expect(queryArg.where).toEqual({
       athleteId,
       completed: true,
-      session: { orgId },
+      session: { orgId, sessionType: SessionType.intervalos },
       performedAt: {
-        gte: new Date("2026-09-27T22:00:00.000Z"),
-        lt: new Date("2026-11-08T23:00:00.000Z"),
+        gte: new Date("2026-10-11T22:00:00.000Z"),
+        lt: new Date("2026-10-25T23:00:00.000Z"),
       },
     });
-    expect(result.currentWeek.averageRpe).toBe(6);
+    expect(result.weeks).toHaveLength(2);
+    expect(result.weeks.every((w) => w.isCurrentWeek === false)).toBe(true);
+    expect(result.weeks[0].averageRpe).toBe(7);
+    expect(result.weeks[0].averagePaceSecondsPerKm).toBe(250);
   });
 
   it("throws Invalid date before querying the database", async () => {
@@ -469,6 +747,7 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       });
 
       expect(result.currentWeek.weekStart).toBe("2026-11-02");
+      expect(result.currentWeek.isCurrentWeek).toBe(true);
       expect(findMany).toHaveBeenCalledTimes(1);
       expect(findMany.mock.calls[0][0].where.performedAt).toEqual({
         gte: new Date("2026-09-27T22:00:00.000Z"),
@@ -495,6 +774,23 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
     expect(findMany).not.toHaveBeenCalled();
   });
 
+  it("does not misclassify custom range errors as invalid timezone errors", async () => {
+    const { db, findMany } = createFakeDb("Europe/Madrid");
+
+    await expect(
+      getAthleteWeeklyEvolution({
+        athleteId,
+        orgId,
+        referenceDate,
+        includeRpe: false,
+        range: { mode: "custom", from: "2026-11-10", to: "2026-11-01" },
+        db,
+      }),
+    ).rejects.toThrow("Custom range 'from' must not be after 'to'");
+
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it("rejects a malformed orgId before querying the database", async () => {
     const { db, findUnique, findMany } = createFakeDb();
 
@@ -512,7 +808,7 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it("returns 6 empty weeks without querying session logs when athleteId is malformed", async () => {
+  it("returns empty weeks for selected range without querying session logs when athleteId is malformed", async () => {
     const { db, findUnique, findMany } = createFakeDb("Europe/Madrid");
 
     const result = await getAthleteWeeklyEvolution({
@@ -520,12 +816,13 @@ describe("getAthleteWeeklyEvolution (query minimization and validation)", () => 
       orgId,
       referenceDate,
       includeRpe: true,
+      range: { mode: "preset", weeks: 4 },
       db,
     });
 
     expect(findUnique).toHaveBeenCalledTimes(1);
     expect(findMany).not.toHaveBeenCalled();
-    expect(result.weeks).toHaveLength(6);
+    expect(result.weeks).toHaveLength(4);
     expect(result.weeklyFrequency).toBe(0);
     expect(result.currentWeek.volumeMeters).toBe(0);
     expect(result.currentWeek.averageRpe).toBeNull();

@@ -2,12 +2,13 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { Session } from "next-auth";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PrismaClient, type GlobalRole, type MembershipRole } from "@/generated/prisma/client";
+import { PrismaClient, SessionType, type GlobalRole, type MembershipRole } from "@/generated/prisma/client";
 import {
   getClubDashboardMetrics,
   getDashboardPageData,
   type DashboardQueriesDeps,
 } from "@/lib/analytics/dashboard-queries";
+import { INVALID_DASHBOARD_FILTERS_MESSAGE } from "@/lib/analytics/filters";
 import { getAthleteWeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import { listAccessesToUser, recordAudit } from "@/lib/gdpr/audit";
 import { getCurrentUser } from "@/lib/permissions/current-user";
@@ -170,13 +171,15 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
     performedAt: string;
     completed?: boolean;
     distanceM?: number | null;
+    durationS?: number | null;
     rpe?: number | null;
+    sessionType?: SessionType;
   }) {
     const session = await db.trainingSession.create({
       data: {
         orgId: input.orgId,
         origin: "free",
-        sessionType: "rodaje",
+        sessionType: input.sessionType ?? SessionType.rodaje,
         scheduledAt: new Date(input.performedAt),
         athleteId: input.athleteId,
       },
@@ -187,6 +190,7 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
         athleteId: input.athleteId,
         completed: input.completed ?? true,
         distanceM: input.distanceM === undefined ? 5000 : input.distanceM,
+        durationS: input.durationS === undefined ? null : input.durationS,
         rpe: input.rpe === undefined ? null : input.rpe,
         performedAt: new Date(input.performedAt),
       },
@@ -399,14 +403,18 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(pageData.athleteId).toBe(ATHLETE_A_ID);
       expect(pageData.evolution.weeks[4]).toEqual({
         weekStart: "2026-10-26",
+        isCurrentWeek: false,
         volumeMeters: 8000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: 5,
       });
       expect(pageData.evolution.weeks[5]).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 10000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: 7,
       });
       expect(pageData.evolution.volumeTrend).toEqual({
@@ -476,8 +484,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(pageData.hasHealthConsent).toBe(false);
       expect(pageData.evolution.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 6000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: null,
       });
       expect(pageData.evolution.weeks.every((week) => week.averageRpe === null)).toBe(true);
@@ -569,6 +579,8 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
           role: "manager",
           timezone: "Europe/Madrid",
         },
+        filters: { mode: "preset", weeks: 6 },
+        filterError: null,
         role: "manager",
         orgId: CLUB_A_ID,
         athletes: [],
@@ -677,8 +689,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(metrics.hasHealthConsent).toBe(false);
       expect(metrics.evolution?.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 9000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: null,
       });
       expect(metrics.evolution?.weeks.every((week) => week.averageRpe === null)).toBe(true);
@@ -729,8 +743,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(metrics.hasHealthConsent).toBe(true);
       expect(metrics.evolution?.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 5000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: null,
       });
       expect(metrics.evolution?.weeks.every((week) => week.averageRpe === null)).toBe(true);
@@ -782,8 +798,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(pageData.hasHealthConsent).toBe(true);
       expect(pageData.evolution?.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 10000,
         completedSessionsCount: 2,
+        averagePaceSecondsPerKm: null,
         averageRpe: 7,
       });
 
@@ -891,8 +909,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(pageData.selectedAthlete.id).toBe(ATHLETE_B_ID);
       expect(pageData.evolution.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 5000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: null,
       });
       expect(pageData.evolution.weeks.every((week) => week.averageRpe === null)).toBe(true);
@@ -941,8 +961,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
 
       expect(metrics.evolution.weeks[0]).toEqual({
         weekStart: "2026-09-28",
+        isCurrentWeek: false,
         volumeMeters: 7000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: 6,
       });
       expect(metrics.evolution.currentWeek.averageRpe).toBeNull();
@@ -1022,8 +1044,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(defaultPage.activeClub.id).toBe(CLUB_A_ID);
       expect(defaultPage.evolution.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 8000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: 5,
       });
       expect(await countTestAuditRows()).toBe(0);
@@ -1055,8 +1079,10 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
       expect(managerPage.selectedAthlete.id).toBe(ATHLETE_B_ID);
       expect(managerPage.evolution.currentWeek).toEqual({
         weekStart: "2026-11-02",
+        isCurrentWeek: true,
         volumeMeters: 11000,
         completedSessionsCount: 1,
+        averagePaceSecondsPerKm: null,
         averageRpe: 7,
       });
 
@@ -1072,6 +1098,154 @@ describe("Integration: dashboard-queries (#364)", { timeout: 30_000 }, () => {
         resource: "session_log",
         resourceId: null,
       });
+    });
+  });
+
+  describe("Date range, sessionType filters, invalid URL params, and AuditLog (#439)", () => {
+    it("filters by custom range and sessionType, computes pace, normalizes invalid params, and scopes Manager AuditLog to queried RPE", async () => {
+      await createUser({ id: MANAGER_ID, email: "439-mgr@example.test", nick: "Coach" });
+      await createUser({
+        id: ATHLETE_A_ID,
+        email: "439-ath@example.test",
+        nick: "Ana",
+        healthConsent: true,
+      });
+      await createUser({
+        id: ATHLETE_B_ID,
+        email: "439-ath-noconsent@example.test",
+        nick: "Bruno",
+        healthConsent: false,
+      });
+      await createClub({
+        id: CLUB_A_ID,
+        name: "439-filters-club",
+        members: [
+          { userId: MANAGER_ID, role: "manager" },
+          { userId: ATHLETE_A_ID, role: "athlete" },
+          { userId: ATHLETE_B_ID, role: "athlete" },
+        ],
+      });
+
+      // Rodaje with RPE in October
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_A_ID,
+        performedAt: "2026-10-14T10:00:00.000Z",
+        distanceM: 10000,
+        durationS: 3000,
+        rpe: 5,
+        sessionType: SessionType.rodaje,
+      });
+      // Intervalos without RPE in October
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_A_ID,
+        performedAt: "2026-10-15T10:00:00.000Z",
+        distanceM: 6000,
+        durationS: 1500,
+        rpe: null,
+        sessionType: SessionType.intervalos,
+      });
+      // Unconsented athlete with RPE in DB
+      await logSession({
+        orgId: CLUB_A_ID,
+        athleteId: ATHLETE_B_ID,
+        performedAt: "2026-11-03T10:00:00.000Z",
+        distanceM: 8000,
+        durationS: 2400,
+        rpe: 9,
+        sessionType: SessionType.rodaje,
+      });
+
+      signInAs(MANAGER_ID);
+
+      // 1) Custom 1-week range + sessionType=intervalos (no RPE in this filtered slice -> 0 AuditLog)
+      const noRpeFiltered = await getDashboardPageData(
+        {
+          orgId: CLUB_A_ID,
+          athleteId: ATHLETE_A_ID,
+          from: "2026-10-12",
+          to: "2026-10-18",
+          sessionType: "intervalos",
+          referenceDate: REFERENCE_DATE,
+        },
+        deps,
+      );
+      expect(noRpeFiltered.status).toBe("manager");
+      if (noRpeFiltered.status !== "manager" || !noRpeFiltered.evolution) {
+        throw new Error("Expected manager page data");
+      }
+      expect(noRpeFiltered.filters).toEqual({
+        mode: "custom",
+        from: "2026-10-12",
+        to: "2026-10-18",
+        sessionType: SessionType.intervalos,
+      });
+      expect(noRpeFiltered.filterError).toBeNull();
+      expect(noRpeFiltered.evolution.weeks).toEqual([
+        {
+          weekStart: "2026-10-12",
+          isCurrentWeek: false,
+          volumeMeters: 6000,
+          completedSessionsCount: 1,
+          averagePaceSecondsPerKm: 250,
+          averageRpe: null,
+        },
+      ]);
+      expect(noRpeFiltered.evolution.volumeTrend).toEqual({
+        currentWeekMeters: 6000,
+        previousWeekMeters: 0,
+        deltaPercent: null,
+        volumeAlertTriggered: false,
+      });
+      expect(await countTestAuditRows()).toBe(0);
+
+      // 2) Custom range + sessionType=rodaje (has RPE -> 1 AuditLog row)
+      const withRpeFiltered = await getDashboardPageData(
+        {
+          orgId: CLUB_A_ID,
+          athleteId: ATHLETE_A_ID,
+          from: "2026-10-12",
+          to: "2026-10-18",
+          sessionType: "rodaje",
+          referenceDate: REFERENCE_DATE,
+        },
+        deps,
+      );
+      expect(withRpeFiltered.status).toBe("manager");
+      if (withRpeFiltered.status !== "manager" || !withRpeFiltered.evolution) {
+        throw new Error("Expected manager page data");
+      }
+      expect(withRpeFiltered.evolution.summary).toEqual({
+        totalVolumeMeters: 10000,
+        totalCompletedSessions: 1,
+        averagePaceSecondsPerKm: 300,
+        averageRpe: 5,
+      });
+      expect(await countTestAuditRows()).toBe(1);
+
+      // 3) Invalid URL params normalize safely without 500, and unconsented athlete still gets pace without RPE or AuditLog
+      const invalidParamsPage = await getDashboardPageData(
+        {
+          orgId: CLUB_A_ID,
+          athleteId: ATHLETE_B_ID,
+          weeks: "99",
+          sessionType: "invalid",
+          referenceDate: REFERENCE_DATE,
+        },
+        deps,
+      );
+      expect(invalidParamsPage.status).toBe("manager");
+      if (invalidParamsPage.status !== "manager" || !invalidParamsPage.evolution) {
+        throw new Error("Expected manager page data");
+      }
+      expect(invalidParamsPage.filters).toEqual({ mode: "preset", weeks: 6 });
+      expect(invalidParamsPage.filterError).toBe(INVALID_DASHBOARD_FILTERS_MESSAGE);
+      expect(invalidParamsPage.hasHealthConsent).toBe(false);
+      expect(invalidParamsPage.evolution.currentWeek.averagePaceSecondsPerKm).toBe(300);
+      expect(invalidParamsPage.evolution.currentWeek.averageRpe).toBeNull();
+      expect(invalidParamsPage.evolution.summary.averageRpe).toBeNull();
+      expect(await countTestAuditRows()).toBe(1);
     });
   });
 });

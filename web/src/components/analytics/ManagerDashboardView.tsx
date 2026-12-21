@@ -1,7 +1,11 @@
 import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
+import { AnalyticsFiltersBar } from "@/components/analytics/AnalyticsFiltersBar";
 import { AthleteSelector } from "@/components/analytics/AthleteSelector";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
-import { hasEvolutionActivity } from "@/components/analytics/format";
+import {
+  formatAnalyticsPeriodLabel,
+  hasEvolutionActivity,
+} from "@/components/analytics/format";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -11,6 +15,12 @@ import type {
   DashboardAthleteOption,
   DashboardClubOption,
 } from "@/lib/analytics/dashboard-queries";
+import {
+  type AnalyticsFilters,
+  buildDashboardHref,
+  getDefaultAnalyticsFilters,
+  hasActiveAnalyticsFilters,
+} from "@/lib/analytics/filters";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 
 export type ManagerDashboardViewProps = {
@@ -20,11 +30,13 @@ export type ManagerDashboardViewProps = {
   selectedAthlete: DashboardAthleteOption | null;
   hasHealthConsent: boolean;
   evolution: WeeklyEvolution | null;
+  filters?: AnalyticsFilters;
+  filterError?: string | null;
 };
 
 /**
- * Manager dashboard view with athlete selector, consent-guarded RPE visibility,
- * volume alert banner, KPIs, 6-week volume chart, and weekly breakdown table.
+ * Manager dashboard view with athlete selector, filters bar, consent-guarded RPE visibility,
+ * volume alert banner, KPIs, interactive charts, and weekly breakdown table.
  */
 export function ManagerDashboardView({
   clubs,
@@ -33,6 +45,8 @@ export function ManagerDashboardView({
   selectedAthlete,
   hasHealthConsent,
   evolution,
+  filters = getDefaultAnalyticsFilters(),
+  filterError = null,
 }: ManagerDashboardViewProps) {
   const trainingHref = buildClubScopedHref("/training", activeClub.id);
   const clubHref = buildClubScopedHref("/club", activeClub.id);
@@ -51,10 +65,16 @@ export function ManagerDashboardView({
   }
 
   const hasActivity = hasEvolutionActivity(evolution);
+  const hasActiveFilters = hasActiveAnalyticsFilters(filters);
+  const resetHref = buildDashboardHref({
+    orgId: activeClub.id,
+    athleteId: selectedAthlete.id,
+    filters: getDefaultAnalyticsFilters(),
+  });
 
   return (
     <DashboardShell
-      subtitle={`${activeClub.name} · Panel de Manager · Últimas 6 semanas`}
+      subtitle={`${activeClub.name} · Panel de Manager · ${formatAnalyticsPeriodLabel(filters)}`}
       clubs={clubs}
       activeClub={activeClub}
       actions={
@@ -75,6 +95,7 @@ export function ManagerDashboardView({
           orgId={activeClub.id}
           athletes={athletes}
           selectedAthleteId={selectedAthlete.id}
+          filters={filters}
         />
         <div className="flex flex-wrap items-center gap-2 md:pb-3">
           <Badge variant={hasHealthConsent ? "success" : "neutral"}>
@@ -87,6 +108,18 @@ export function ManagerDashboardView({
           </span>
         </div>
       </Card>
+
+      <AnalyticsFiltersBar
+        orgId={activeClub.id}
+        athleteId={selectedAthlete.id}
+        filters={filters}
+      />
+
+      {filterError && (
+        <Alert variant="error">
+          <p>{filterError}</p>
+        </Alert>
+      )}
 
       {!hasHealthConsent && (
         <Alert variant="info">
@@ -104,18 +137,34 @@ export function ManagerDashboardView({
       {!hasActivity ? (
         <EmptyState
           icon="run"
-          title={`${selectedAthlete.label} no tiene sesiones completadas en las últimas 6 semanas`}
-          description="Cuando complete o registre una sesión en Entrenamiento verás aquí su volumen semanal, sus sesiones y su evolución a 6 semanas."
+          live={hasActiveFilters}
+          title={
+            hasActiveFilters
+              ? `${selectedAthlete.label} no tiene sesiones completadas con los filtros actuales`
+              : `${selectedAthlete.label} no tiene sesiones completadas en las últimas 6 semanas`
+          }
+          description={
+            hasActiveFilters
+              ? "Prueba a cambiar el rango de fechas o el tipo de sesión, o restablece los filtros para volver a las últimas 6 semanas."
+              : "Cuando complete o registre una sesión en Entrenamiento verás aquí su volumen semanal, sus sesiones y su evolución a 6 semanas."
+          }
           action={
-            <Button variant="ghost" href={trainingHref}>
-              Ir a Entrenamiento
-            </Button>
+            hasActiveFilters ? (
+              <Button href={resetHref}>Restablecer filtros</Button>
+            ) : (
+              <Button variant="ghost" href={trainingHref}>
+                Ir a Entrenamiento
+              </Button>
+            )
           }
         />
       ) : (
         <AnalyticsDashboardBody
           evolution={evolution}
           hasHealthConsent={hasHealthConsent}
+          orgId={activeClub.id}
+          athleteId={selectedAthlete.id}
+          filters={filters}
           viewerRole="manager"
           athleteLabel={selectedAthlete.label}
         />

@@ -228,51 +228,85 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
   });
 
   it("/dashboard renders Athlete KPIs, Volume Alert, RPE, and 6-week evolution on the server", async () => {
-    const club = {
-      id: "22222222-2222-4222-8222-222222222222",
-      name: "Retiro Trail",
-      role: "athlete" as const,
-      timezone: "Europe/Madrid",
-    };
-    const weeks = [
-      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: 5.0 },
-      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: 5.5 },
-      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: 6.0 },
-      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: 6.5 },
-      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: 6.2 },
-      { weekStart: "2026-11-23", volumeMeters: 31200, completedSessionsCount: 4, averageRpe: 7.4 },
-    ];
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    vi.mocked(getDashboardPageData).mockResolvedValue({
-      status: "athlete",
-      clubs: [club],
-      activeClub: club,
-      role: "athlete",
-      orgId: club.id,
-      athleteId: "ath-ssr-1",
-      hasHealthConsent: true,
-      evolution: {
-        weeks,
-        currentWeek: { ...weeks[5] },
-        weeklyFrequency: 2.8,
-        volumeTrend: {
-          currentWeekMeters: 31200,
-          previousWeekMeters: 24000,
-          deltaPercent: 30,
-          volumeAlertTriggered: true,
+    try {
+      const club = {
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Retiro Trail",
+        role: "athlete" as const,
+        timezone: "Europe/Madrid",
+      };
+      const weeks = [
+        { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 15000, completedSessionsCount: 2, averagePaceSecondsPerKm: 310, averageRpe: 5.0 },
+        { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 18000, completedSessionsCount: 2, averagePaceSecondsPerKm: 300, averageRpe: 5.5 },
+        { weekStart: "2026-11-02", isCurrentWeek: false, volumeMeters: 20000, completedSessionsCount: 3, averagePaceSecondsPerKm: 295, averageRpe: 6.0 },
+        { weekStart: "2026-11-09", isCurrentWeek: false, volumeMeters: 22000, completedSessionsCount: 3, averagePaceSecondsPerKm: 290, averageRpe: 6.5 },
+        { weekStart: "2026-11-16", isCurrentWeek: false, volumeMeters: 24000, completedSessionsCount: 3, averagePaceSecondsPerKm: 285, averageRpe: 6.2 },
+        { weekStart: "2026-11-23", isCurrentWeek: true, volumeMeters: 31200, completedSessionsCount: 4, averagePaceSecondsPerKm: 280, averageRpe: 7.4 },
+      ];
+
+      vi.mocked(getDashboardPageData).mockResolvedValue({
+        status: "athlete",
+        clubs: [club],
+        activeClub: club,
+        filters: { mode: "preset", weeks: 6 },
+        filterError: null,
+        role: "athlete",
+        orgId: club.id,
+        athleteId: "ath-ssr-1",
+        hasHealthConsent: true,
+        evolution: {
+          weeks,
+          currentWeek: { ...weeks[5] },
+          weeklyFrequency: 2.8,
+          volumeTrend: {
+            currentWeekMeters: 31200,
+            previousWeekMeters: 24000,
+            deltaPercent: 30,
+            volumeAlertTriggered: true,
+          },
+          summary: {
+            totalVolumeMeters: 130200,
+            totalCompletedSessions: 17,
+            averagePaceSecondsPerKm: 291,
+            averageRpe: 6.2,
+          },
+          bySessionType: [
+            {
+              sessionType: "rodaje",
+              volumeMeters: 90000,
+              completedSessionsCount: 11,
+              sharePercent: 69.1,
+            },
+            {
+              sessionType: "intervalos",
+              volumeMeters: 40200,
+              completedSessionsCount: 6,
+              sharePercent: 30.9,
+            },
+          ],
         },
-      },
-    });
+      });
 
-    const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
+      const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain("Retiro Trail");
-    expect(html).toContain("31,2 km");
-    expect(html).toContain("Volume Alert");
-    expect(html).toContain("+30%");
-    expect(html).toContain("RPE 7");
-    expect(html).toContain("Evolución de volumen (6 semanas)");
-    expect(html).toContain("Detalle semanal");
+      expect(html).toContain("Retiro Trail");
+      expect(html).toContain("31,2 km");
+      expect(html).toContain("Volume Alert");
+      expect(html).toContain("+30%");
+      expect(html).toContain("RPE 7");
+      expect(html).toContain("Evolución de volumen (6 semanas)");
+      expect(html).toContain("Ritmo medio y RPE semanal");
+      expect(html).toContain("Distribución por tipo de sesión");
+      expect(html).toContain("Detalle semanal");
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   it("/dashboard renders Manager Athlete selector, KPIs, Volume Alert, RPE, and 6-week evolution on the server", async () => {
@@ -297,18 +331,20 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
       hasHealthConsent: false,
     };
     const weeks = [
-      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: 5.0 },
-      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: 5.5 },
-      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: 6.0 },
-      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: 6.5 },
-      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: 6.2 },
-      { weekStart: "2026-11-23", volumeMeters: 31200, completedSessionsCount: 4, averageRpe: 7.4 },
+      { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 15000, completedSessionsCount: 2, averagePaceSecondsPerKm: 310, averageRpe: 5.0 },
+      { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 18000, completedSessionsCount: 2, averagePaceSecondsPerKm: 300, averageRpe: 5.5 },
+      { weekStart: "2026-11-02", isCurrentWeek: false, volumeMeters: 20000, completedSessionsCount: 3, averagePaceSecondsPerKm: 295, averageRpe: 6.0 },
+      { weekStart: "2026-11-09", isCurrentWeek: false, volumeMeters: 22000, completedSessionsCount: 3, averagePaceSecondsPerKm: 290, averageRpe: 6.5 },
+      { weekStart: "2026-11-16", isCurrentWeek: false, volumeMeters: 24000, completedSessionsCount: 3, averagePaceSecondsPerKm: 285, averageRpe: 6.2 },
+      { weekStart: "2026-11-23", isCurrentWeek: true, volumeMeters: 31200, completedSessionsCount: 4, averagePaceSecondsPerKm: 280, averageRpe: 7.4 },
     ];
 
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "manager",
       clubs: [club],
       activeClub: club,
+      filters: { mode: "preset", weeks: 6 },
+      filterError: null,
       role: "manager",
       orgId: club.id,
       athletes: [athleteA, athleteB],
@@ -324,6 +360,20 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
           deltaPercent: 30,
           volumeAlertTriggered: true,
         },
+        summary: {
+          totalVolumeMeters: 130200,
+          totalCompletedSessions: 17,
+          averagePaceSecondsPerKm: 291,
+          averageRpe: 6.2,
+        },
+        bySessionType: [
+          {
+            sessionType: "rodaje",
+            volumeMeters: 130200,
+            completedSessionsCount: 17,
+            sharePercent: 100,
+          },
+        ],
       },
     });
 
@@ -337,66 +387,96 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("+30%");
     expect(html).toContain("RPE 7");
     expect(html).toContain("Evolución de volumen (6 semanas)");
+    expect(html).toContain("Ritmo medio y RPE semanal");
+    expect(html).toContain("Distribución por tipo de sesión");
     expect(html).toContain("Detalle semanal");
     expect(html).toContain("RPE medio");
   });
 
   it("/dashboard omits RPE and renders consent notice on the server for Manager when hasHealthConsent is false", async () => {
-    const club = {
-      id: "22222222-2222-4222-8222-222222222222",
-      name: "Retiro Trail",
-      role: "manager" as const,
-      timezone: "Europe/Madrid",
-    };
-    const athleteB = {
-      id: "ath-ssr-b",
-      nick: "Marco",
-      email: "marco@example.com",
-      label: "Marco (marco@example.com)",
-      hasHealthConsent: false,
-    };
-    const weeks = [
-      { weekStart: "2026-10-19", volumeMeters: 15000, completedSessionsCount: 2, averageRpe: null },
-      { weekStart: "2026-10-26", volumeMeters: 18000, completedSessionsCount: 2, averageRpe: null },
-      { weekStart: "2026-11-02", volumeMeters: 20000, completedSessionsCount: 3, averageRpe: null },
-      { weekStart: "2026-11-09", volumeMeters: 22000, completedSessionsCount: 3, averageRpe: null },
-      { weekStart: "2026-11-16", volumeMeters: 24000, completedSessionsCount: 3, averageRpe: null },
-      { weekStart: "2026-11-23", volumeMeters: 25200, completedSessionsCount: 4, averageRpe: null },
-    ];
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    vi.mocked(getDashboardPageData).mockResolvedValue({
-      status: "manager",
-      clubs: [club],
-      activeClub: club,
-      role: "manager",
-      orgId: club.id,
-      athletes: [athleteB],
-      selectedAthlete: athleteB,
-      hasHealthConsent: false,
-      evolution: {
-        weeks,
-        currentWeek: { ...weeks[5] },
-        weeklyFrequency: 2.7,
-        volumeTrend: {
-          currentWeekMeters: 25200,
-          previousWeekMeters: 24000,
-          deltaPercent: 5,
-          volumeAlertTriggered: false,
+    try {
+      const club = {
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Retiro Trail",
+        role: "manager" as const,
+        timezone: "Europe/Madrid",
+      };
+      const athleteB = {
+        id: "ath-ssr-b",
+        nick: "Marco",
+        email: "marco@example.com",
+        label: "Marco (marco@example.com)",
+        hasHealthConsent: false,
+      };
+      const weeks = [
+        { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 15000, completedSessionsCount: 2, averagePaceSecondsPerKm: 310, averageRpe: null },
+        { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 18000, completedSessionsCount: 2, averagePaceSecondsPerKm: 300, averageRpe: null },
+        { weekStart: "2026-11-02", isCurrentWeek: false, volumeMeters: 20000, completedSessionsCount: 3, averagePaceSecondsPerKm: 295, averageRpe: null },
+        { weekStart: "2026-11-09", isCurrentWeek: false, volumeMeters: 22000, completedSessionsCount: 3, averagePaceSecondsPerKm: 290, averageRpe: null },
+        { weekStart: "2026-11-16", isCurrentWeek: false, volumeMeters: 24000, completedSessionsCount: 3, averagePaceSecondsPerKm: 285, averageRpe: null },
+        { weekStart: "2026-11-23", isCurrentWeek: true, volumeMeters: 25200, completedSessionsCount: 4, averagePaceSecondsPerKm: 280, averageRpe: null },
+      ];
+
+      vi.mocked(getDashboardPageData).mockResolvedValue({
+        status: "manager",
+        clubs: [club],
+        activeClub: club,
+        filters: { mode: "preset", weeks: 6 },
+        filterError: null,
+        role: "manager",
+        orgId: club.id,
+        athletes: [athleteB],
+        selectedAthlete: athleteB,
+        hasHealthConsent: false,
+        evolution: {
+          weeks,
+          currentWeek: { ...weeks[5] },
+          weeklyFrequency: 2.7,
+          volumeTrend: {
+            currentWeekMeters: 25200,
+            previousWeekMeters: 24000,
+            deltaPercent: 5,
+            volumeAlertTriggered: false,
+          },
+          summary: {
+            totalVolumeMeters: 124200,
+            totalCompletedSessions: 17,
+            averagePaceSecondsPerKm: 291,
+            averageRpe: null,
+          },
+          bySessionType: [
+            {
+              sessionType: "rodaje",
+              volumeMeters: 124200,
+              completedSessionsCount: 17,
+              sharePercent: 100,
+            },
+          ],
         },
-      },
-    });
+      });
 
-    const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
+      const html = serverHtml(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain("Retiro Trail");
-    expect(html).toContain("Marco (marco@example.com)");
-    expect(html).toContain("25,2 km");
-    expect(html).toContain("Sin consentimiento de salud");
-    expect(html).toContain("no ha activado el consentimiento de salud");
-    expect(html).toContain("Evolución de volumen (6 semanas)");
-    expect(html).toContain("Detalle semanal");
-    expect(html).not.toMatch(/RPE \d/);
-    expect(html).not.toContain("RPE medio</th>");
+      expect(html).toContain("Retiro Trail");
+      expect(html).toContain("Marco (marco@example.com)");
+      expect(html).toContain("25,2 km");
+      expect(html).toContain("Sin consentimiento de salud");
+      expect(html).toContain("no ha activado el consentimiento de salud");
+      expect(html).toContain("Evolución de volumen (6 semanas)");
+      expect(html).toContain("Ritmo medio semanal");
+      expect(html).toContain("Distribución por tipo de sesión");
+      expect(html).toContain("Detalle semanal");
+      expect(html).not.toMatch(/RPE \d/);
+      expect(html).not.toContain("RPE medio</th>");
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   it("/club renders active club header, groups, members, and resources on the server", async () => {

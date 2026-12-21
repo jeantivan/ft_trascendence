@@ -38,6 +38,27 @@ describe("buildManagerDashboardHref", () => {
       "/dashboard?orgId=org%201%2Fa&athleteId=ath%262%3Db",
     );
   });
+
+  it("preserves active filters when building manager dashboard href", () => {
+    expect(
+      buildManagerDashboardHref("org-1", "ath-2", {
+        mode: "preset",
+        weeks: 12,
+        sessionType: "intervalos",
+      }),
+    ).toBe("/dashboard?orgId=org-1&athleteId=ath-2&weeks=12&sessionType=intervalos");
+
+    expect(
+      buildManagerDashboardHref("org-1", "ath-2", {
+        mode: "custom",
+        from: "2026-10-01",
+        to: "2026-11-01",
+        sessionType: "rodaje",
+      }),
+    ).toBe(
+      "/dashboard?orgId=org-1&athleteId=ath-2&from=2026-10-01&to=2026-11-01&sessionType=rodaje",
+    );
+  });
 });
 
 describe("AthleteSelector", () => {
@@ -79,6 +100,25 @@ describe("AthleteSelector", () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith(
       `/dashboard?orgId=org-1&athleteId=${ATHLETE_B.id}`,
+    );
+  });
+
+  it("preserves active filters when switching athlete", () => {
+    render(
+      <AthleteSelector
+        orgId="org-1"
+        athletes={[ATHLETE_A, ATHLETE_B]}
+        selectedAthleteId={ATHLETE_A.id}
+        filters={{ mode: "custom", from: "2026-10-05", to: "2026-11-08", sessionType: "cuestas" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Atleta"), {
+      target: { value: ATHLETE_B.id },
+    });
+
+    expect(push).toHaveBeenCalledWith(
+      `/dashboard?orgId=org-1&athleteId=${ATHLETE_B.id}&from=2026-10-05&to=2026-11-08&sessionType=cuestas`,
     );
   });
 

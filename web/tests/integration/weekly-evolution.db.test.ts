@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PrismaClient, type SessionOrigin } from "@/generated/prisma/client";
+import { PrismaClient, SessionType, type SessionOrigin } from "@/generated/prisma/client";
 import { calculateVolumeTrend } from "@/lib/analytics/volume-trend";
 import { getAthleteWeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import { seededRandom } from "../../prisma/seed/random";
@@ -14,7 +14,7 @@ const url = process.env.DATABASE_URL_TEST;
 const ATHLETE_ID = "36300000-0000-4000-8000-000000000001";
 const OTHER_ATHLETE_ID = "36300000-0000-4000-8000-000000000002";
 
-describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, () => {
+describe("Integration: getAthleteWeeklyEvolution (#363, #439)", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   let orgId: string;
@@ -35,8 +35,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       athleteId?: string;
       completed?: boolean;
       distanceM?: number | null;
+      durationS?: number | null;
       rpe?: number | null;
       origin?: SessionOrigin;
+      sessionType?: SessionType;
       groupId?: string | null;
     } = {},
   ) {
@@ -46,7 +48,7 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       data: {
         orgId: options.inOrgId ?? orgId,
         origin,
-        sessionType: "rodaje",
+        sessionType: options.sessionType ?? SessionType.rodaje,
         scheduledAt: new Date(performedAt),
         athleteId: origin === "template" ? null : athleteId,
         groupId: origin === "template" ? (options.groupId ?? null) : null,
@@ -59,6 +61,7 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
         completed: options.completed ?? true,
         rpe: options.rpe === undefined ? 5 : options.rpe,
         distanceM: options.distanceM === undefined ? 5000 : options.distanceM,
+        durationS: options.durationS === undefined ? null : options.durationS,
         performedAt: new Date(performedAt),
       },
     });
@@ -95,17 +98,19 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     });
 
     expect(evolution.weeks).toEqual([
-      { weekStart: "2026-09-28", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-05", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-12", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-19", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-26", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-11-02", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
+      { weekStart: "2026-09-28", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-05", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-12", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-11-02", isCurrentWeek: true, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
     ]);
     expect(evolution.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 0,
       completedSessionsCount: 0,
+      averagePaceSecondsPerKm: null,
       averageRpe: null,
     });
     expect(evolution.weeklyFrequency).toBe(0);
@@ -115,6 +120,13 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       deltaPercent: null,
       volumeAlertTriggered: false,
     });
+    expect(evolution.summary).toEqual({
+      totalVolumeMeters: 0,
+      totalCompletedSessions: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    });
+    expect(evolution.bySessionType).toEqual([]);
   });
 
   it("splits weeks at Monday 00:00 in organization.timezone across autumn and spring DST transitions", async () => {
@@ -141,12 +153,12 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     });
 
     expect(autumn.weeks).toEqual([
-      { weekStart: "2026-09-28", volumeMeters: 1000, completedSessionsCount: 1, averageRpe: 4 },
-      { weekStart: "2026-10-05", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-12", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
-      { weekStart: "2026-10-19", volumeMeters: 2500, completedSessionsCount: 2, averageRpe: 6 },
-      { weekStart: "2026-10-26", volumeMeters: 3000, completedSessionsCount: 1, averageRpe: 6 },
-      { weekStart: "2026-11-02", volumeMeters: 0, completedSessionsCount: 0, averageRpe: null },
+      { weekStart: "2026-09-28", isCurrentWeek: false, volumeMeters: 1000, completedSessionsCount: 1, averagePaceSecondsPerKm: null, averageRpe: 4 },
+      { weekStart: "2026-10-05", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-12", isCurrentWeek: false, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
+      { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 2500, completedSessionsCount: 2, averagePaceSecondsPerKm: null, averageRpe: 6 },
+      { weekStart: "2026-10-26", isCurrentWeek: false, volumeMeters: 3000, completedSessionsCount: 1, averagePaceSecondsPerKm: null, averageRpe: 6 },
+      { weekStart: "2026-11-02", isCurrentWeek: true, volumeMeters: 0, completedSessionsCount: 0, averagePaceSecondsPerKm: null, averageRpe: null },
     ]);
 
     // Spring DST (Europe/Madrid): Sunday 29 Mar 2026 -> week 2026-03-23 lasts 167h.
@@ -164,14 +176,18 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(spring.weeks[4]).toEqual({
       weekStart: "2026-03-23",
+      isCurrentWeek: false,
       volumeMeters: 4000,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: 5,
     });
     expect(spring.weeks[5]).toEqual({
       weekStart: "2026-03-30",
+      isCurrentWeek: true,
       volumeMeters: 4500,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: 7,
     });
     expect(spring.volumeTrend.volumeAlertTriggered).toBe(true);
@@ -194,14 +210,18 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(evolution.weeks[4]).toEqual({
       weekStart: "2026-10-05",
+      isCurrentWeek: false,
       volumeMeters: 6000,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: 5,
     });
     expect(evolution.weeks[5]).toEqual({
       weekStart: "2026-10-12",
+      isCurrentWeek: true,
       volumeMeters: 7000,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: 7,
     });
   });
@@ -228,8 +248,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(evolution.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 9000,
       completedSessionsCount: 3,
+      averagePaceSecondsPerKm: null,
       averageRpe: 6,
     });
     expect(evolution.weeklyFrequency).toBe(0.5);
@@ -237,11 +259,11 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
   it("excludes completed:false from volume, completed count and averageRpe, and ignores null/zero/negative distances", async () => {
     // Incomplete with RPE: the app does not allow it (#142), but a direct write still can
-    await logSession("2026-11-02T09:00:00.000Z", { completed: false, distanceM: 8000, rpe: 8 });
-    await logSession("2026-11-02T15:00:00.000Z", { completed: true, distanceM: null, rpe: null });
-    await logSession("2026-11-03T09:00:00.000Z", { completed: true, distanceM: 0, rpe: 4 });
-    await logSession("2026-11-03T15:00:00.000Z", { completed: true, distanceM: -1000, rpe: null });
-    await logSession("2026-11-04T09:00:00.000Z", { completed: true, distanceM: 6000, rpe: 6 });
+    await logSession("2026-11-02T09:00:00.000Z", { completed: false, distanceM: 8000, durationS: 2000, rpe: 8 });
+    await logSession("2026-11-02T15:00:00.000Z", { completed: true, distanceM: null, durationS: 1000, rpe: null });
+    await logSession("2026-11-03T09:00:00.000Z", { completed: true, distanceM: 0, durationS: 600, rpe: 4 });
+    await logSession("2026-11-03T15:00:00.000Z", { completed: true, distanceM: -1000, durationS: 300, rpe: null });
+    await logSession("2026-11-04T09:00:00.000Z", { completed: true, distanceM: 6000, durationS: 1800, rpe: 6 });
 
     const withRpe = await getAthleteWeeklyEvolution({
       athleteId: ATHLETE_ID,
@@ -252,10 +274,13 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     });
 
     // RPE of completed logs: 4, 6 -> mean 5 (the 8 of the incomplete log does not count)
+    // Pace of completed logs: 1800s / 6km = 300 s/km
     expect(withRpe.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 6000,
       completedSessionsCount: 4,
+      averagePaceSecondsPerKm: 300,
       averageRpe: 5,
     });
 
@@ -269,8 +294,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(withoutRpe.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 6000,
       completedSessionsCount: 4,
+      averagePaceSecondsPerKm: 300,
       averageRpe: null,
     });
     expect(withoutRpe.weeks.every((w) => w.averageRpe === null)).toBe(true);
@@ -289,8 +316,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(evolution.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 5000,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: null,
     });
   });
@@ -367,8 +396,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
 
     expect(evolution.currentWeek).toEqual({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 10500,
       completedSessionsCount: 1,
+      averagePaceSecondsPerKm: null,
       averageRpe: 7,
     });
   });
@@ -424,26 +455,34 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     const expectedTrend = await calculateVolumeTrend(ATHLETE_ID, referenceDate, orgId, db);
 
     const athleteLogs = history.logs.filter((log) => log.athleteId === ATHLETE_ID);
-    const expectedWeeks = handWrittenWeeks.map((window) => {
+    const expectedWeeks = handWrittenWeeks.map((window, index) => {
       const inWeek = athleteLogs.filter(
         (log) => log.performedAt >= window.start && log.performedAt < window.end,
       );
       const completed = inWeek.filter((log) => log.completed);
       const volumeMeters = completed.reduce((sum, log) => sum + (log.distanceM > 0 ? log.distanceM : 0), 0);
-      // Only completed logs carry RPE (#142)
+      let paceDist = 0;
+      let paceDur = 0;
       let rpeSum = 0;
       let rpeCount = 0;
       for (const log of completed) {
+        if (log.distanceM > 0 && log.durationS > 0) {
+          paceDist += log.distanceM;
+          paceDur += log.durationS;
+        }
         if (log.rpe !== null) {
           rpeSum += log.rpe;
           rpeCount++;
         }
       }
+      const averagePaceSecondsPerKm = paceDist > 0 ? Math.round((paceDur * 1000) / paceDist) : null;
       const averageRpe = rpeCount > 0 ? rpeSum / rpeCount : null;
       return {
         weekStart: window.weekStart,
+        isCurrentWeek: index === 5,
         volumeMeters,
         completedSessionsCount: completed.length,
+        averagePaceSecondsPerKm,
         averageRpe,
       };
     });
@@ -456,8 +495,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     expect(withRpe.weeks).toHaveLength(6);
     for (let i = 0; i < 6; i++) {
       expect(withRpe.weeks[i].weekStart).toBe(expectedWeeks[i].weekStart);
+      expect(withRpe.weeks[i].isCurrentWeek).toBe(expectedWeeks[i].isCurrentWeek);
       expect(withRpe.weeks[i].volumeMeters).toBe(expectedWeeks[i].volumeMeters);
       expect(withRpe.weeks[i].completedSessionsCount).toBe(expectedWeeks[i].completedSessionsCount);
+      expect(withRpe.weeks[i].averagePaceSecondsPerKm).toBe(expectedWeeks[i].averagePaceSecondsPerKm);
       const expectedRpe = expectedWeeks[i].averageRpe;
       if (expectedRpe === null) {
         expect(withRpe.weeks[i].averageRpe).toBeNull();
@@ -466,8 +507,10 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
       }
       expect(withoutRpe.weeks[i]).toEqual({
         weekStart: expectedWeeks[i].weekStart,
+        isCurrentWeek: expectedWeeks[i].isCurrentWeek,
         volumeMeters: expectedWeeks[i].volumeMeters,
         completedSessionsCount: expectedWeeks[i].completedSessionsCount,
+        averagePaceSecondsPerKm: expectedWeeks[i].averagePaceSecondsPerKm,
         averageRpe: null,
       });
     }
@@ -476,6 +519,110 @@ describe("Integration: getAthleteWeeklyEvolution (#363)", { timeout: 30_000 }, (
     expect(withRpe.weeklyFrequency).toBeCloseTo(totalCompleted / 6, 10);
     expect(withRpe.volumeTrend).toStrictEqual(expectedTrend);
     expect(withoutRpe.volumeTrend).toStrictEqual(expectedTrend);
+    expect(withoutRpe.summary.averageRpe).toBeNull();
+    expect(withoutRpe.summary.averagePaceSecondsPerKm).toBe(withRpe.summary.averagePaceSecondsPerKm);
+    expect(withoutRpe.bySessionType).toEqual(withRpe.bySessionType);
+  });
+
+  it("supports preset 4/12 weeks, custom [from, to], 1-week range, sessionType filter, weighted pace, and bySessionType", async () => {
+    const ref = new Date("2026-11-04T12:00:00.000Z");
+
+    await logSession("2026-08-20T10:00:00.000Z", {
+      sessionType: SessionType.tirada_larga,
+      distanceM: 20000,
+      durationS: 7000,
+      rpe: 7,
+    });
+    await logSession("2026-10-14T10:00:00.000Z", {
+      sessionType: SessionType.intervalos,
+      distanceM: 8000,
+      durationS: 2000,
+      rpe: 8,
+    });
+    await logSession("2026-11-03T10:00:00.000Z", {
+      sessionType: SessionType.rodaje,
+      distanceM: 10000,
+      durationS: 3000,
+      rpe: 5,
+    });
+    await logSession("2026-11-04T10:00:00.000Z", {
+      sessionType: SessionType.intervalos,
+      distanceM: 4000,
+      durationS: 1000,
+      rpe: 9,
+    });
+
+    // 12-week preset captures August tirada_larga + October/November sessions
+    const twelve = await getAthleteWeeklyEvolution({
+      athleteId: ATHLETE_ID,
+      orgId,
+      referenceDate: ref,
+      includeRpe: false,
+      range: { mode: "preset", weeks: 12 },
+      db,
+    });
+    expect(twelve.weeks).toHaveLength(12);
+    expect(twelve.weeks[11].isCurrentWeek).toBe(true);
+    expect(twelve.summary).toEqual({
+      totalVolumeMeters: 42000,
+      totalCompletedSessions: 4,
+      // (7000 + 2000 + 3000 + 1000) * 1000 / 42000 = 310 s/km
+      averagePaceSecondsPerKm: 310,
+      averageRpe: null,
+    });
+    expect(twelve.bySessionType).toEqual([
+      { sessionType: SessionType.rodaje, volumeMeters: 10000, completedSessionsCount: 1, sharePercent: (10000 / 42000) * 100 },
+      { sessionType: SessionType.intervalos, volumeMeters: 12000, completedSessionsCount: 2, sharePercent: (12000 / 42000) * 100 },
+      { sessionType: SessionType.tirada_larga, volumeMeters: 20000, completedSessionsCount: 1, sharePercent: (20000 / 42000) * 100 },
+    ]);
+
+    // 4-week preset with sessionType filter
+    const filteredFour = await getAthleteWeeklyEvolution({
+      athleteId: ATHLETE_ID,
+      orgId,
+      referenceDate: ref,
+      includeRpe: true,
+      range: { mode: "preset", weeks: 4 },
+      sessionType: SessionType.intervalos,
+      db,
+    });
+    expect(filteredFour.weeks).toHaveLength(4);
+    expect(filteredFour.weeklyFrequency).toBe(2 / 4);
+    expect(filteredFour.summary).toEqual({
+      totalVolumeMeters: 12000,
+      totalCompletedSessions: 2,
+      averagePaceSecondsPerKm: 250,
+      averageRpe: 8.5,
+    });
+    expect(filteredFour.bySessionType).toEqual([
+      { sessionType: SessionType.intervalos, volumeMeters: 12000, completedSessionsCount: 2, sharePercent: 100 },
+    ]);
+
+    // 1-week historical custom range (2026-10-12) -> isCurrentWeek: false, deltaPercent: null
+    const singleCustom = await getAthleteWeeklyEvolution({
+      athleteId: ATHLETE_ID,
+      orgId,
+      referenceDate: ref,
+      includeRpe: true,
+      range: { mode: "custom", from: "2026-10-13", to: "2026-10-16" },
+      db,
+    });
+    expect(singleCustom.weeks).toEqual([
+      {
+        weekStart: "2026-10-12",
+        isCurrentWeek: false,
+        volumeMeters: 8000,
+        completedSessionsCount: 1,
+        averagePaceSecondsPerKm: 250,
+        averageRpe: 8,
+      },
+    ]);
+    expect(singleCustom.volumeTrend).toEqual({
+      currentWeekMeters: 8000,
+      previousWeekMeters: 0,
+      deltaPercent: null,
+      volumeAlertTriggered: false,
+    });
   });
 
   it("throws Invalid date, missing club, and invalid timezone errors without leaking Athlete data", async () => {

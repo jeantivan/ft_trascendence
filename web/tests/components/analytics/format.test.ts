@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatAnalyticsPeriodLabel,
   formatAverageRpe,
   formatDeltaPercent,
+  formatPaceAxisTick,
+  formatPaceOrDash,
+  formatVolumeChartHeading,
   formatVolumeKm,
   formatVolumeKmNumber,
   formatWeeklyFrequency,
@@ -110,6 +114,67 @@ describe("analytics format helpers", () => {
       expect(formatWeekRangeLabel("2026-11-02")).toBe("2 nov – 8 nov");
       expect(formatWeekRangeLabel("2026-11-30")).toBe("30 nov – 6 dic");
       expect(formatWeekRangeLabel("2025-12-29")).toBe("29 dic – 4 ene");
+    });
+  });
+
+  describe("formatPaceOrDash", () => {
+    it("returns em dash when pace is null or out of display bounds", () => {
+      expect(formatPaceOrDash(null)).toBe("—");
+      expect(formatPaceOrDash(0)).toBe("—");
+      expect(formatPaceOrDash(-10)).toBe("—");
+      expect(formatPaceOrDash(6000)).toBe("—");
+      expect(formatPaceOrDash(Number.NaN)).toBe("—");
+    });
+
+    it("formats valid pace in seconds/km as m:ss /km", () => {
+      expect(formatPaceOrDash(300)).toBe("5:00 /km");
+      expect(formatPaceOrDash(275)).toBe("4:35 /km");
+      expect(formatPaceOrDash(275.4)).toBe("4:35 /km");
+    });
+  });
+
+  describe("formatPaceAxisTick", () => {
+    it("returns empty string for out-of-range or non-finite Recharts auto-ticks", () => {
+      expect(formatPaceAxisTick(0)).toBe("");
+      expect(formatPaceAxisTick(0.4)).toBe("");
+      expect(formatPaceAxisTick(-5)).toBe("");
+      expect(formatPaceAxisTick(6000)).toBe("");
+      expect(formatPaceAxisTick(Number.NaN)).toBe("");
+    });
+
+    it("rounds floating auto-ticks and formats as m:ss", () => {
+      expect(formatPaceAxisTick(299.6)).toBe("5:00");
+      expect(formatPaceAxisTick(275)).toBe("4:35");
+    });
+  });
+
+  describe("formatAnalyticsPeriodLabel", () => {
+    it("formats preset and custom period labels", () => {
+      expect(formatAnalyticsPeriodLabel({ mode: "preset", weeks: 6 })).toBe("Últimas 6 semanas");
+      expect(formatAnalyticsPeriodLabel({ mode: "preset", weeks: 12 })).toBe("Últimas 12 semanas");
+      expect(
+        formatAnalyticsPeriodLabel({
+          mode: "custom",
+          from: "2026-10-05",
+          to: "2026-11-08",
+        }),
+      ).toBe("5 oct – 8 nov");
+    });
+  });
+
+  describe("formatVolumeChartHeading", () => {
+    it("keeps 6-week default heading and adapts for presets and custom ranges", () => {
+      expect(formatVolumeChartHeading(6)).toBe("Evolución de volumen (6 semanas)");
+      expect(formatVolumeChartHeading(12, { mode: "preset", weeks: 12 })).toBe(
+        "Evolución de volumen (12 semanas)",
+      );
+      expect(
+        formatVolumeChartHeading(5, {
+          mode: "custom",
+          from: "2026-10-05",
+          to: "2026-11-08",
+        }),
+      ).toBe("Evolución de volumen (5 oct – 8 nov)");
     });
   });
 });

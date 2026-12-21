@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { SessionType } from "@/generated/prisma/enums";
 import {
   getClubDashboardMetrics,
   getDashboardPageData,
   type DashboardQueriesDeps,
 } from "@/lib/analytics/dashboard-queries";
+import { INVALID_DASHBOARD_FILTERS_MESSAGE } from "@/lib/analytics/filters";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 
@@ -82,8 +84,10 @@ function makeEmptyEvolution(): WeeklyEvolution {
     "2026-11-02",
   ].map((weekStart) => ({
     weekStart,
+    isCurrentWeek: weekStart === "2026-11-02",
     volumeMeters: 0,
     completedSessionsCount: 0,
+    averagePaceSecondsPerKm: null,
     averageRpe: null,
   }));
 
@@ -97,6 +101,13 @@ function makeEmptyEvolution(): WeeklyEvolution {
       deltaPercent: null,
       volumeAlertTriggered: false,
     },
+    summary: {
+      totalVolumeMeters: 0,
+      totalCompletedSessions: 0,
+      averagePaceSecondsPerKm: null,
+      averageRpe: null,
+    },
+    bySessionType: [],
   };
 }
 
@@ -104,14 +115,18 @@ function makeEvolutionWithRpe(): WeeklyEvolution {
   const evolution = makeEmptyEvolution();
   evolution.weeks[3] = {
     weekStart: "2026-10-19",
+    isCurrentWeek: false,
     volumeMeters: 12000,
     completedSessionsCount: 2,
+    averagePaceSecondsPerKm: 280,
     averageRpe: 6.5,
   };
   evolution.weeks[5] = {
     weekStart: "2026-11-02",
+    isCurrentWeek: true,
     volumeMeters: 15000,
     completedSessionsCount: 3,
+    averagePaceSecondsPerKm: 270,
     averageRpe: 7,
   };
   evolution.currentWeek = { ...evolution.weeks[5] };
@@ -122,6 +137,20 @@ function makeEvolutionWithRpe(): WeeklyEvolution {
     deltaPercent: null,
     volumeAlertTriggered: false,
   };
+  evolution.summary = {
+    totalVolumeMeters: 27000,
+    totalCompletedSessions: 5,
+    averagePaceSecondsPerKm: 274,
+    averageRpe: 6.8,
+  };
+  evolution.bySessionType = [
+    {
+      sessionType: SessionType.rodaje,
+      volumeMeters: 27000,
+      completedSessionsCount: 5,
+      sharePercent: 100,
+    },
+  ];
   return evolution;
 }
 
@@ -360,6 +389,7 @@ describe("dashboard-queries", () => {
         orgId: CLUB_A.id,
         referenceDate: REFERENCE_DATE,
         includeRpe: true,
+        range: { mode: "preset", weeks: 6 },
         db: f.db,
       });
       expect(f.recordAudit).not.toHaveBeenCalled();
@@ -370,6 +400,8 @@ describe("dashboard-queries", () => {
           { id: CLUB_B.id, name: CLUB_B.name, role: "manager", timezone: CLUB_B.timezone },
         ],
         activeClub: { id: CLUB_A.id, name: CLUB_A.name, role: "athlete", timezone: CLUB_A.timezone },
+        filters: { mode: "preset", weeks: 6 },
+        filterError: null,
         role: "athlete",
         orgId: CLUB_A.id,
         athleteId: ATHLETE_USER.id,
@@ -397,6 +429,7 @@ describe("dashboard-queries", () => {
         orgId: CLUB_A.id,
         referenceDate: REFERENCE_DATE,
         includeRpe: false,
+        range: { mode: "preset", weeks: 6 },
         db: f.db,
       });
       expect(f.recordAudit).not.toHaveBeenCalled();
@@ -520,6 +553,7 @@ describe("dashboard-queries", () => {
         orgId: CLUB_A.id,
         referenceDate: REFERENCE_DATE,
         includeRpe: true,
+        range: { mode: "preset", weeks: 6 },
         db: f.tx,
       });
       expect(f.recordAudit).toHaveBeenCalledTimes(1);
@@ -553,6 +587,8 @@ describe("dashboard-queries", () => {
         status: "manager",
         clubs: [{ id: CLUB_A.id, name: CLUB_A.name, role: "manager", timezone: CLUB_A.timezone }],
         activeClub: { id: CLUB_A.id, name: CLUB_A.name, role: "manager", timezone: CLUB_A.timezone },
+        filters: { mode: "preset", weeks: 6 },
+        filterError: null,
         role: "manager",
         orgId: CLUB_A.id,
         athletes: expectedAthletes,
@@ -621,6 +657,7 @@ describe("dashboard-queries", () => {
         orgId: CLUB_A.id,
         referenceDate: REFERENCE_DATE,
         includeRpe: false,
+        range: { mode: "preset", weeks: 6 },
         db: f.tx,
       });
       expect(f.recordAudit).not.toHaveBeenCalled();
@@ -663,6 +700,7 @@ describe("dashboard-queries", () => {
         orgId: CLUB_A.id,
         referenceDate: REFERENCE_DATE,
         includeRpe: true,
+        range: { mode: "preset", weeks: 6 },
         db: f.tx,
       });
       expect(f.recordAudit).not.toHaveBeenCalled();
@@ -747,6 +785,127 @@ describe("dashboard-queries", () => {
       expect(f.membershipFindMany).not.toHaveBeenCalled();
       expect(f.getAthleteWeeklyEvolution).not.toHaveBeenCalled();
       expect(f.recordAudit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Analytics filters and invalid URL param handling", () => {
+    it("passes preset weeks, custom [from, to], and sessionType through getDashboardPageData and getClubDashboardMetrics", async () => {
+      const f = createFakeDeps();
+      const evolution = makeEvolutionWithRpe();
+      f.requireAuth.mockResolvedValue(ATHLETE_USER);
+      f.membershipFindMany.mockResolvedValue([
+        {
+          orgId: CLUB_A.id,
+          role: "athlete",
+          organization: { name: CLUB_A.name, timezone: CLUB_A.timezone },
+        },
+      ]);
+      f.requireOrgRole.mockResolvedValue({ user: ATHLETE_USER, role: "athlete" });
+      f.userFindUnique.mockResolvedValue({ healthConsentAt: new Date("2026-10-01T10:00:00Z") });
+      f.getAthleteWeeklyEvolution.mockResolvedValue(evolution);
+
+      const pageResult = await getDashboardPageData(
+        {
+          weeks: "4",
+          from: "2026-09-01",
+          to: "2026-10-15",
+          sessionType: "intervalos",
+          referenceDate: REFERENCE_DATE,
+        },
+        f.deps,
+      );
+
+      expect(f.getAthleteWeeklyEvolution).toHaveBeenCalledWith({
+        athleteId: ATHLETE_USER.id,
+        orgId: CLUB_A.id,
+        referenceDate: REFERENCE_DATE,
+        includeRpe: true,
+        range: { mode: "custom", from: "2026-09-01", to: "2026-10-15" },
+        sessionType: SessionType.intervalos,
+        db: f.db,
+      });
+      expect(pageResult).toMatchObject({
+        status: "athlete",
+        filters: {
+          mode: "custom",
+          from: "2026-09-01",
+          to: "2026-10-15",
+          sessionType: SessionType.intervalos,
+        },
+        filterError: null,
+      });
+
+      await getClubDashboardMetrics(
+        CLUB_A.id,
+        {
+          filters: { mode: "preset", weeks: 12, sessionType: SessionType.cuestas },
+          referenceDate: REFERENCE_DATE,
+        },
+        f.deps,
+      );
+
+      expect(f.getAthleteWeeklyEvolution).toHaveBeenLastCalledWith({
+        athleteId: ATHLETE_USER.id,
+        orgId: CLUB_A.id,
+        referenceDate: REFERENCE_DATE,
+        includeRpe: true,
+        range: { mode: "preset", weeks: 12 },
+        sessionType: SessionType.cuestas,
+        db: f.db,
+      });
+    });
+
+    it("normalizes invalid URL filter params without throwing 500 and surfaces filterError", async () => {
+      const f = createFakeDeps();
+      const evolution = makeEvolutionWithRpe();
+      f.requireAuth.mockResolvedValue(MANAGER_USER);
+      f.membershipFindMany
+        .mockResolvedValueOnce([
+          {
+            orgId: CLUB_A.id,
+            role: "manager",
+            organization: { name: CLUB_A.name, timezone: CLUB_A.timezone },
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            user: {
+              id: ATHLETE_USER.id,
+              nick: ATHLETE_USER.nick,
+              email: ATHLETE_USER.email,
+              healthConsentAt: new Date("2026-10-01T10:00:00Z"),
+            },
+          },
+        ]);
+      f.requireOrgRole.mockResolvedValue({ user: MANAGER_USER, role: "manager" });
+      f.membershipFindUnique.mockResolvedValueOnce({ role: "manager" });
+      f.getAthleteWeeklyEvolution.mockResolvedValue(evolution);
+
+      const result = await getDashboardPageData(
+        {
+          weeks: "99",
+          from: "2026-10-20",
+          to: "2026-10-01",
+          sessionType: "maraton",
+          referenceDate: REFERENCE_DATE,
+        },
+        f.deps,
+      );
+
+      expect(f.getAthleteWeeklyEvolution).toHaveBeenCalledWith({
+        athleteId: ATHLETE_USER.id,
+        orgId: CLUB_A.id,
+        referenceDate: REFERENCE_DATE,
+        includeRpe: true,
+        range: { mode: "preset", weeks: 6 },
+        db: f.tx,
+      });
+      expect(f.recordAudit).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        status: "manager",
+        filters: { mode: "preset", weeks: 6 },
+        filterError: INVALID_DASHBOARD_FILTERS_MESSAGE,
+      });
     });
   });
 });
