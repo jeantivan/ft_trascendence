@@ -266,6 +266,8 @@ describe("/dashboard page", () => {
     expect(screen.getByRole("heading", { name: /evolución de volumen \(6 semanas\)/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /ritmo medio y rpe semanal/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /distribución por tipo de sesión/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exportar CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeInTheDocument();
 
     const table = screen.getByRole("table");
     expect(within(table).getByRole("columnheader", { name: /ritmo medio/i })).toBeInTheDocument();

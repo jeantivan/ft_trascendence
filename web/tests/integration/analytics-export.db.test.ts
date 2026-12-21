@@ -445,35 +445,43 @@ describe("Integration: GET /api/analytics/export (#440)", { timeout: 30_000 }, (
     });
 
     const evolutionSpy = vi.fn(getAthleteWeeklyEvolution);
+    const findManySpy = vi.spyOn(db.sessionLog, "findMany");
     const spiedDeps: AnalyticsExportDeps = { ...deps, getAthleteWeeklyEvolution: evolutionSpy };
 
     signInAs(MANAGER_ID);
 
-    const csvRes = await handleAnalyticsExportRequest(
-      makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=csv`),
-      spiedDeps,
-    );
-    expect(csvRes.status).toBe(200);
-    const csvText = await csvRes.text();
-    expect(csvText).not.toContain("averageRpe");
-    expect(evolutionSpy).toHaveBeenCalledWith(expect.objectContaining({ includeRpe: false }));
+    try {
+      const csvRes = await handleAnalyticsExportRequest(
+        makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=csv`),
+        spiedDeps,
+      );
+      expect(csvRes.status).toBe(200);
+      const csvText = await csvRes.text();
+      expect(csvText).not.toContain("averageRpe");
+      expect(evolutionSpy).toHaveBeenCalledWith(expect.objectContaining({ includeRpe: false }));
+      expect(findManySpy).not.toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ rpe: true }) }),
+      );
 
-    const jsonRes = await handleAnalyticsExportRequest(
-      makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=json`),
-      spiedDeps,
-    );
-    expect(jsonRes.status).toBe(200);
-    const json = JSON.parse(await jsonRes.text()) as {
-      hasHealthConsent: boolean;
-      summary: Record<string, unknown>;
-      weeks: Array<Record<string, unknown>>;
-    };
-    expect(json.hasHealthConsent).toBe(false);
-    expect("averageRpe" in json.summary).toBe(false);
-    for (const week of json.weeks) {
-      expect("averageRpe" in week).toBe(false);
+      const jsonRes = await handleAnalyticsExportRequest(
+        makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=json`),
+        spiedDeps,
+      );
+      expect(jsonRes.status).toBe(200);
+      const json = JSON.parse(await jsonRes.text()) as {
+        hasHealthConsent: boolean;
+        summary: Record<string, unknown>;
+        weeks: Array<Record<string, unknown>>;
+      };
+      expect(json.hasHealthConsent).toBe(false);
+      expect("averageRpe" in json.summary).toBe(false);
+      for (const week of json.weeks) {
+        expect("averageRpe" in week).toBe(false);
+      }
+      expect(await countTestAuditRows()).toBe(0);
+    } finally {
+      findManySpy.mockRestore();
     }
-    expect(await countTestAuditRows()).toBe(0);
   });
 
   it("writes AuditLog only when Manager exports RPE logs with consent inside custom range", async () => {
@@ -547,6 +555,109 @@ describe("Integration: GET /api/analytics/export (#440)", { timeout: 30_000 }, (
       resource: "session_log",
       actor_role: "manager",
     });
+  });
+
+  it("selects the first club athlete by default when Manager omits athleteId", async () => {
+    await createUser({ id: MANAGER_ID, email: "440-mgr@example.test" });
+    await createUser({
+      id: ATHLETE_CONSENT_ID,
+      email: "440-first@example.test",
+      healthConsent: true,
+    });
+    await createUser({
+      id: ATHLETE_NO_CONSENT_ID,
+      email: "440-second@example.test",
+      healthConsent: false,
+    });
+    await createClub({
+      id: CLUB_A_ID,
+      name: "Club A",
+      members: [
+        { userId: MANAGER_ID, role: "manager" },
+        { userId: ATHLETE_CONSENT_ID, role: "athlete", joinedAt: new Date("2026-09-01T00:00:00Z") },
+        { userId: ATHLETE_NO_CONSENT_ID, role: "athlete", joinedAt: new Date("2026-09-10T00:00:00Z") },
+      ],
+    });
+    await logSession({
+      orgId: CLUB_A_ID,
+      athleteId: ATHLETE_CONSENT_ID,
+      performedAt: "2026-11-02T10:00:00.000Z",
+      distanceM: 9000,
+      durationS: 2700,
+      rpe: 6,
+    });
+    await logSession({
+      orgId: CLUB_A_ID,
+      athleteId: ATHLETE_NO_CONSENT_ID,
+      performedAt: "2026-11-02T10:00:00.000Z",
+      distanceM: 25000,
+      durationS: 7500,
+      rpe: 9,
+    });
+
+    signInAs(MANAGER_ID);
+    const res = await handleAnalyticsExportRequest(
+      makeRequest(`orgId=${CLUB_A_ID}&format=json&weeks=4`),
+      deps,
+    );
+    expect(res.status).toBe(200);
+    const payload = JSON.parse(await res.text()) as {
+      hasHealthConsent: boolean;
+      summary: { totalVolumeMeters: number; averageRpe: number };
+    };
+    expect(payload.hasHealthConsent).toBe(true);
+    expect(payload.summary.totalVolumeMeters).toBe(9000);
+    expect(payload.summary.averageRpe).toBe(6);
+
+    const auditRows = await db.auditLog.findMany({ where: { actorId: MANAGER_ID } });
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0].subjectId).toBe(ATHLETE_CONSENT_ID);
+  });
+
+  it("returns 404 if Manager is removed from club before transaction executes", async () => {
+    await createUser({ id: MANAGER_ID, email: "440-removed@example.test" });
+    await createUser({ id: ATHLETE_CONSENT_ID, email: "440-a@example.test", healthConsent: true });
+    await createClub({
+      id: CLUB_A_ID,
+      name: "Club A",
+      members: [
+        { userId: MANAGER_ID, role: "manager" },
+        { userId: ATHLETE_CONSENT_ID, role: "athlete" },
+      ],
+    });
+
+    const staleRoleDeps: AnalyticsExportDeps = {
+      ...deps,
+      requireApiOrgRole: async () => ({
+        user: {
+          id: MANAGER_ID,
+          email: "440-removed@example.test",
+          nick: null,
+          roleGlobal: "user",
+          avatarUrl: null,
+          avatarPath: null,
+          deletedAt: null,
+          blockedAt: null,
+          healthConsentAt: null,
+          healthConsentVersion: null,
+        } as Awaited<ReturnType<typeof getCurrentUserFn>> extends { ok: true; user: infer U }
+          ? U
+          : never,
+        role: "manager",
+      }),
+    };
+
+    await db.membership.delete({
+      where: { userId_orgId: { userId: MANAGER_ID, orgId: CLUB_A_ID } },
+    });
+
+    signInAs(MANAGER_ID);
+    const res = await handleAnalyticsExportRequest(
+      makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_CONSENT_ID}`),
+      staleRoleDeps,
+    );
+    expect(res.status).toBe(404);
+    expect(await countTestAuditRows()).toBe(0);
   });
 
   it("returns 403 if Manager lost manager role before transaction executes", async () => {

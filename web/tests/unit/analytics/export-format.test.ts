@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SessionType } from "@/generated/prisma/enums";
 import {
   buildAnalyticsExportHeaders,
@@ -9,6 +9,7 @@ import {
   serializeAnalyticsJson,
 } from "@/lib/analytics/export-format";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
+import * as csvModule from "@/lib/gdpr/export/csv";
 
 const SAMPLE_EVOLUTION_WITH_RPE: WeeklyEvolution = {
   weeks: [
@@ -167,7 +168,7 @@ describe("serializeAnalyticsCsv", () => {
     expect(csv).toBe(
       [
         "weekStart,weekEnd,volumeMeters,volumeKm,completedSessions,averagePaceSecondsPerKm,averageRpe",
-        "2026-10-19,2026-10-25,15250,15.25,2,305,5.3",
+        "2026-10-19,2026-10-25,15250,15.25,2,305,5.25",
         "2026-10-26,2026-11-01,0,0,0,,",
       ].join("\r\n") + "\r\n",
     );
@@ -185,21 +186,24 @@ describe("serializeAnalyticsCsv", () => {
     );
   });
 
-  it("neutralizes spreadsheet formula prefixes via toCsv", () => {
-    const formulaEvolution: WeeklyEvolution = {
-      ...SAMPLE_EVOLUTION_NO_RPE,
-      weeks: [
-        {
-          ...SAMPLE_EVOLUTION_NO_RPE.weeks[0],
-          weekStart: "2026-10-19",
-        },
-      ],
-    };
-    const csv = serializeAnalyticsCsv(formulaEvolution, false);
-    expect(csv.endsWith("\r\n")).toBe(true);
-    expect(csv.split("\r\n")[0]).toBe(
-      "weekStart,weekEnd,volumeMeters,volumeKm,completedSessions,averagePaceSecondsPerKm",
-    );
+  it("delegates CSV generation to toCsv so RFC 4180 quoting and formula neutralization apply", () => {
+    const toCsvSpy = vi.spyOn(csvModule, "toCsv");
+    try {
+      const csv = serializeAnalyticsCsv(SAMPLE_EVOLUTION_NO_RPE, false);
+      expect(toCsvSpy).toHaveBeenCalledTimes(1);
+      expect(csv.endsWith("\r\n")).toBe(true);
+      expect(csvModule.toCsv(["formula"], [["=SUM(A1:A2)"], ["+1"], ["-1"], ["@cmd"]])).toBe(
+        [
+          "formula",
+          "'=SUM(A1:A2)",
+          "'+1",
+          "'-1",
+          "'@cmd",
+        ].join("\r\n") + "\r\n",
+      );
+    } finally {
+      toCsvSpy.mockRestore();
+    }
   });
 });
 

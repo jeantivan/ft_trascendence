@@ -2,6 +2,8 @@ import {
   type AnalyticsExportFormat,
   analyticsExportFormatSchema,
   type AnalyticsFilters,
+  formatInvalidParamError,
+  inspectRawParam,
   parseStrictAnalyticsFilters,
 } from "@/lib/analytics/filters";
 import type {
@@ -80,18 +82,14 @@ function parseSingleNonEmptyParam(
   searchParams: URLSearchParams,
   key: string,
 ): { status: "absent" } | { status: "valid"; value: string } | { status: "invalid"; error: string } {
-  const values = searchParams.getAll(key);
-  if (values.length === 0) {
-    return { status: "absent" };
+  const inspected = inspectRawParam(toRawParam(searchParams, key));
+  if (inspected.status === "absent") {
+    return inspected;
   }
-  if (values.length > 1) {
-    return { status: "invalid", error: `El parámetro '${key}' no puede repetirse.` };
+  if (inspected.status === "invalid") {
+    return { status: "invalid", error: formatInvalidParamError(key, inspected.reason) };
   }
-  const trimmed = values[0].trim();
-  if (!trimmed) {
-    return { status: "invalid", error: `El parámetro '${key}' no puede estar vacío.` };
-  }
-  return { status: "valid", value: trimmed };
+  return { status: "valid", value: inspected.value };
 }
 
 export function parseAnalyticsExportParams(
@@ -162,12 +160,12 @@ export function serializeAnalyticsCsv(
       point.weekStart,
       computeWeekEnd(point.weekStart),
       point.volumeMeters,
-      Number((point.volumeMeters / 1000).toFixed(2)),
+      Number((point.volumeMeters / 1000).toFixed(3)),
       point.completedSessionsCount,
       point.averagePaceSecondsPerKm,
     ];
     if (hasHealthConsent) {
-      baseRow.push(point.averageRpe !== null ? Number(point.averageRpe.toFixed(1)) : null);
+      baseRow.push(point.averageRpe);
     }
     return baseRow;
   });
@@ -184,18 +182,14 @@ export function serializeAnalyticsJson(input: {
 }): string {
   const { exportedAt, organization, filters, hasHealthConsent, evolution } = input;
 
+  const baseSummary: AnalyticsExportJsonSummaryBase = {
+    totalVolumeMeters: evolution.summary.totalVolumeMeters,
+    totalCompletedSessions: evolution.summary.totalCompletedSessions,
+    averagePaceSecondsPerKm: evolution.summary.averagePaceSecondsPerKm,
+  };
   const summary: AnalyticsExportJsonSummary = hasHealthConsent
-    ? {
-        totalVolumeMeters: evolution.summary.totalVolumeMeters,
-        totalCompletedSessions: evolution.summary.totalCompletedSessions,
-        averagePaceSecondsPerKm: evolution.summary.averagePaceSecondsPerKm,
-        averageRpe: evolution.summary.averageRpe,
-      }
-    : {
-        totalVolumeMeters: evolution.summary.totalVolumeMeters,
-        totalCompletedSessions: evolution.summary.totalCompletedSessions,
-        averagePaceSecondsPerKm: evolution.summary.averagePaceSecondsPerKm,
-      };
+    ? { ...baseSummary, averageRpe: evolution.summary.averageRpe }
+    : baseSummary;
 
   const weeks: AnalyticsExportJsonWeek[] = evolution.weeks.map((point) => {
     const base: AnalyticsExportJsonWeekBase = {
