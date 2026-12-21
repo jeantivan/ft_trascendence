@@ -275,7 +275,7 @@ describe("Permissions: the chat of an Event (#409)", () => {
     expect(await remove()).toEqual({ success: true, data: { changed: true } });
   });
 
-  it("nobody signed in, or an admitted Athlete blocked meanwhile, gets in", async () => {
+  it("signed-out callers and an admitted Athlete blocked meanwhile cannot read, write or delete", async () => {
     signInAs(null);
     expect((await read()).status).toBe(401);
     expect(await thrownBy(() => post())).toBe(SIGNED_OUT);
@@ -403,7 +403,7 @@ describe("Permissions: Contacts belong to their two people (#409)", () => {
     expect(await contactOfTheTwo()).toMatchObject({ status: "accepted" });
   });
 
-  it("nobody signed in, or a blocked account, gets in", async () => {
+  it("signed-out callers and a blocked account cannot request, answer, cancel or delete", async () => {
     await pendingContact();
     const calls = [
       () => requestContactAction({ targetId: world.athleteA.id }),
@@ -473,7 +473,7 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
     },
   );
 
-  it("nobody signed in, or one of the two blocked meanwhile, reads it", async () => {
+  it("signed-out callers and one of the two blocked meanwhile cannot read it", async () => {
     signInAs(null);
     expect((await read()).status).toBe(401);
 
@@ -525,7 +525,7 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
       expect(await stored()).toEqual({ deletedAt: null, reports: [{ status: "pending" }] });
     });
 
-    it("nobody signed in, or a blocked Admin, can decide on a report", async () => {
+    it("signed-out callers and a blocked Admin cannot decide on a report", async () => {
       await report();
       signInAs(null);
       for (const decide of decisions) {
