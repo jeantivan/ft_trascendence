@@ -2,7 +2,7 @@
 
 > **Proyecto académico de 42.** Los datos identificativos del responsable y de contacto son ficticios y se utilizan exclusivamente para este ejercicio; no identifican a una empresa real responsable de este servicio.
 
-**Última actualización:** 20 de diciembre de 2026
+**Última actualización:** 21 de diciembre de 2026
 
 ## 1. Quiénes somos
 
@@ -16,7 +16,6 @@ Esta política describe cómo trata tus datos personales **StrideSync** (en adel
 ### Tu cuenta
 - Email, nick y foto de perfil.
 - Autenticación: contraseña.
-- Segundo factor de verificación (código por email y/o aplicación TOTP).
 - Tus roles en cada club. Puedes ser Manager en un club y Athlete en otro.
 
 ### Tus entrenamientos
@@ -59,7 +58,7 @@ El RPE y el Feedback pueden revelar información sobre tu condición física. Lo
 
 - **Consentimiento explícito.** Antes de registrar RPE o de recibir Feedback te pediremos un consentimiento específico para estos datos, distinto de aceptar esta política. Puedes retirarlo cuando quieras en Ajustes > Privacidad. Retirarlo no afecta a lo ya tratado, y puedes pedir que se borren los datos ya registrados.
 - **RPE:** solo lo ven tú y los Managers de tu club.
-- **Feedback:** solo lo ven tú y el Manager que lo escribió. Otros Managers del club no lo ven. El Admin solo accede en caso de denuncia (sección 6).
+- **Feedback:** solo lo ven tú y el Manager que lo escribió. Otros Managers del club no lo ven. El Admin no accede al Feedback.
 - **Nunca se publican** en tu Club Profile, ni en registros técnicos, ni en notificaciones.
 
 **La plataforma no ofrece consejo médico ni diagnóstico.** El RPE y el Feedback son observaciones sobre entrenamiento. Ante dolor o lesión, consulta a un profesional sanitario.
@@ -82,7 +81,7 @@ Los usuarios sin club solo ven la lista de clubes (nombre y número de miembros)
 
 ## 6. Denuncias
 
-Cualquier usuario con sesión iniciada puede denunciar un contenido que ya puede ver (mensajes del chat de un Event en el que participa, mensajes privados con sus Contacts o perfiles a los que tiene acceso). Quien no tiene cuenta, o quiere enviar una notificación legal, puede escribir a abuse@stridesync.fit.
+Cualquier usuario con sesión iniciada puede denunciar mensajes que ya puede ver (mensajes del chat de un Event en el que participa o mensajes privados con sus Contacts). Para denunciar otros contenidos (como un perfil), si no tienes cuenta o si quieres enviar una notificación legal, puedes escribir a abuse@stridesync.fit.
 
 Cuando hay una denuncia sobre un mensaje (de DM o del chat de un Event), el Admin puede ver la **conversación afectada por la denuncia** (el hilo completo donde se produjo, para valorar el contexto), tanto los mensajes de quien denuncia como los del resto de participantes de esa conversación, y ninguna otra. Esta consulta queda registrada en el registro de auditoría (sección 7). Si quien denunció borra su cuenta, la denuncia se conserva sin su identidad (sección 8).
 
@@ -162,7 +161,7 @@ No vendemos tus datos.
 
 ## 11. Seguridad
 
-Aplicamos medidas técnicas y organizativas para proteger tus datos: conexión cifrada (HTTPS), autenticación con segundo factor opcional y comprobación de permisos en el servidor en cada acceso a datos personales.
+Aplicamos medidas técnicas y organizativas para proteger tus datos: conexión cifrada (HTTPS), contraseñas almacenadas con hash seguro y comprobación de permisos en el servidor en cada acceso a datos personales.
 
 ## 12. Menores
 
