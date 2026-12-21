@@ -260,6 +260,7 @@ describe("ManagerDashboardView", () => {
 
     expect(screen.getByText("Consentimiento de salud activo")).toBeInTheDocument();
     expect(screen.getByText("2 atletas en el club")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Exportar métricas" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Exportar CSV" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeInTheDocument();
     expect(screen.getByText(/Volume Alert · \+22% vs\. semana anterior/i)).toBeInTheDocument();
@@ -355,6 +356,9 @@ describe("ManagerDashboardView", () => {
       `/training?orgId=${encodeURIComponent(CLUB_A.id)}`,
     );
     expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Exportar métricas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
   it("muestra ClubSelector para Manager multiclub y navega a /dashboard?orgId=<clubB> sin athleteId al cambiar club", () => {
@@ -415,5 +419,7 @@ describe("ManagerDashboardView", () => {
     expect(push).toHaveBeenCalledWith(
       `/dashboard?orgId=${encodeURIComponent(CLUB_A.id)}&athleteId=${encodeURIComponent(ATHLETE_A.id)}&weeks=12&sessionType=fartlek`,
     );
+    expect(screen.queryByRole("button", { name: "Exportar CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 });

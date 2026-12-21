@@ -266,6 +266,7 @@ describe("/dashboard page", () => {
     expect(screen.getByRole("heading", { name: /evolución de volumen \(6 semanas\)/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /ritmo medio y rpe semanal/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /distribución por tipo de sesión/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Exportar métricas" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Exportar CSV" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeInTheDocument();
 
@@ -362,6 +363,9 @@ describe("/dashboard page", () => {
       "/settings?tab=privacidad",
     );
     expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Exportar métricas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
   it("mantiene barra de filtros, muestra filterError y permite restablecer filtros en estado vacío filtrado para Athlete", async () => {
@@ -401,6 +405,8 @@ describe("/dashboard page", () => {
     expect(
       screen.getAllByRole("link", { name: "Restablecer filtros" })[0],
     ).toHaveAttribute("href", `/dashboard?orgId=${encodeURIComponent(CLUB_1.id)}`);
+    expect(screen.queryByRole("button", { name: "Exportar CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
   it("muestra selector de atleta, Volume Alert de Manager, KPIs, RPE, gráficas y tabla para Manager cuando el atleta tiene consentimiento", async () => {

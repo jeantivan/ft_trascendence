@@ -112,7 +112,7 @@ export function ExportAnalyticsButton({
   const isBusy = pendingFormat !== null;
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
