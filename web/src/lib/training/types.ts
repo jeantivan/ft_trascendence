@@ -6,6 +6,7 @@ import type {
 } from "@/generated/prisma/client";
 import type { VolumeTrend } from "@/lib/analytics/volume-trend";
 import type { AuditEntry } from "@/lib/gdpr/audit";
+import type { RealtimeEvent } from "@/lib/realtime/hub";
 import type { RpeValue } from "./rpe";
 import type { SessionLogExtra } from "./schemas";
 
@@ -185,6 +186,12 @@ export type VolumeTrendCalculator = (
 export type SessionLogAuditRecorder = (
   tx: Prisma.TransactionClient,
   entries: readonly AuditEntry[]
+) => Promise<void>;
+
+export type TrainingRealtimePublisher = (
+  tx: Prisma.TransactionClient,
+  channel: string,
+  payload: RealtimeEvent["payload"]
 ) => Promise<void>;
 
 export interface SessionLogPreviousVolumeState {

@@ -2,10 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ANALYTICS_UPDATED_CHANNEL,
   DM_MESSAGE_CREATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
   PRESENCE_CHANNEL,
 } from "@/lib/realtime/channels";
 
@@ -157,6 +159,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       PRESENCE_CHANNEL,
       // DmChat (#157) listens to it; without it a DM gets no live messages
       DM_MESSAGE_CREATED_CHANNEL,
+      ANALYTICS_UPDATED_CHANNEL,
+      HEALTH_CONSENT_UPDATED_CHANNEL,
     ]) {
       source.addEventListener(channel, (event) => {
         notifySubscribers(channel, event.data);

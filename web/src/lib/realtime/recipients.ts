@@ -1,11 +1,14 @@
 // Decides whether an SSE stream gets an event (ADR 0001).
 
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
 import {
+  ANALYTICS_UPDATED_CHANNEL,
   DM_MESSAGE_CREATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
   PRESENCE_CHANNEL,
 } from "@/lib/realtime/channels";
 import type { CanReceive, RealtimeEvent } from "@/lib/realtime/hub";
@@ -100,6 +103,60 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
         select: { userA: true, userB: true },
       });
       const ids = new Set(contacts.map((contact) => (contact.userA === person ? contact.userB : contact.userA)));
+      return (userId) => ids.has(userId);
+    }
+    case ANALYTICS_UPDATED_CHANNEL: {
+      // Only the target Athlete (if still an active member of the club) and the
+      // club's current Managers, excluding blocked users. Never other Athletes or Admins.
+      const { orgId, athleteId } = event.payload;
+      if (
+        typeof orgId !== "string" ||
+        !isDbId(orgId) ||
+        typeof athleteId !== "string" ||
+        !isDbId(athleteId)
+      ) {
+        return () => false;
+      }
+      const members = await prisma.membership.findMany({
+        where: {
+          orgId,
+          user: { blockedAt: null },
+          OR: [{ role: "manager" }, { userId: athleteId }],
+        },
+        select: { userId: true },
+      });
+      const ids = new Set(members.map((member) => member.userId));
+      return (userId) => ids.has(userId);
+    }
+    case HEALTH_CONSENT_UPDATED_CHANNEL: {
+      // Only the Athlete (if not blocked) and active Managers of clubs where the
+      // user currently has role "athlete". Never other Athletes or Admins.
+      const { athleteId } = event.payload;
+      if (typeof athleteId !== "string" || !isDbId(athleteId)) {
+        return () => false;
+      }
+      const users = await prisma.user.findMany({
+        where: {
+          blockedAt: null,
+          OR: [
+            { id: athleteId },
+            {
+              memberships: {
+                some: {
+                  role: "manager",
+                  organization: {
+                    memberships: {
+                      some: { userId: athleteId, role: "athlete" },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      const ids = new Set(users.map((user) => user.id));
       return (userId) => ids.has(userId);
     }
     default:

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
 import { AnalyticsFiltersBar } from "@/components/analytics/AnalyticsFiltersBar";
+import { DashboardLiveUpdater } from "@/components/analytics/DashboardLiveUpdater";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
 import {
   formatAnalyticsPeriodLabel,
@@ -21,6 +22,7 @@ import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 export type AthleteDashboardViewProps = {
   clubs: DashboardClubOption[];
   activeClub: DashboardClubOption;
+  athleteId: string;
   hasHealthConsent: boolean;
   evolution: WeeklyEvolution;
   filters?: AnalyticsFilters;
@@ -33,6 +35,7 @@ export type AthleteDashboardViewProps = {
 export function AthleteDashboardView({
   clubs,
   activeClub,
+  athleteId,
   hasHealthConsent,
   evolution,
   filters = getDefaultAnalyticsFilters(),
@@ -49,6 +52,7 @@ export function AthleteDashboardView({
   return (
     <DashboardShell
       subtitle={`${activeClub.name} · ${formatAnalyticsPeriodLabel(filters)}`}
+      liveStatus={<DashboardLiveUpdater orgId={activeClub.id} athleteId={athleteId} />}
       clubs={clubs}
       activeClub={activeClub}
       actions={
