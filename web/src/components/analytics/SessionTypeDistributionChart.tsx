@@ -7,6 +7,7 @@ import type { SessionType } from "@/generated/prisma/enums";
 import { formatVolumeKm } from "@/components/analytics/format";
 import { SESSION_TYPE_LABELS } from "@/components/training/format";
 import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
 import { type AnalyticsFilters, buildDashboardHref } from "@/lib/analytics/filters";
 import type { SessionTypeDistributionItem } from "@/lib/analytics/weekly-evolution";
 import { cn } from "@/lib/cn";
@@ -157,15 +158,23 @@ export function SessionTypeDistributionChart({
       as="section"
       aria-labelledby="session-type-distribution-heading"
       aria-busy={isPending}
-      className="flex flex-col gap-4"
+      className="flex h-full w-full flex-col gap-4 border-session-tirada-larga/25"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="session-type-distribution-heading"
-          className="font-heading text-headline-sm text-text-primary"
-        >
-          Distribución por tipo de sesión
-        </h2>
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-session-tirada-larga/30 bg-session-tirada-larga/12 text-session-tirada-larga"
+          >
+            <Icon name="dashboard" size={16} />
+          </span>
+          <h2
+            id="session-type-distribution-heading"
+            className="font-heading text-headline-sm text-text-primary"
+          >
+            Distribución por tipo de sesión
+          </h2>
+        </div>
         {filters.sessionType && (
           <span className="font-heading text-label-caps uppercase text-volt">
             Filtro: {SESSION_TYPE_LABELS[filters.sessionType]}
@@ -197,7 +206,7 @@ export function SessionTypeDistributionChart({
             </p>
           </div>
         ) : (
-          <div className="h-60 w-full">
+          <div className="relative h-60 w-full">
             <ResponsiveContainer
               width="100%"
               height={240}
@@ -208,9 +217,9 @@ export function SessionTypeDistributionChart({
                   data={pieData}
                   dataKey="volumeKm"
                   nameKey="label"
-                  innerRadius={58}
-                  outerRadius={88}
-                  paddingAngle={2}
+                  innerRadius={62}
+                  outerRadius={92}
+                  paddingAngle={3}
                   stroke="var(--color-surface-elevated)"
                   strokeWidth={2}
                   isAnimationActive={false}
@@ -244,6 +253,17 @@ export function SessionTypeDistributionChart({
                 />
               </PieChart>
             </ResponsiveContainer>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center"
+            >
+              <span className="max-w-28 truncate font-heading text-label-caps uppercase text-text-secondary">
+                {activeDatum ? activeDatum.label : "Total"}
+              </span>
+              <span className="font-heading text-headline-sm font-bold tabular-nums text-text-primary">
+                {formatVolumeKm(activeDatum ? activeDatum.volumeMeters : totalVolumeMeters)}
+              </span>
+            </div>
           </div>
         )}
 
@@ -262,7 +282,7 @@ export function SessionTypeDistributionChart({
                 : "Pulsa o selecciona un tipo de sesión para filtrar el panel."}
             </p>
 
-            <ul className="grid gap-2 sm:grid-cols-2">
+            <ul className="grid grid-cols-1 gap-2">
               {items.map((item) => {
                 const isSelected = filters.sessionType === item.sessionType;
                 return (

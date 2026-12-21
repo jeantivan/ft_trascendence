@@ -43,25 +43,29 @@ export function AnalyticsDashboardBody({
         hasHealthConsent={hasHealthConsent}
         viewerRole={viewerRole}
       />
-      <WeeklyVolumeChart
-        weeks={evolution.weeks}
-        volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
-        hasHealthConsent={hasHealthConsent}
-        filters={filters}
-      />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <WeeklyPaceRpeChart
-          weeks={evolution.weeks}
-          hasHealthConsent={hasHealthConsent}
-          viewerRole={viewerRole}
-        />
-        <SessionTypeDistributionChart
-          bySessionType={evolution.bySessionType}
-          orgId={orgId}
-          athleteId={athleteId}
-          filters={filters}
-        />
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7">
+          <WeeklyVolumeChart
+            weeks={evolution.weeks}
+            volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
+            hasHealthConsent={hasHealthConsent}
+            filters={filters}
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-5">
+          <SessionTypeDistributionChart
+            bySessionType={evolution.bySessionType}
+            orgId={orgId}
+            athleteId={athleteId}
+            filters={filters}
+          />
+        </div>
       </div>
+      <WeeklyPaceRpeChart
+        weeks={evolution.weeks}
+        hasHealthConsent={hasHealthConsent}
+        viewerRole={viewerRole}
+      />
       <WeeklyEvolutionTable
         weeks={evolution.weeks}
         hasHealthConsent={hasHealthConsent}

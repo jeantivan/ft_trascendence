@@ -18,6 +18,7 @@ import {
   formatWeekShortLabel,
 } from "@/components/analytics/format";
 import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
 import type { AnalyticsFilters } from "@/lib/analytics/filters";
 import type { WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
 
@@ -145,36 +146,44 @@ export function WeeklyVolumeChart({
     <Card
       as="section"
       aria-labelledby="weekly-volume-chart-heading"
-      className="flex flex-col gap-4"
+      className="flex h-full w-full flex-col gap-4 border-session-rodaje/25"
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2
-          id="weekly-volume-chart-heading"
-          className="font-heading text-headline-sm text-text-primary"
-        >
-          {heading}
-        </h2>
-        <ul className="flex flex-wrap items-center gap-4 text-body-sm text-text-secondary">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-session-rodaje/30 bg-session-rodaje/12 text-session-rodaje"
+          >
+            <Icon name="run" size={16} />
+          </span>
+          <h2
+            id="weekly-volume-chart-heading"
+            className="font-heading text-headline-sm text-text-primary"
+          >
+            {heading}
+          </h2>
+        </div>
+        <ul className="flex flex-wrap items-center gap-3 text-body-sm text-text-secondary">
           <li className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className="size-2 rounded-sm bg-session-rodaje" />
+            <span aria-hidden="true" className="size-2.5 rounded-full bg-session-rodaje" />
             <span>Semanas anteriores</span>
           </li>
           {hasCurrentWeekHighlight && (
             <li className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="size-2 rounded-sm bg-volt" />
+              <span aria-hidden="true" className="size-2.5 rounded-full bg-volt" />
               <span>Semana actual</span>
             </li>
           )}
           {volumeAlertTriggered && (
             <li className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="size-2 rounded-sm bg-volume-alert" />
+              <span aria-hidden="true" className="size-2.5 rounded-full bg-volume-alert" />
               <span>Volume Alert (&gt;10%)</span>
             </li>
           )}
         </ul>
       </div>
 
-      <figure className="flex flex-col gap-2">
+      <figure className="my-auto flex flex-col gap-2">
         <figcaption className="sr-only">
           {`Evolución del volumen semanal de ${weeks.length} semanas: ${weeks
             .map((w) => {
@@ -193,13 +202,13 @@ export function WeeklyVolumeChart({
 
         <div className="w-full overflow-x-auto">
           <div
-            className="h-64 w-full"
+            className="h-80 w-full"
             style={weeks.length > 8 ? { minWidth: `${weeks.length * 4}rem` } : undefined}
           >
             <ResponsiveContainer
               width="100%"
-              height={256}
-              initialDimension={{ width: 640, height: 256 }}
+              height={320}
+              initialDimension={{ width: 640, height: 320 }}
             >
               <BarChart
                 data={chartData}
@@ -241,7 +250,7 @@ export function WeeklyVolumeChart({
                 <Bar
                   dataKey="volumeKm"
                   name="Volumen (km)"
-                  radius={[4, 4, 0, 0]}
+                  radius={[6, 6, 0, 0]}
                   maxBarSize={56}
                   isAnimationActive={false}
                 />

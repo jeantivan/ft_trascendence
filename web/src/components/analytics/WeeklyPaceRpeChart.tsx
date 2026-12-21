@@ -20,6 +20,7 @@ import {
 } from "@/components/analytics/format";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
 import type { WeeklyEvolutionPoint } from "@/lib/analytics/weekly-evolution";
 
 export type WeeklyPaceRpeChartProps = {
@@ -133,15 +134,23 @@ export function WeeklyPaceRpeChart({
     <Card
       as="section"
       aria-labelledby="weekly-pace-rpe-chart-heading"
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-4 border-volt/25"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2
-          id="weekly-pace-rpe-chart-heading"
-          className="font-heading text-headline-sm text-text-primary"
-        >
-          {heading}
-        </h2>
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md border border-volt/30 bg-volt/12 text-volt"
+          >
+            <Icon name="clock" size={16} />
+          </span>
+          <h2
+            id="weekly-pace-rpe-chart-heading"
+            className="font-heading text-headline-sm text-text-primary"
+          >
+            {heading}
+          </h2>
+        </div>
 
         {hasHealthConsent && (
           <div
@@ -214,17 +223,17 @@ export function WeeklyPaceRpeChart({
         </figcaption>
 
         {!hasAnySeriesData ? (
-          <div className="flex h-64 items-center justify-center rounded border border-border-subtle bg-surface-overlay/40 p-6 text-center">
+          <div className="flex h-72 items-center justify-center rounded border border-border-subtle bg-surface-overlay/40 p-6 text-center">
             <p className="max-w-sm text-body-sm text-text-secondary">
               Registra distancia y duración en tus sesiones completadas para ver la evolución de ritmo.
             </p>
           </div>
         ) : (
-          <div className="h-64 w-full">
+          <div className="h-72 w-full">
             <ResponsiveContainer
               width="100%"
-              height={256}
-              initialDimension={{ width: 640, height: 256 }}
+              height={288}
+              initialDimension={{ width: 960, height: 288 }}
             >
               <LineChart
                 data={chartData}
@@ -288,8 +297,13 @@ export function WeeklyPaceRpeChart({
                     dataKey="averagePaceSecondsPerKm"
                     name="Ritmo medio"
                     stroke="var(--color-session-rodaje)"
-                    strokeWidth={2}
-                    dot={{ r: 4, fill: "var(--color-session-rodaje)" }}
+                    strokeWidth={2.5}
+                    dot={{
+                      r: 4,
+                      fill: "var(--color-session-rodaje)",
+                      stroke: "var(--color-surface-elevated)",
+                      strokeWidth: 2,
+                    }}
                     activeDot={{ r: 6 }}
                     connectNulls
                     isAnimationActive={false}
@@ -302,8 +316,13 @@ export function WeeklyPaceRpeChart({
                     dataKey="averageRpe"
                     name="RPE medio"
                     stroke="var(--color-volt)"
-                    strokeWidth={2}
-                    dot={{ r: 4, fill: "var(--color-volt)" }}
+                    strokeWidth={2.5}
+                    dot={{
+                      r: 4,
+                      fill: "var(--color-volt)",
+                      stroke: "var(--color-surface-elevated)",
+                      strokeWidth: 2,
+                    }}
                     activeDot={{ r: 6 }}
                     connectNulls
                     isAnimationActive={false}

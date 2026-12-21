@@ -259,10 +259,12 @@ describe("WeeklyVolumeChart", () => {
 });
 
 describe("WeeklyEvolutionTable", () => {
-  it("renders chronological rows with Ritmo medio, highlights isCurrentWeek with Actual badge, and shows RPE when consent is granted", () => {
+  it("renders most recent week first with Ritmo medio, highlights isCurrentWeek with Actual badge, and shows RPE when consent is granted", () => {
+    const originalOrder = sampleWeeks.map((w) => w.weekStart);
     render(<WeeklyEvolutionTable weeks={sampleWeeks} hasHealthConsent={true} />);
 
     expect(screen.getByRole("region", { name: "Detalle semanal" })).toBeInTheDocument();
+    expect(screen.getByText("Más reciente primero")).toBeInTheDocument();
 
     const headers = screen.getAllByRole("columnheader");
     expect(headers.map((h) => h.textContent)).toEqual([
@@ -276,26 +278,28 @@ describe("WeeklyEvolutionTable", () => {
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(6);
 
-    expect(within(rows[0]).getByText("28 sept – 4 oct")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("10 km")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("5:10 /km")).toBeInTheDocument();
-    expect(within(rows[0]).getByLabelText("RPE 6")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("5,5")).toBeInTheDocument();
-    expect(rows[0]).not.toHaveClass("bg-surface-overlay/50");
-    expect(within(rows[0]).queryByText("Actual")).not.toBeInTheDocument();
+    expect(rows[0]).toHaveClass("bg-surface-overlay/50");
+    expect(within(rows[0]).getByText("2 nov – 8 nov")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Actual")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("18,5 km")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("1")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("4:30 /km")).toBeInTheDocument();
+    expect(within(rows[0]).getByLabelText("RPE 9")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("8,6")).toBeInTheDocument();
 
-    expect(within(rows[2]).getByText("12 oct – 18 oct")).toBeInTheDocument();
-    expect(within(rows[2]).getAllByText("—")).toHaveLength(2);
+    expect(within(rows[3]).getByText("12 oct – 18 oct")).toBeInTheDocument();
+    expect(within(rows[3]).getAllByText("—")).toHaveLength(2);
 
-    expect(rows[5]).toHaveClass("bg-surface-overlay/50");
-    expect(within(rows[5]).getByText("2 nov – 8 nov")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("Actual")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("18,5 km")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("1")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("4:30 /km")).toBeInTheDocument();
-    expect(within(rows[5]).getByLabelText("RPE 9")).toBeInTheDocument();
-    expect(within(rows[5]).getByText("8,6")).toBeInTheDocument();
+    expect(within(rows[5]).getByText("28 sept – 4 oct")).toBeInTheDocument();
+    expect(within(rows[5]).getByText("10 km")).toBeInTheDocument();
+    expect(within(rows[5]).getByText("2")).toBeInTheDocument();
+    expect(within(rows[5]).getByText("5:10 /km")).toBeInTheDocument();
+    expect(within(rows[5]).getByLabelText("RPE 6")).toBeInTheDocument();
+    expect(within(rows[5]).getByText("5,5")).toBeInTheDocument();
+    expect(rows[5]).not.toHaveClass("bg-surface-overlay/50");
+    expect(within(rows[5]).queryByText("Actual")).not.toBeInTheDocument();
+
+    expect(sampleWeeks.map((w) => w.weekStart)).toEqual(originalOrder);
   });
 
   it("does not label historical weeks as Actual when isCurrentWeek is false", () => {

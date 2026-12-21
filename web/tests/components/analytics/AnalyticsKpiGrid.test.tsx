@@ -155,7 +155,9 @@ describe("AnalyticsKpiGrid", () => {
 
     expect(screen.getByText("Sesiones completadas")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
-    expect(screen.getByText("Media 6 sem.: 3,5 ses./sem.")).toBeInTheDocument();
+    expect(screen.getByText("Esta semana")).toBeInTheDocument();
+    expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
+    expect(screen.queryByText(/Total periodo:/)).toBeNull();
 
     expect(screen.getByText("RPE medio")).toBeInTheDocument();
     const rpeBadge = screen.getByLabelText("RPE 7");
@@ -315,8 +317,9 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Volumen última semana")).toBeInTheDocument();
     expect(screen.getByText("Total periodo: 14 km")).toBeInTheDocument();
     expect(screen.getByText("Rango de 1 semana")).toBeInTheDocument();
-    expect(screen.getByText("Media 1 sem.: 2 ses./sem.")).toBeInTheDocument();
-    expect(screen.getByText("Total periodo: 2")).toBeInTheDocument();
+    expect(screen.getByText("En la última semana")).toBeInTheDocument();
+    expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
+    expect(screen.queryByText("Total periodo: 2")).toBeNull();
     expect(screen.getByText("Sin RPE registrado esa semana")).toBeInTheDocument();
   });
 });
