@@ -8,7 +8,7 @@ const SUBJECT = "Tu cuenta de StrideSync ha sido eliminada";
 const BODY = [
   "Confirmamos que tu cuenta de StrideSync y tus datos asociados se han borrado de forma permanente.",
   "",
-  "Esta acción no se puede deshacer. Los registros técnicos de auditoría y los mensajes conservados sin tu nombre siguen lo indicado en la Política de Privacidad.",
+  "Esta acción no se puede deshacer. Algunos datos se conservan sin tu nombre o durante un plazo limitado, como explica la Política de Privacidad.",
   "",
   "Si alguna vez quieres volver a correr con nosotros, podrás crear una cuenta nueva cuando quieras.",
 ].join("\n");

@@ -103,11 +103,12 @@ export async function deleteAccountWithOtp(
     throw error;
   }
 
-  // Committed: the account is gone. A mail or disk failure must not look like it still exists
+  // Committed: the account is gone. Remove disk files before SMTP wait, and never let
+  // a disk or mail failure make the account look like it still exists
+  const failed = await deleteUploadedFiles(deletedAccount.filePaths, uploadsDir);
   if (createMailer) {
     await sendAccountDeletedEmail(deletedAccount.email, createMailer);
   }
-  const failed = await deleteUploadedFiles(deletedAccount.filePaths, uploadsDir);
   if (failed === 0) return { deleted: true };
   // Only the count: no paths, email, code or error
   console.warn(`Account deleted, but ${failed} avatar or export file(s) could not be removed`);

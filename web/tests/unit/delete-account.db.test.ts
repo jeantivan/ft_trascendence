@@ -362,7 +362,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     });
   });
 
-    it("con dos solicitudes simultáneas con el mismo código, solo una completa el borrado", async () => {
+  it("con dos solicitudes simultáneas con el mismo código, solo una completa el borrado", async () => {
     const code = await issueDeleteCode(db, LEAVING_ID);
 
     // allSettled: an unexpected exception in either request fails the test instead of passing as "rejected"
