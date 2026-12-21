@@ -130,6 +130,7 @@ describe("updateOrganizationAction", () => {
     );
 
     expect(result).toEqual({ success: true });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["organization.updateDescription"]);
     expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, {
       description: "Ahora salimos los jueves",
@@ -411,6 +412,7 @@ describe("scheduleOrganizationDeletionAction", () => {
     const result = await scheduleOrganizationDeletionAction(ORG_ID.toUpperCase());
 
     expect(result).toEqual({ success: true, deleteAt });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(scheduleDeletion).toHaveBeenCalledWith("admin-from-session", ORG_ID);
   });
 
@@ -448,6 +450,7 @@ describe("cancelOrganizationDeletionAction", () => {
     const result = await cancelOrganizationDeletionAction(ORG_ID.toUpperCase());
 
     expect(result).toEqual({ success: true });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(cancelDeletion).toHaveBeenCalledWith("admin-from-session", ORG_ID);
   });
 

@@ -13,7 +13,7 @@ import { DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH } from "@/lib/org/schemas";
 
 const DEFAULT_TIMEZONE = "Europe/Madrid";
 
-const TIMEZONE_OPTIONS = Array.from(new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]))
+export const TIMEZONE_OPTIONS = Array.from(new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]))
   .sort((a, b) => a.localeCompare(b))
   .map((zone) => ({ value: zone, label: zone }));
 

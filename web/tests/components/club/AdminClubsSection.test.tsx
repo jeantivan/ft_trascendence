@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminClubsSection } from "@/components/club/AdminClubsSection";
-import { assignManagerAction, removeManagerAction } from "@/lib/org/actions";
+import {
+  assignManagerAction,
+  cancelOrganizationDeletionAction,
+  removeManagerAction,
+  scheduleOrganizationDeletionAction,
+} from "@/lib/org/actions";
 import type { AdminClubSummary, ManagerCandidate } from "@/lib/org/admin-club-queries";
 import { deleteGroupAction } from "@/lib/org/group-actions";
 
@@ -13,7 +18,9 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/org/actions", () => ({
   assignManagerAction: vi.fn(),
+  cancelOrganizationDeletionAction: vi.fn(),
   removeManagerAction: vi.fn(),
+  scheduleOrganizationDeletionAction: vi.fn(),
 }));
 
 vi.mock("@/lib/org/group-actions", () => ({
@@ -172,5 +179,68 @@ describe("AdminClubsSection", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("El club ya no existe");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks confirmation in a Modal before scheduling club deletion", async () => {
+    vi.mocked(scheduleOrganizationDeletionAction).mockResolvedValue({
+      success: true,
+      deleteAt: new Date("2027-01-20T00:00:00.000Z"),
+    });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Programar borrado" }));
+    expect(scheduleOrganizationDeletionAction).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog", { name: "¿Programar el borrado de Club Demo?" });
+    expect(dialog).toHaveTextContent(/30 días/);
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, programar borrado" }));
+    });
+
+    expect(scheduleOrganizationDeletionAction).toHaveBeenCalledWith("org-1");
+    expect(screen.queryByRole("dialog", { name: "¿Programar el borrado de Club Demo?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Borrado del club programado para dentro de 30 días.");
+  });
+
+  it("shows Cancelar borrado when deleteAt is set and calls cancelOrganizationDeletionAction", async () => {
+    vi.mocked(cancelOrganizationDeletionAction).mockResolvedValue({ success: true });
+
+    render(
+      <AdminClubsSection
+        clubs={[{ ...CLUB, deleteAt: new Date("2027-01-20T12:00:00.000Z") }]}
+        candidates={CANDIDATES}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Programar borrado" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar borrado" }));
+
+    const dialog = screen.getByRole("dialog", { name: "¿Cancelar el borrado de Club Demo?" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, cancelar borrado" }));
+    });
+
+    expect(cancelOrganizationDeletionAction).toHaveBeenCalledWith("org-1");
+    expect(screen.getByRole("status")).toHaveTextContent("Borrado programado del club cancelado.");
+  });
+
+  it("shows domain error when scheduling club deletion fails", async () => {
+    vi.mocked(scheduleOrganizationDeletionAction).mockResolvedValue({
+      success: false,
+      error: "El borrado del club ya está programado",
+    });
+
+    render(<AdminClubsSection clubs={[CLUB]} candidates={CANDIDATES} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Programar borrado" }));
+    const dialog = screen.getByRole("dialog", { name: "¿Programar el borrado de Club Demo?" });
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, programar borrado" }));
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("El borrado del club ya está programado");
   });
 });

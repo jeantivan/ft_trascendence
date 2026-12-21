@@ -10,7 +10,9 @@ import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import {
   assignManagerAction,
+  cancelOrganizationDeletionAction,
   removeManagerAction,
+  scheduleOrganizationDeletionAction,
   type ManagerActionResult,
 } from "@/lib/org/actions";
 import type {
@@ -49,11 +51,17 @@ function AdminClubCard({
 }) {
   const [selectedUserId, setSelectedUserId] = useState("");
   const [confirmTarget, setConfirmTarget] = useState<AdminClubManager | null>(null);
+  const [deletionModal, setDeletionModal] = useState<"schedule" | "cancel" | null>(null);
+  const [deletionFeedback, setDeletionFeedback] = useState<{
+    variant: "success" | "error";
+    text: string;
+  } | null>(null);
   const [lastPressed, setLastPressed] = useState<"assign" | "remove" | null>(null);
   const [assignState, setAssignState] = useState<ManagerActionResult | null>(null);
   const [removeState, setRemoveState] = useState<ManagerActionResult | null>(null);
   const [assignPending, startAssignTransition] = useTransition();
   const [removePending, startRemoveTransition] = useTransition();
+  const [deletionPending, startDeletionTransition] = useTransition();
 
   function handleAssignSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,7 +98,42 @@ function AdminClubCard({
     });
   }
 
-  const pending = assignPending || removePending;
+  function handleDeletionConfirm() {
+    if (!deletionModal || pending) return;
+    const mode = deletionModal;
+    setDeletionFeedback(null);
+    startDeletionTransition(async () => {
+      try {
+        const result =
+          mode === "schedule"
+            ? await scheduleOrganizationDeletionAction(club.id)
+            : await cancelOrganizationDeletionAction(club.id);
+        if (result.success) {
+          setDeletionFeedback({
+            variant: "success",
+            text:
+              mode === "schedule"
+                ? "Borrado del club programado para dentro de 30 días."
+                : "Borrado programado del club cancelado.",
+          });
+        } else {
+          setDeletionFeedback({ variant: "error", text: result.error });
+        }
+      } catch {
+        setDeletionFeedback({
+          variant: "error",
+          text:
+            mode === "schedule"
+              ? "No se pudo programar el borrado del club. Inténtalo de nuevo."
+              : "No se pudo cancelar el borrado del club. Inténtalo de nuevo.",
+        });
+      } finally {
+        setDeletionModal(null);
+      }
+    });
+  }
+
+  const pending = assignPending || removePending || deletionPending;
   const managerIds = new Set(club.managers.map((manager) => manager.id));
   const candidateOptions = candidates
     .filter((candidate) => !managerIds.has(candidate.id))
@@ -126,7 +169,30 @@ function AdminClubCard({
             </p>
           )}
         </div>
+        {club.deleteAt ? (
+          <Button
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setDeletionModal("cancel")}
+            className="shrink-0"
+          >
+            Cancelar borrado
+          </Button>
+        ) : (
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => setDeletionModal("schedule")}
+            className="shrink-0"
+          >
+            Programar borrado
+          </Button>
+        )}
       </div>
+
+      {deletionFeedback && (
+        <Alert variant={deletionFeedback.variant}>{deletionFeedback.text}</Alert>
+      )}
 
       <section aria-label={`Managers de ${club.name}`} className="flex flex-col gap-4">
         <h4 className="font-heading text-body-md font-semibold text-text-primary">Managers</h4>
@@ -225,6 +291,54 @@ function AdminClubCard({
             </div>
           </form>
         )}
+      </Modal>
+      <Modal
+        open={deletionModal !== null}
+        onClose={() => !deletionPending && setDeletionModal(null)}
+        title={
+          deletionModal === "cancel"
+            ? `¿Cancelar el borrado de ${club.name}?`
+            : `¿Programar el borrado de ${club.name}?`
+        }
+        footer={
+          deletionModal ? (
+            <>
+              <Button
+                variant="ghost"
+                disabled={deletionPending}
+                onClick={() => setDeletionModal(null)}
+              >
+                Volver
+              </Button>
+              <Button
+                variant={deletionModal === "schedule" ? "destructive" : "primary"}
+                disabled={deletionPending}
+                onClick={handleDeletionConfirm}
+              >
+                {deletionPending
+                  ? deletionModal === "schedule"
+                    ? "Programando..."
+                    : "Cancelando..."
+                  : deletionModal === "schedule"
+                    ? "Sí, programar borrado"
+                    : "Sí, cancelar borrado"}
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        {deletionModal === "schedule" ? (
+          <p className="text-body-md text-text-secondary">
+            El club se eliminará definitivamente dentro de 30 días. Se cancelarán las solicitudes e
+            invitaciones pendientes, no se admitirán nuevos miembros y se avisará por correo y
+            notificación a todos los miembros.
+          </p>
+        ) : deletionModal === "cancel" ? (
+          <p className="text-body-md text-text-secondary">
+            El club dejará de tener el borrado programado, volverá a admitir solicitudes e
+            invitaciones y se avisará a los miembros.
+          </p>
+        ) : null}
       </Modal>
     </Card>
   );
