@@ -2,8 +2,8 @@
 // 2 Athletes and 2 Groups, plus 6 weeks of session history per Group (issue
 // #23, seed/session-logs.ts), 3 notifications (#326, seed/notifications.ts),
 // 4 Events with their Spot Requests (#347, seed/events.ts), 1 Feedback
-// (#348, seed/feedback.ts), an Event chat with 3 message reports (#156,
-// seed/message-reports.ts), a third Athlete with a Contact request (#154,
+// (#348, seed/feedback.ts), an Event chat with 3 message reports and the
+// Admin's 2 notices of them (#156, seed/message-reports.ts), a third Athlete with a Contact request (#154,
 // seed/social.ts) and manual-test scenarios (no-club, pending requests,
 // blocked user, second club and DataExport; #395, seed/demo-scenarios.ts) and
 // 1 Club Resource, a PDF (#415, seed/club-resources.ts).
@@ -188,7 +188,7 @@ async function main() {
   // After the Events: the Feedback is written in "Rodaje con el grupo"
   const feedbackCount = await seedFeedback(prisma);
   // After the users and the club: an Event of the club with reported messages (#156)
-  const reportCount = await seedMessageReports(prisma);
+  const reportCounts = await seedMessageReports(prisma);
   // After the club and the Groups: Athlete 3 joins Iniciación (#154)
   const social = await seedSocial(prisma, passwordHash);
   // Extra users, pending club requests, blocked account, second club and DataExport (#395)
@@ -200,9 +200,9 @@ async function main() {
   // Counts only: RPE and Feedback are health data and never go to logs
   console.log(
     `Seed: ${users.length} users, 1 club, ${members.length} memberships, ${groups.length} groups, ` +
-      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount} notifications, ` +
+      `${sessionCount} sessions, ${logCount} session logs, ${notificationCount + reportCounts.notifications} notifications, ` +
       `${eventCounts.events} events, ${eventCounts.spotRequests} spot requests, ` +
-      `${feedbackCount} feedback, ${reportCount} message reports, ` +
+      `${feedbackCount} feedback, ${reportCounts.reports} message reports, ` +
       `${social.users} more user, ${social.contactRequests} contact request, ` +
       `${scenarios.users} scenario users, ${scenarios.clubs} more club, ` +
       `${scenarios.memberships} more memberships, ${scenarios.membershipRequests} membership requests, ` +
