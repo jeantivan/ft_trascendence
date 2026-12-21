@@ -110,6 +110,21 @@ function clickButton(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
+function askToDelete(name: string) {
+  fireEvent.click(within(rowOf(name)).getByRole("button", { name: "Borrar" }));
+}
+
+function dialogButton(name: string): HTMLElement {
+  return within(screen.getByRole("dialog", { name: "¿Borrar este recurso?" })).getByRole("button", { name });
+}
+
+// act with async: the component goes on after its await, in a microtask
+async function confirmDelete() {
+  await act(async () => {
+    fireEvent.click(dialogButton("Borrar"));
+  });
+}
+
 describe("ClubResourcesSection: the upload (#415)", () => {
   const PDF = new File(["%PDF-1.7"], "guia.pdf", { type: "application/pdf" });
 
@@ -250,21 +265,6 @@ describe("ClubResourcesSection: the deletion (#415)", () => {
     vi.unstubAllGlobals();
   });
 
-  function askToDelete(name: string) {
-    fireEvent.click(within(rowOf(name)).getByRole("button", { name: "Borrar" }));
-  }
-
-  function dialogButton(name: string): HTMLElement {
-    return within(screen.getByRole("dialog", { name: "¿Borrar este recurso?" })).getByRole("button", { name });
-  }
-
-  // act with async: the component goes on after its await, in a microtask
-  async function confirmDelete() {
-    await act(async () => {
-      fireEvent.click(dialogButton("Borrar"));
-    });
-  }
-
   it("asks first, naming the resource, and deletes nothing on Cancelar", () => {
     render(<ClubResourcesSection orgId={ORG_ID} resources={RESOURCES} canManage />);
 
@@ -343,5 +343,56 @@ describe("ClubResourcesSection: the deletion (#415)", () => {
     askToDelete("mapa.pdf");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(dialogButton("Borrar")).toBeEnabled();
+  });
+});
+
+describe("ClubResourcesSection: one error message for both actions (#431)", () => {
+  const PDF = new File(["%PDF-1.7"], "guia.pdf", { type: "application/pdf" });
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+  beforeEach(() => {
+    FakeXhr.sent = [];
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(Response.json({}, { status: 500 }));
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows only the last error when the upload and then the deletion fail", async () => {
+    render(<ClubResourcesSection orgId={ORG_ID} resources={RESOURCES} canManage />);
+
+    choose(PDF);
+    await FakeXhr.sent[0].answer(415);
+    askToDelete("mapa.pdf");
+    await confirmDelete();
+
+    // getByRole fails if there are two
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo borrar el recurso. Inténtalo de nuevo.");
+  });
+
+  it("clears the upload error when a deletion starts", () => {
+    render(<ClubResourcesSection orgId={ORG_ID} resources={RESOURCES} canManage />);
+
+    choose(new File(["hi"], "notas.txt"));
+    expect(screen.getByRole("alert")).toHaveTextContent("El archivo debe ser un PDF.");
+    askToDelete("mapa.pdf");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears the deletion error when an upload starts", async () => {
+    render(<ClubResourcesSection orgId={ORG_ID} resources={RESOURCES} canManage />);
+
+    askToDelete("mapa.pdf");
+    await confirmDelete();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo borrar el recurso. Inténtalo de nuevo.");
+    choose(PDF);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(FakeXhr.sent).toHaveLength(1);
   });
 });

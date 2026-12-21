@@ -27,7 +27,8 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
   // The resource the Modal asks about, or null when it is closed
   const [target, setTarget] = useState<ClubResourceItem | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // Here and not in the row: "already gone" must outlive the row it talks about
+  // The only error of the section, for the upload and the deletion: the last one replaces
+  // the previous (#431). Here and not in the row: "already gone" must outlive its row
   const [error, setError] = useState<string | null>(null);
 
   function openConfirm(resource: ClubResourceItem) {
@@ -71,7 +72,7 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
         Recursos del club
       </h2>
 
-      {canManage && <ClubResourceUpload orgId={orgId} />}
+      {canManage && <ClubResourceUpload orgId={orgId} onErrorChange={setError} />}
 
       {error && <Alert variant="error">{error}</Alert>}
 

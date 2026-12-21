@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { MAX_PDF_BYTES, MAX_PDF_NAME_LENGTH } from "@/lib/club-resources/check-pdf";
 import { uploadClubResource } from "@/lib/club-resources/upload-club-resource";
@@ -41,15 +40,20 @@ function uploadErrorMessage(status: number): string {
   return "No se pudo subir el PDF. Inténtalo de nuevo.";
 }
 
+interface ClubResourceUploadProps {
+  orgId: string;
+  // The message to show, or null to remove the previous one. The parent shows it
+  onErrorChange: (error: string | null) => void;
+}
+
 /**
  * A Manager uploads a PDF to the club: choosing the file sends it (#415).
  */
-export function ClubResourceUpload({ orgId }: { orgId: string }) {
+export function ClubResourceUpload({ orgId, onErrorChange }: ClubResourceUploadProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   // Percentage sent, or null when nothing is being sent
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const uploading = progress !== null;
 
   async function handleChoose(event: React.ChangeEvent<HTMLInputElement>) {
@@ -59,14 +63,14 @@ export function ClubResourceUpload({ orgId }: { orgId: string }) {
     if (!file || uploading) return;
 
     const fileError = findFileError(file);
-    setError(fileError);
+    onErrorChange(fileError);
     if (fileError) return;
 
     setProgress(0);
     const status = await uploadClubResource(orgId, file, setProgress);
     setProgress(null);
     if (status !== 201) {
-      setError(uploadErrorMessage(status));
+      onErrorChange(uploadErrorMessage(status));
       return;
     }
     // Asks the server for the page again: the new PDF comes in the list
@@ -87,8 +91,6 @@ export function ClubResourceUpload({ orgId }: { orgId: string }) {
       <Button disabled={uploading} onClick={() => inputRef.current?.click()}>
         {uploading ? `Subiendo... ${progress} %` : "Subir PDF"}
       </Button>
-
-      {error && <Alert variant="error">{error}</Alert>}
 
       <p className="text-body-sm text-text-secondary">
         Solo PDF, hasta {MAX_PDF_MB} MB. Lo verán todos los miembros del club: no subas datos de salud ni datos
