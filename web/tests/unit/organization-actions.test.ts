@@ -178,6 +178,7 @@ describe("updateOrganizationAction", () => {
     );
 
     expect(result).toEqual({ success: false, error: "Descripción o zona horaria no válidas" });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("passes a missing description as undefined, not null, and returns the controlled error", async () => {
@@ -435,6 +436,7 @@ describe("scheduleOrganizationDeletionAction", () => {
   ])("translates domain errors", async (error, message) => {
     scheduleDeletion.mockRejectedValue(error);
     await expect(scheduleOrganizationDeletionAction(ORG_ID)).resolves.toEqual({ success: false, error: message });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 
@@ -473,6 +475,7 @@ describe("cancelOrganizationDeletionAction", () => {
   ])("translates domain errors", async (error, message) => {
     cancelDeletion.mockRejectedValue(error);
     await expect(cancelOrganizationDeletionAction(ORG_ID)).resolves.toEqual({ success: false, error: message });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

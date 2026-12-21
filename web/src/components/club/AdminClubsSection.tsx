@@ -138,7 +138,8 @@ function AdminClubCard({
     });
   }
 
-  const pending = assignPending || removePending || deletionPending;
+  const managerPending = assignPending || removePending;
+  const pending = managerPending || deletionPending;
   const managerIds = new Set(club.managers.map((manager) => manager.id));
   const candidateOptions = candidates
     .filter((candidate) => !managerIds.has(candidate.id))
@@ -147,7 +148,7 @@ function AdminClubCard({
       label: formatCandidateLabel(candidate),
     }));
 
-  const feedback = managerFeedback(lastPressed, pending, assignState, removeState);
+  const feedback = managerFeedback(lastPressed, managerPending, assignState, removeState);
   const selectId = `assign-manager-${club.id}`;
 
   return (
