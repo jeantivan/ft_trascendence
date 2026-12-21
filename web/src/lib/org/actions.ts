@@ -91,6 +91,7 @@ export async function updateOrganizationAction(
     }
     throw error;
   }
+  revalidatePath("/club");
   return { success: true };
 }
 
@@ -250,6 +251,7 @@ export async function scheduleOrganizationDeletionAction(
 
   try {
     const result = await organizationService.scheduleDeletion(admin.id, parsedOrgId.data);
+    revalidatePath("/club");
     return { success: true, deleteAt: result.deleteAt };
   } catch (error) {
     if (error instanceof OrganizationNotFoundError) {
@@ -276,6 +278,7 @@ export async function cancelOrganizationDeletionAction(
 
   try {
     await organizationService.cancelDeletion(admin.id, parsedOrgId.data);
+    revalidatePath("/club");
     return { success: true };
   } catch (error) {
     if (error instanceof OrganizationNotFoundError) {

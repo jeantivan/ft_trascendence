@@ -130,6 +130,7 @@ describe("updateOrganizationAction", () => {
     );
 
     expect(result).toEqual({ success: true });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(requireOrgRole).toHaveBeenCalledWith(ORG_ID, ORG_ROLES["organization.updateDescription"]);
     expect(updateOrganization).toHaveBeenCalledWith(ORG_ID, {
       description: "Ahora salimos los jueves",
@@ -177,6 +178,7 @@ describe("updateOrganizationAction", () => {
     );
 
     expect(result).toEqual({ success: false, error: "Descripción o zona horaria no válidas" });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("passes a missing description as undefined, not null, and returns the controlled error", async () => {
@@ -411,6 +413,7 @@ describe("scheduleOrganizationDeletionAction", () => {
     const result = await scheduleOrganizationDeletionAction(ORG_ID.toUpperCase());
 
     expect(result).toEqual({ success: true, deleteAt });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(scheduleDeletion).toHaveBeenCalledWith("admin-from-session", ORG_ID);
   });
 
@@ -433,6 +436,7 @@ describe("scheduleOrganizationDeletionAction", () => {
   ])("translates domain errors", async (error, message) => {
     scheduleDeletion.mockRejectedValue(error);
     await expect(scheduleOrganizationDeletionAction(ORG_ID)).resolves.toEqual({ success: false, error: message });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 
@@ -448,6 +452,7 @@ describe("cancelOrganizationDeletionAction", () => {
     const result = await cancelOrganizationDeletionAction(ORG_ID.toUpperCase());
 
     expect(result).toEqual({ success: true });
+    expect(revalidatePath).toHaveBeenCalledWith("/club");
     expect(cancelDeletion).toHaveBeenCalledWith("admin-from-session", ORG_ID);
   });
 
@@ -470,6 +475,7 @@ describe("cancelOrganizationDeletionAction", () => {
   ])("translates domain errors", async (error, message) => {
     cancelDeletion.mockRejectedValue(error);
     await expect(cancelOrganizationDeletionAction(ORG_ID)).resolves.toEqual({ success: false, error: message });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 
