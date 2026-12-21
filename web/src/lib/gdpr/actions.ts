@@ -4,6 +4,7 @@ import { signOut } from "@/auth";
 import { createSmtpMailSender } from "@/lib/mail/smtp-mail-sender";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { prisma } from "@/lib/prisma";
+import { UPLOADS_DIR } from "@/lib/uploads/uploads-dir";
 import { deleteAccountWithOtp } from "./delete-account";
 import { PrismaOtpRepository } from "./prisma-otp-repository";
 import { requestDeleteCode } from "./request-delete-code";
@@ -59,7 +60,7 @@ export async function deleteAccountAction(
     return { success: false, error: "Código no válido o caducado" };
   }
 
-  const result = await deleteAccountWithOtp(user.id, code);
+  const result = await deleteAccountWithOtp(user.id, code, prisma, UPLOADS_DIR, createSmtpMailSender);
   if (!result.deleted) {
     if (result.reason === "last_admin") {
       return { success: false, error: "Eres el último Admin: nombra a otra persona Admin antes de borrar tu cuenta." };

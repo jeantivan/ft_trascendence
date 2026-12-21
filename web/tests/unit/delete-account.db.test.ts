@@ -289,7 +289,80 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     });
   });
 
-  it("con dos solicitudes simultáneas con el mismo código, solo una completa el borrado", async () => {
+  describe("email de confirmación (#446)", () => {
+    it("envía un email de confirmación al correo que tenía la cuenta tras el borrado", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const send = vi.fn().mockResolvedValue(undefined);
+
+      const result = await deleteWithFreshOtp(LEAVING_ID, db, db, uploadsDir, () => ({ send }));
+
+      expect(result).toEqual({ deleted: true });
+      expect(await exists(LEAVING_ID)).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({
+        to: "delete-account-1@example.test",
+        subject: "Tu cuenta de StrideSync ha sido eliminada",
+        text: expect.stringMatching(/borrado de forma permanente/i),
+      });
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("no envía email si el código es incorrecto", async () => {
+      await seedOtp(LEAVING_ID, "111111");
+      const createMailer = vi.fn();
+
+      const result = await deleteAccountWithOtp(LEAVING_ID, "222222", db, uploadsDir, createMailer);
+
+      expect(result).toEqual({ deleted: false, reason: "invalid_code" });
+      expect(createMailer).not.toHaveBeenCalled();
+    });
+
+    it("no envía email si la transacción falla y se revierte", async () => {
+      await db.user.create({ data: { id: ADMIN_ID, email: "delete-account-admin@example.test", roleGlobal: "admin" } });
+      const org = await db.organization.create({ data: { name: "mail-rollback-club", timezone: "Europe/Madrid" } });
+      await db.membership.create({ data: { userId: LEAVING_ID, orgId: org.id, role: "manager" } });
+      const { injected, failing } = failNotifications(db);
+      const createMailer = vi.fn();
+
+      try {
+        await expect(deleteWithFreshOtp(LEAVING_ID, db, failing, uploadsDir, createMailer)).rejects.toBe(injected);
+        expect(createMailer).not.toHaveBeenCalled();
+        expect(await exists(LEAVING_ID)).toBe(true);
+      } finally {
+        await db.organization.delete({ where: { id: org.id } });
+      }
+    });
+
+    it("si el envío SMTP falla, la cuenta queda borrada y el aviso no incluye el email ni detalles técnicos", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const send = vi.fn().mockRejectedValue(new Error("ECONNREFUSED for delete-account-1@example.test"));
+
+      const result = await deleteWithFreshOtp(LEAVING_ID, db, db, uploadsDir, () => ({ send }));
+
+      expect(result).toEqual({ deleted: true });
+      expect(await exists(LEAVING_ID)).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("Account deleted, but confirmation email failed (Error)");
+    });
+
+    it("si falla la configuración del mailer, la cuenta queda borrada igualmente", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const createMailer = vi.fn(() => {
+        throw new Error("SMTP_HOST, SMTP_PORT and MAIL_FROM must be set to send email");
+      });
+
+      const result = await deleteWithFreshOtp(LEAVING_ID, db, db, uploadsDir, createMailer);
+
+      expect(result).toEqual({ deleted: true });
+      expect(await exists(LEAVING_ID)).toBe(false);
+      expect(createMailer).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("Account deleted, but confirmation email failed (Error)");
+    });
+  });
+
+    it("con dos solicitudes simultáneas con el mismo código, solo una completa el borrado", async () => {
     const code = await issueDeleteCode(db, LEAVING_ID);
 
     // allSettled: an unexpected exception in either request fails the test instead of passing as "rejected"

@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signOut } from "@/auth";
 import { deleteAccountAction } from "@/lib/gdpr/actions";
 import { deleteAccountWithOtp } from "@/lib/gdpr/delete-account";
+import { createSmtpMailSender } from "@/lib/mail/smtp-mail-sender";
 import { requireAuth } from "@/lib/permissions/require-auth";
+import { prisma } from "@/lib/prisma";
+import { UPLOADS_DIR } from "@/lib/uploads/uploads-dir";
 
 vi.mock("@/auth", () => ({ signOut: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/gdpr/delete-account", () => ({ deleteAccountWithOtp: vi.fn() }));
 
@@ -33,7 +37,7 @@ describe("deleteAccountAction", () => {
 
     await expect(deleteAccountAction(null, formWith({ code: "123456" }))).rejects.toBeInstanceOf(RedirectSignal);
 
-    expect(deleteAccountWithOtp).toHaveBeenCalledWith("user-from-session", "123456");
+    expect(deleteAccountWithOtp).toHaveBeenCalledWith("user-from-session", "123456", prisma, UPLOADS_DIR, createSmtpMailSender);
     expect(signOut).toHaveBeenCalledWith({ redirectTo: "/account-deleted" });
     // The deletion is confirmed before the session is closed
     const deleteOrder = vi.mocked(deleteAccountWithOtp).mock.invocationCallOrder[0];
@@ -108,7 +112,7 @@ describe("deleteAccountAction", () => {
     await deleteAccountAction(null, formWith({ code: "123456", userId: "someone-else" }));
 
     expect(deleteAccountWithOtp).toHaveBeenCalledTimes(1);
-    expect(deleteAccountWithOtp).toHaveBeenCalledWith("user-from-session", "123456");
+    expect(deleteAccountWithOtp).toHaveBeenCalledWith("user-from-session", "123456", prisma, UPLOADS_DIR, createSmtpMailSender);
   });
 
   it("does not sign out nor report success when the deletion throws", async () => {
