@@ -1,21 +1,27 @@
-*This project has been created as part of the 42 curriculum by jeanpaul, <login2>.*
+*This project has been created as part of the 42 curriculum by jtivan-r, jmateo-v, rebgarci, mvigara-, dagimeno.*
 
 # StrideSync
 
 ## Description
-StrideSync is a B2B Sports Management SaaS built to centralize administrative, tactical, and physical management for sports teams. It eliminates information fragmentation by providing a secure, real-time, and role-based environment.
 
-Key Features:
-- **Unified Calendar**: Manage all club events and training sessions seamlessly.
-- **Advanced Permissions**: Distinct roles for Admins (platform governance), Managers (club management), and Athletes (training and events).
-- **Real-time Communication**: Event and direct message (DM) chat using Server-Sent Events (SSE).
-- **Analytics Dashboard**: Performance tracking via dynamic JSONB data models.
-- **File Management**: Avatar images and club resources (PDFs that Managers share with their club), stored in a private Docker volume.
+**StrideSync** is a full-stack web platform for **running clubs** that centralizes club governance, group training plans, in-person events, performance analytics, and real-time community interaction under strict role-based access control and GDPR privacy guarantees.
+
+Members can belong to multiple clubs with independent per-club roles (**Manager** or **Athlete**), while platform-level **Admins** oversee club creation, account governance, and human-only content moderation without accessing private health data (**RPE** and **Feedback**).
+
+### Key Features
+- **Multi-Club & Group Management**: Create clubs, manage invitations and join requests, organize Athletes into Groups by level and goal, share PDF Club Resources, and schedule club deletion with a mandatory 30-day notice.
+- **Training & Session Logging**: Reusable Training Templates copied by value into group Sessions, Manager-authored Customized Sessions, Athlete Free Sessions, and Borg CR-10 RPE / distance / time logging with explicit health-data consent.
+- **Analytics Dashboard**: 6-week weekly volume and session evolution for Athletes and Managers (gated by health consent and audited), with interactive charts/filters, CSV/PDF export, live SSE updates, and >10% weekly Volume Alerts.
+- **In-Person Events & Private Feedback**: Calendar of upcoming and past club Events, Spot Request approvals, live attendee counts, private Manager-to-Athlete Feedback, and real-time Event chats.
+- **Social Graph & Real-Time Messaging**: Contact network built on shared Groups, 1-to-1 Direct Messages (DM), online/offline presence for accepted Contacts, and live Notifications delivered over a single Server-Sent Events (SSE) stream per tab.
+- **GDPR Compliance & Human Moderation**: Explicit Article 9 health-data consent with revocation and purge, OTP-verified ZIP data export (`data.json` + CSVs + `access_log`), OTP-verified permanent account deletion with confirmation email, and an audited Admin panel for user accounts and reported messages.
 
 ## Instructions
+
 ### Prerequisites
-- Docker & Docker Compose
-- Make
+- **Docker** and **Docker Compose** (v2)
+- **Make**
+- No host Node.js or PostgreSQL installation is required; the containers package **Node.js 24**, **Next.js 16.3.8**, **PostgreSQL 18.4**, **NGINX 1.30.6**, and **Mailpit 1.32.0**.
 
 ### Setup
 From a fresh clone, one command starts everything:
@@ -74,30 +80,36 @@ With rootless Docker (as on the 42 campus computers), `make dev` and `make test`
 - **Test mail inbox**: mail sent by the app goes to a test inbox at `/mailpit/`, and nothing leaves Docker. See [docs/mail.md](docs/mail.md).
 - **Running the tests**: `make test` runs every test in Docker against an empty PostgreSQL test database (`args="path"` limits it to some). See [docs/testing.md](docs/testing.md).
 
-## Resources
-- [Next.js Documentation](https://nextjs.org/docs)
-- [Prisma ORM](https://www.prisma.io/)
-- [Server-Sent Events (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
 
-*AI Usage: AI tools were used during the initial system design phase to help architecture planning (e.g., structuring the Docker topology, deciding on SSE vs WebSockets) and domain modeling.*
+## Team Information
 
-## Team Information - To be filled
-- **<login1>**: Product Owner
-- **<login2>**: Project Manager
-- **<login3>**: Project Manager
-- **<login4>**: Technical Lead
-- **<loginX>**: Developer
+| 42 Login | GitHub | Role(s) | Main Responsibilities |
+|---|---|---|---|
+| **jtivan-r** | `@jeantivan` | Product Owner & Developer | Product vision, roadmap, Kinetic Obsidian design direction, Auth.js setup, User Management (`/settings`, privacy & health consent), Training system (Templates, Sessions, Session Logs, RPE), and Analytics dashboard (`/dashboard`). |
+| **rebgarci** | `@rebecaengineer` | Tech Lead & Project Manager *(shared)* | Docker/Compose/NGINX/HTTPS/Mailpit infrastructure, Prisma schema & migrations, PostgreSQL test harness, server-side permission guards (`requireAuth`, `requireOrgRole`, `requireAdmin`), Admin account governance, audit purge jobs, SSR & security audits, database schema docs, and project coordination. |
+| **jmateo-v** | `@jmateo-v` | Project Manager *(shared)* & Developer | Real-time SSE architecture (`ADR 0001`, `/api/events`, `publish()`), central transactional notification engine (`notify()`), Contacts & 1-to-1 Direct Messages (DM), message reports data model, and online/offline presence. |
+| **mvigara-** | `@martamakes` | Developer | Web application shell & CI workflow, Custom Design System tokens & core components, Organization system (clubs, Groups, invitations/requests, 30-day club deletion, Club Profile, Admin/Manager UI), GDPR compliance (account deletion, ZIP export, audit log, legal policies), Event chat, Admin message reports moderation, and security/SSR test batteries. |
+| **dagimeno** | `@Furiosso` | Developer | File upload pipeline (EXIF-stripped WebP avatars, PDF Club Resources, magic-byte validation, orphan cleanup), Events, Spot Requests & private Feedback, live attendee updates, `/notifications` UI & catalog, weekly volume trend engine (`calculateVolumeTrend`), and demo seed history. |
+
+## Project Management
+
+- **Work organization & meetings**: Features were broken down into vertical-slice tickets with explicit acceptance criteria, dependencies, and triage labels. The team held **biweekly meetings** throughout development to align on milestones, scope freeze (`#238`), and module dependencies, followed by **in-person testing and integration sessions at 42 Madrid** during the final weeks.
+- **Role rotation**: `jtivan-r` acted as Product Owner and `rebgarci` as Tech Lead. Project Management duties (backlog coordination, dependency tracking, and release readiness) rotated dynamically between `jmateo-v` and `rebgarci` according to each phase's needs, while the whole team contributed code and reviews.
+- **Tools**: **GitHub Issues** and **GitHub Pull Requests** (one feature/fix branch per ticket, mandatory peer review, and automated GitHub Actions CI running `eslint`, `next typegen` + `tsc --noEmit`, Vitest unit and real-Postgres integration tests, production `next build`, and NGINX HTTPS checks). Shared conventions live in `CONTEXT.md` (domain glossary), `CODING_STANDARDS.md`, and `docs/adr/`.
+- **Communication channels**: **WhatsApp** for day-to-day coordination, quick alignment, and review handoffs; **GitHub Issues/PRs** for permanent technical decisions and review records.
 
 ## Technical Stack
-- **Frontend/Backend Framework**: Next.js (App Router)
-- **Database**: PostgreSQL (using JSONB for flexible metrics)
-- **Storage**: Private Docker volume
-- **Proxy/Security**: NGINX with OpenSSL self-signed certificates
-- **Authentication**: NextAuth.js (Auth.js)
+
+- **Frontend**: `Next.js 16.3.8` (App Router, React Server Components & Client Components), `React 19.2.8`, `TypeScript 5.9`, `Tailwind CSS 4.3`, and a custom **Kinetic Obsidian** Design System (19 reusable components, no third-party UI libraries).
+- **Backend**: `Next.js` Server Actions and Route Handlers on `Node.js 24`, `Auth.js` (`next-auth` v5 beta) with JWT sessions and `bcryptjs` password hashing, `Zod 4.6` input validation, `Nodemailer 8` + `Mailpit` (in-Docker SMTP inbox), `Sharp 0.35` (avatar re-encoding to EXIF-stripped WebP), and `Archiver 8` (GDPR ZIP export).
+- **Database**: `PostgreSQL 18.4` accessed through `Prisma 7.10` (`@prisma/adapter-pg`) and `pg` (`LISTEN/NOTIFY`). PostgreSQL was chosen for strict relational integrity (`Cascade` / `SetNull` rules for GDPR Art. 17, partial unique indexes, `CHECK` constraints, and `SELECT ... FOR UPDATE` / `FOR NO KEY UPDATE` row locking against race conditions), built-in `LISTEN/NOTIFY` for real-time fan-out without an extra broker, and `JSONB` for flexible notification payloads and optional session metrics.
+- **Infrastructure & Testing**: `Docker` & `Docker Compose`, `NGINX 1.30.6` (HTTPS-only reverse proxy on port `8443` with HTTP/2 and unbuffered SSE), and `Vitest 5` + Testing Library against an isolated tmpfs PostgreSQL database (`make test`).
 
 ### Justification for Major Choices
-- **Next.js Full-Stack**: Selected to unify the codebase, reducing context switching and deployment complexity while fulfilling both frontend and backend requirements.
-- **SSE + Postgres LISTEN/NOTIFY**: Chosen for real-time features to maintain a strictly HTTP-based stack, avoiding the overhead of maintaining a separate WebSocket server.
+- **Next.js Full-Stack (App Router)**: Unifies frontend SSR, Server Actions, and API Route Handlers in one typed codebase, enforcing server-side authorization before rendering private data and eliminating separate frontend/backend deployment overhead.
+- **SSE + PostgreSQL `LISTEN/NOTIFY` (`docs/adr/0001`)**: Delivers live multi-client updates over standard HTTP/2 through NGINX without running a separate WebSocket server or external message broker, while keeping transactional consistency between database writes and real-time events.
+- **Private Docker Volume for Uploads & Exports (`docs/adr/0002`)**: Avatars, Club Resource PDFs, and GDPR export ZIPs are never served directly by NGINX; every download passes through an authenticated Route Handler that verifies permissions and avoids logging tokens (`docs/security/tokens.md`).
+- **Human-Only Moderation (`docs/adr/0003`) & Ordered Row Locking (`docs/adr/0004`)**: Moderation decisions are exclusively human and audited (DSA / GDPR Art. 22), and sensitive account/club transactions acquire row locks in a single `users -> organizations` order to prevent PostgreSQL deadlocks (`40P01`).
 
 ## Database Schema
 
@@ -390,20 +402,61 @@ erDiagram
 - **JSON only where the shape changes**: `notifications.payload` depends on the type of notification, and `session_logs.extra` holds optional metrics. Everything else has its own column.
 - **Reserved, not used yet**: `accounts` (sign-in with Google, GitHub or 42), `recovery_codes` and the `totp_*` and `email_2fa_enabled` columns of `users` (two-factor login) were created with the first schema. The app does not offer those features, so they stay empty (or `false`).
 
-## Modules
-- **Web (Major - 2pts)**: Next.js used for both frontend and backend.
-- **User interaction (Major - 2pts)**: Real-time chat via SSE and contact network.
-- **Advanced permissions system (Major - 2pts)**: Role-based access control (Admin, Manager, Athlete).
-- **Organization system (Major - 2pts)**: Creation and management of sports clubs.
-- **Analytics dashboard (Major - 2pts)**: Dynamic metric visualization.
-- **User Management (Major - 2pts)**: Standard user auth and profiles.
-- **File upload (Minor - 1pt)**: Avatars (JPG, PNG or WEBP) and club resources (PDF), up to 8 MB each. The browser checks the file before sending it and shows the upload progress; the server checks the size and the first bytes of the file again. Files are stored in a private Docker volume and served only to the users who may see them. An avatar has a preview before it is uploaded, a PDF opens in the browser's viewer, and both can be deleted.
-- **ORM (Minor - 1pt)**: Prisma.
-- **SSR (Minor - 1pt)**: Server-Side Rendering with Next.js App Router (see [Server-Side Rendering](#server-side-rendering)).
-- **Custom Design System (Minor - 1pt)**: Reusable UI component library built on the Kinetic Obsidian design tokens, with no third-party UI libraries. It has 12 components (`Alert`, `Avatar`, `Badge`, `Button`, `Card`, `FormField`, `Icon`, `Input`, `LegalLinks`, `Logo`, `Modal`, `RpeBadge`), documented in `web/src/components/ui/docs/`.
-- **GDPR Compliance (Minor - 1pt)**: User data export and account deletion with OTP verification.
 
-**Total Target**: 17 points (14 points minimum required)
+## Features List
+
+| Area | Implemented Features | Team Member(s) |
+|---|---|---|
+| **Authentication & Session Security** | Email/password sign-up and sign-in via Auth.js (JWT + `bcryptjs`), public/protected route guards, live DB check of active/blocked user on every request (`requireAuth`), HTTPS-only NGINX ingress. | `jtivan-r`, `rebgarci`, `mvigara-` |
+| **User Settings & Privacy** | Profile nick, email and password updates (`/settings`), avatar upload/removal with EXIF-stripped WebP conversion, notification preferences, explicit health-data consent (opt-in/revocation + health data purge), and Club Profile stats opt-in. | `jtivan-r`, `dagimeno`, `mvigara-` |
+| **Organizations & Groups** | Multi-club directory and active club view (`/club`), Admin club creation, Manager assignment/removal, Manager club editing, 30-day scheduled deletion & cancellation with email + mandatory notices, leave/expel flows, invitations & join requests, and Group CRUD by level and goal. | `mvigara-` |
+| **Club Profile & Club Resources** | Club member directory & `/club/members/[userId]` SSR profile (nick/avatar + opt-in aggregated stats, never exposing RPE/Feedback), and Manager-uploaded PDF Club Resources with inline browser viewing. | `mvigara-`, `dagimeno` |
+| **Training & Session Logs** | Reusable Training Templates copied by value to Groups, Manager Customized Sessions, Athlete Free Sessions, chronological `/training` schedule, Session Metrics (completion, Borg CR-10 RPE, distance, time), and >10% weekly Volume Alert (`calculateVolumeTrend`). | `jtivan-r`, `dagimeno` |
+| **Analytics Dashboard** | 6-week weekly volume and session evolution (`/dashboard`) for Athletes and Managers (with Athlete selector, health-consent checks, and Manager read auditing), interactive charts/date filters, CSV/PDF export, and real-time SSE updates. | `jtivan-r`, `dagimeno` |
+| **Events, Spot Requests & Feedback** | Club Event calendar (`/events`) and detail page (`/events/[id]`), Manager Event CRUD/cancellation, Athlete Spot Request lifecycle (request, withdraw, approve, reject, expel) with live attendee counts, and private Manager Feedback. | `dagimeno`, `rebgarci` |
+| **Contacts, Event Chat & Direct Messages** | Shared-Group Contact requests/accept/reject/delete, real-time Event chat (`<EventChat />`) with Manager moderation, 1-to-1 DMs opened on Contact acceptance, message reporting, and online/offline presence for accepted Contacts. | `jmateo-v`, `mvigara-`, `dagimeno` |
+| **Real-Time Notifications** | Central transactional `notify(tx, ...)` engine, ID-only payloads, `/notifications` inbox with live unread counter, and 40+ Spanish notification types covering mandatory legal notices and user-configurable CRUD events. | `jmateo-v`, `dagimeno`, `mvigara-`, `jtivan-r` |
+| **GDPR & Legal Compliance** | Published Privacy Policy, Terms of Service, and Cookie Policy (`/privacy`, `/terms`, `/cookies`), OTP-verified ZIP export (`data.json`, `sessions.csv`, `session_logs.csv`, `messages.csv`, `access_log`) with 7-day private download & purge job, and OTP-verified permanent account deletion with confirmation email and `/account-deleted`. | `mvigara-`, `rebgarci` |
+| **Admin Governance & Moderation** | `/admin/accounts` (paginated list, detail, nick edit, block/unblock, global role change, account deletion with last-Admin protection), `/admin/reports` (human moderation of reported Event/DM messages with full-thread context and `audit_log` tracking), and 12-month audit log purge job. | `rebgarci`, `mvigara-`, `jmateo-v` |
+
+## Modules
+
+The team targeted **20 points** across **7 Major modules (14 pts)** and **6 Minor modules (6 pts)** (minimum required: **14 pts**; maximum scored with bonus cap: **19 pts**). *Support for additional browsers* was explicitly discarded by team agreement.
+
+### Major Modules (14 pts)
+
+- **Web (Major - 2 pts)** — *Implemented by `rebgarci`, `mvigara-`, `jtivan-r`, `dagimeno`, `jmateo-v`*  
+  - **Justification & implementation**: Uses Next.js 16 (App Router) as a unified full-stack framework for both frontend rendering (React 19 + Tailwind CSS 4) and backend logic (Server Actions, Route Handlers, domain services, and repositories).
+- **Advanced permissions system (Major - 2 pts)** — *Implemented by `rebgarci`, `mvigara-`*  
+  - **Justification & implementation**: Enforces global roles (`admin`, `user`) and per-club roles (`manager`, `athlete`) with server-side database verification on every request (`requireAuth`, `requireOrgRole`, `requireAdmin`) backed by the central `ORG_ROLES` permission matrix (`#2`), last-Admin/last-Manager invariants, `audit_log` tracking for sensitive reads/actions, and integration permission test suites (`web/tests/integration/permissions-*.db.test.ts`).
+- **Organization system (Major - 2 pts)** — *Implemented by `mvigara-`*  
+  - **Justification & implementation**: Full multi-club lifecycle: Admin club creation, Manager assignment/removal, Manager club description/timezone editing, 30-day scheduled deletion/cancellation with email & mandatory notices, invitations and join requests, member exit/expulsion, and Group CRUD with Athlete assignment.
+- **User interaction (Major - 2 pts)** — *Implemented by `jmateo-v`, `mvigara-`, `dagimeno`*  
+  - **Justification & implementation**: Club Profiles (`/club/members/[userId]`), Contact network (requiring a shared Group), live Event chat (`<EventChat />`) with Manager moderation, 1-to-1 Direct Messages between accepted Contacts, and user message reporting into the Admin moderation queue.
+- **User Management (Major - 2 pts)** — *Implemented by `jtivan-r`, `rebgarci`, `dagimeno`*  
+  - **Justification & implementation**: Auth.js email/password registration and login, `/settings` profile/email/password/avatar management, explicit health-data consent and notification controls, and Admin account governance (nick moderation, blocking/unblocking, global role changes, deletion).
+- **Analytics dashboard (Major - 2 pts)** — *Implemented by `jtivan-r`, `dagimeno`*  
+  - **Justification & implementation**: 6-week weekly volume, session completion, and RPE evolution (`/dashboard`) for Athletes and Managers (with Athlete selector, health-consent gating, and Manager read audit rows), interactive chart tooltips and date/range filters, permission-checked CSV/PDF export, live SSE refresh, and >10% weekly Volume Alerts.
+- **Real-time features (Major - 2 pts)** — *Implemented by `jmateo-v`, `rebgarci`, `mvigara-`, `dagimeno`*  
+  - **Justification (SSE vs. WebSockets, `docs/adr/0001`)**: Uses **Server-Sent Events (`GET /api/events`) + HTTP `POST` + PostgreSQL `LISTEN/NOTIFY`** as the subject's *"WebSockets or similar technology"* mechanism. Every browser tab opens a single multiplexed SSE stream over NGINX HTTP/2 (`proxy_buffering off`), avoiding a separate WebSocket daemon while guaranteeing that real-time events only fire after PostgreSQL transaction commits.
+  - **Implementation**: Single `LISTEN ft_events` connection per Node process, 15-second heartbeat, automatic `pg` listener retry with `resync` event, `Last-Event-ID` catch-up, ID-only payloads (never carrying health data or message bodies), and database-verified recipient resolution (`resolveRecipients`). Powers live notifications, Event attendee counters, Event chat, 1-to-1 DMs, dashboard updates, and Contact online/offline presence.
+
+### Minor Modules (6 pts)
+
+- **File upload (Minor - 1 pt)** — *Implemented by `dagimeno`, `rebgarci`*  
+  - **Justification & implementation**: Supports user avatars (JPG, PNG, WEBP re-encoded to EXIF/GPS-stripped WebP via Sharp) and Club Resources (PDF), up to 8 MB each, with client preview/progress, server size & magic-byte validation, private Docker volume storage (`/data/uploads`), permission-checked streaming Route Handlers, deletion, and periodic orphan-file cleanup.
+- **ORM (Minor - 1 pt)** — *Implemented by `rebgarci` and the whole team*  
+  - **Justification & implementation**: Uses Prisma 7 with `@prisma/adapter-pg` across 26 PostgreSQL tables, versioned SQL migrations (`web/prisma/migrations/`), typed repositories, and database-enforced constraints alongside `SELECT ... FOR UPDATE` / `FOR NO KEY UPDATE` raw locks where concurrency requires them.
+- **SSR (Minor - 1 pt)** — *Implemented by `rebgarci`, `mvigara-`*  
+  - **Justification & implementation**: Server-Side Rendering with Next.js App Router React Server Components, per-page SEO metadata on public routes, and automated SSR markup tests (see [Server-Side Rendering](#server-side-rendering)).
+- **Custom Design System (Minor - 1 pt)** — *Implemented by `mvigara-`, `jtivan-r`, `dagimeno`*  
+  - **Justification & implementation**: Reusable UI component library built from scratch on the **Kinetic Obsidian** design tokens (`web/src/app/globals.css`), with zero third-party UI component libraries. Includes **19 components** (`Alert`, `Avatar`, `Badge`, `Button`, `Card`, `EmptyState`, `FormField`, `Icon`, `Input`, `LegalLinks`, `Logo`, `Modal`, `RadioGroup`, `RpeBadge`, `RpeSelector`, `Select`, `Switch`, `Tabs`, `Textarea`), each documented in `web/src/components/ui/docs/`.
+- **GDPR Compliance (Minor - 1 pt)** — *Implemented by `mvigara-`, `jtivan-r`, `rebgarci`*  
+  - **Justification & implementation**: Explicit Article 9 health-data consent (separately revocable with data purge), OTP-verified ZIP export (`data.json`, `sessions.csv`, `session_logs.csv`, `messages.csv`, `access_log`, `README.txt`) delivered via 7-day private link + scheduled expiration purge, OTP-verified permanent account deletion with confirmation email, 30-day club deletion notice, audited sensitive data access (12-month retention), and public Privacy, Terms, and Cookie policies.
+- **Complete notification system (Minor - 1 pt)** — *Implemented by `jmateo-v`, `dagimeno`, `mvigara-`, `jtivan-r`*  
+  - **Justification & implementation**: Central transactional `notify(tx, ...)` helper with strict Zod ID-only payload validation, a catalog of 40+ Spanish notification types distinguishing mandatory legal notices from user-configurable notifications, real-time SSE delivery, and `/notifications` inbox covering create, update, and delete actions across Training, Events, Feedback, Contacts/DMs, Organizations/Groups, Club Resources, Moderation, and Admin account governance.
+
+**Point Calculation:** `7 Majors × 2 pts (14) + 6 Minors × 1 pt (6) = 20 pts implemented` (**14 pts** minimum required; **19 pts** maximum scored with bonus cap).
 
 ### Server-Side Rendering
 
@@ -418,3 +471,47 @@ The pages are React Server Components, the default in the Next.js App Router. Th
 - **How to check it**:
   - In the browser: sign in, open one of the pages with data and view its source (`Ctrl+U`): the data is in the HTML. With JavaScript turned off, those pages still show it (not `/notifications`, whose list loads in the browser).
   - Test: `make test args="tests/app/ssr.test.tsx"` renders the page components of `/dashboard`, `/club`, `/club/members/[userId]`, `/training`, `/events`, `/events/[id]` and `/admin/accounts` on the server, without running anything in the browser, and checks that the data is in the markup. If one of these pages moves its data loading to the browser, the test fails. `/notifications` only has its server shell checked, and `/settings`, `/admin/reports`, `/admin/reports/[messageId]` and `/admin/accounts/[id]` have no test: check those by hand.
+
+## Individual Contributions
+
+- **`jtivan-r` (Product Owner & Developer)**
+  - **Features, modules & components**: Defined product vision, roadmap (`#17`), and Kinetic Obsidian design direction; implemented Auth.js base authentication, `/settings` account/profile/email/password/privacy/health-consent management and health-data purge, the full Training system (Training Templates CRUD & copy-by-value assignment, Group/Customized/Free Sessions, `/training` schedule, Session Logs & Borg CR-10 RPE modal with Volume Alerts), the `/dashboard` Analytics module (6-week evolution queries, Manager Athlete selector with AuditLog, interactive charts/filters, CSV/PDF export, SSE updates), and Design System components (`Select`, `Badge` semantic variants, button pointer fixes).
+  - **Challenges overcome**: Modeling the 3-origin Session hierarchy (Template → Customized → Free) with club-timezone boundaries while enforcing explicit health-data consent and audit trails on every Manager read.
+
+- **`rebgarci` (Tech Lead & Project Manager)**
+  - **Features, modules & components**: Built the Docker/Compose/Makefile/NGINX/HTTPS/Mailpit foundation (including rootless Docker compatibility for 42 campus computers and automated `.env` secret sync), the 26-table Prisma schema, migrations, and initial seed, the isolated PostgreSQL `make test` harness, server-side authorization guards (`requireAuth`, `requireOrgRole`, `requireAdmin`) and `ORG_ROLES` matrix, Admin account management (`/admin/accounts` list, detail, nick, block, global role, delete + shared last-Admin rule), daily audit log purge job, live attendee recipient resolution, SSR metadata & test coverage, social permission integration tests, and the `Database Schema` Mermaid documentation.
+  - **Challenges overcome**: Eliminating token leaks in NGINX/Next.js logs (`docs/security/tokens.md`), configuring unbuffered HTTP/2 SSE behind NGINX, making `make dev`/`make test` work seamlessly on rootless 42 campus Docker, and designing single-statement ordered row locking (`docs/adr/0004`) to prevent concurrent last-Admin races and deadlocks.
+
+- **`jmateo-v` (Project Manager & Developer)**
+  - **Features, modules & components**: Designed and implemented the real-time SSE architecture (`docs/adr/0001`, `/api/events` stream, `publish()` over PostgreSQL `LISTEN/NOTIFY`), the central transactional notification service (`notify()` and `/api/notifications` endpoints), the Contacts domain (ordered pair invariant, shared-Group validation, request/accept/reject/cancel/delete), 1-to-1 Direct Messages (DM creation on Contact accept, read/send with live SSE delivery, DM cut-off when Contact ends), the message reports model & repository, and online/offline Contact presence.
+  - **Challenges overcome**: Multiplexing notifications, chats, and presence through a single SSE stream per tab with safe reconnection (`Last-Event-ID`) and enforcing concurrent Contact/DM invariants without leaking messages across former Contacts.
+
+- **`mvigara-` (Developer)**
+  - **Features, modules & components**: Built the Web application shell, error pages, GitHub Actions CI workflow, Kinetic Obsidian CSS tokens and core Design System components (`Button`, `Icon`, `Logo`, `Input`, `FormField`, `Alert`, `Card`, `Badge`, `RpeBadge`, `Modal`, `LegalLinks`, docs), the complete Organization system (clubs CRUD, Manager assignment/removal, invitations/requests, leave/expel, Group CRUD, 30-day scheduled deletion, Club Profile queries & SSR UI, `/club` Athlete/Manager/Admin views), GDPR compliance (account deletion with OTP & confirmation email, full ZIP data export with CSV injection protection & expiration purge, `audit_log` service, Privacy/Terms/Cookie policies), Event chat backend & `<EventChat />` UI, Admin message reports moderation (`/admin/reports`), club/Admin notifications, demo seed scenarios, and Phase 2/3 permission & SSR test suites.
+  - **Challenges overcome**: Preventing PostgreSQL `40P01` deadlocks across concurrent account deletion, club deletion, and Manager role changes (verified deterministically with a custom `LockHarness`), aligning GDPR Article 17 deletion vs. legal retention rules across 26 tables, and keeping server-side permission coverage airtight.
+
+- **`dagimeno` (Developer)**
+  - **Features, modules & components**: Built the File Upload subsystem (avatars re-encoded to EXIF-stripped WebP via Sharp, PDF Club Resources with magic-byte validation, 8 MB limits, private streaming, and orphan cleanup), the Events domain, repositories, Server Actions, `/events` & `/events/[id]` UI, Spot Request state transitions & live attendee counts, private Manager Feedback with unique/audit/notification guarantees, `/notifications` UI with live unread badge & catalog, the club-timezone weekly volume trend calculator (`calculateVolumeTrend`), demo seed history generator, and CI `Co-Authored-By` guard.
+  - **Challenges overcome**: Handling concurrent Spot Request transitions, Event cancellation/deletion locks (blocking deletion when a message report is pending), and stripping metadata from user-uploaded images while keeping PDF Club Resources safe and scoped to club members.
+
+## Resources
+
+- [Next.js Documentation (App Router & Server Actions)](https://nextjs.org/docs)
+- [React 19 Documentation](https://react.dev/)
+- [Prisma ORM Documentation](https://www.prisma.io/docs)
+- [PostgreSQL 18 Documentation (Row Locking & `LISTEN`/`NOTIFY`)](https://www.postgresql.org/docs/current/)
+- [Auth.js (NextAuth v5) Documentation](https://authjs.dev/)
+- [Tailwind CSS v4 Documentation](https://tailwindcss.com/docs)
+- [Zod Documentation](https://zod.dev/)
+- [Server-Sent Events (MDN Web Docs)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
+- [Sharp Image Processing Documentation](https://sharp.pixelplumbing.com/)
+- [GDPR Regulation (EU) 2016/679 (Articles 6, 9, 15, 17, 20, 22)](https://eur-lex.europa.eu/eli/reg/2016/679/oj) & [Digital Services Act (Article 16)](https://eur-lex.europa.eu/eli/reg/2022/2065/oj)
+
+### AI Usage
+
+AI coding assistants (Claude Code, Codex, and Antigravity) were used as development and tutoring tools by a team transitioning from C/C++ to TypeScript, Next.js, React, and PostgreSQL:
+- **Architecture & planning**: Exploring trade-offs (e.g., SSE vs. WebSockets, Docker/NGINX topology, GDPR deletion matrix, PostgreSQL lock ordering) and refining specifications in `CONTEXT.md` and `docs/adr/`.
+- **Implementation & testing**: Assisting with TypeScript/Prisma/React implementation, writing unit and PostgreSQL integration tests (including concurrency tests with `LockHarness`), and reviewing PR diffs against coding standards and project scope (`#238`).
+- **Documentation & UI scaffolding**: Drafting initial UI layouts (`ideas/`), component docs, legal drafts, and README structure.
+
+Every change was reviewed by teammates via Pull Requests, verified with automated CI (`eslint`, `tsc`, Vitest, PostgreSQL integration tests, `next build`, and NGINX HTTPS checks), and tested manually in real browsers and Docker containers.
