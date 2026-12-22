@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/orgs/[orgId]/resources/route";
+import { CLUB_RESOURCE_CREATED } from "@/lib/notifications/catalog";
+import { notify } from "@/lib/notifications/notify";
+import { notifyClubMembers } from "@/lib/notifications/notify-club-members";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireApiOrgRole } from "@/lib/permissions/require-api-org-role";
 
@@ -13,12 +16,19 @@ vi.mock("@/lib/permissions/require-api-org-role", () => ({
   requireApiOrgRole: vi.fn(),
 }));
 
+// Who gets each notification is notifyClubMembers' job, tested through the Group repository
+// against Postgres. Here, only what the route asks of it
+vi.mock("@/lib/notifications/notify-club-members", () => ({
+  notifyClubMembers: vi.fn(),
+}));
+
 // vi.mock runs before the rest of the file, so what its factories use must be
 // created with vi.hoisted, which runs even earlier.
-const fake = vi.hoisted(() => ({
-  uploadsDir: "",
-  clubResourceCreate: vi.fn(),
-}));
+const fake = vi.hoisted(() => {
+  const clubResourceCreate = vi.fn();
+  // What $transaction hands its callback: the same create, so a test can tell it was passed on
+  return { uploadsDir: "", clubResourceCreate, tx: { clubResource: { create: clubResourceCreate } } };
+});
 
 // A getter, so the route reads the temporary directory of the current test
 vi.mock("@/lib/uploads/uploads-dir", () => ({
@@ -27,9 +37,13 @@ vi.mock("@/lib/uploads/uploads-dir", () => ({
   },
 }));
 
-// No database here: create answers what Postgres would
+// No database here: $transaction runs its callback with the fake tx, whose create answers what
+// Postgres would (with no rollback: that one is Postgres' own). No create outside it, so the
+// row cannot be written outside the transaction
 vi.mock("@/lib/prisma", () => ({
-  prisma: { clubResource: { create: fake.clubResourceCreate } },
+  prisma: {
+    $transaction: async (callback: (tx: typeof fake.tx) => Promise<unknown>) => callback(fake.tx),
+  },
 }));
 
 const ORG_ID = "00000000-0000-0000-0000-00000000c001";
@@ -81,6 +95,7 @@ beforeEach(async () => {
     createdAt: CREATED_AT,
     ...data,
   }));
+  vi.mocked(notifyClubMembers).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -220,6 +235,32 @@ describe("POST /api/orgs/<orgId>/resources: disk and database (#415)", () => {
 
     await expect(post(formWithFile(PDF_BYTES, "plan.pdf", "application/pdf"))).rejects.toThrow(
       "database write failed",
+    );
+    expect(await savedFiles()).toEqual([]);
+  });
+});
+
+describe("POST /api/orgs/<orgId>/resources: notifications (#443)", () => {
+  it("notifies the club's Managers and Athletes except the author, with the tx that writes the row", async () => {
+    const response = await post(formWithFile(PDF_BYTES, "plan.pdf", "application/pdf"));
+
+    expect(response.status).toBe(201);
+    expect(notifyClubMembers).toHaveBeenCalledTimes(1);
+    expect(notifyClubMembers).toHaveBeenCalledWith(fake.tx, notify, {
+      orgId: ORG_ID,
+      roles: ["manager", "athlete"],
+      excludeUserId: manager.user.id,
+      type: CLUB_RESOURCE_CREATED,
+      payload: { orgId: ORG_ID, resourceId: RESOURCE_ID },
+    });
+  });
+
+  // In Postgres the row goes back with the transaction; here, what the route does about the file
+  it("removes the saved file when a notification fails, and the error goes on", async () => {
+    vi.mocked(notifyClubMembers).mockRejectedValue(new Error("notify failed"));
+
+    await expect(post(formWithFile(PDF_BYTES, "plan.pdf", "application/pdf"))).rejects.toThrow(
+      "notify failed",
     );
     expect(await savedFiles()).toEqual([]);
   });
