@@ -276,6 +276,29 @@ describe("Permissions: the chat of an Event (#409)", () => {
     expect(await remove()).toEqual({ success: true, data: { changed: true } });
   });
 
+  // An admitted Athlete has a row in the chat, like in a DM: without the check on the
+  // kind of conversation, the DM side would answer here with its own rules, not the Event's
+  it("the DM route and action give 404 for the chat of an Event, cancelled or not", async () => {
+    const { id: conversationId } = await prisma.conversation.findUniqueOrThrow({
+      where: { eventId },
+      select: { id: true },
+    });
+    const expectNotADm = async () => {
+      signInAs(world.athleteA);
+      const response = await getDmMessages(new Request(`http://localhost/api/dms/${conversationId}/messages`), {
+        params: Promise.resolve({ conversationId }),
+      });
+      expect(response.status).toBe(404);
+      expect(await thrownBy(() => postDmMessageAction({ conversationId, body: "Otro" }))).toBe("404");
+    };
+
+    await expectNotADm();
+    signInAs(world.managerA);
+    await succeed(cancelEventAction({ eventId }));
+    await expectNotADm();
+    await expectChatUntouched();
+  });
+
   it("signed-out callers and an admitted Athlete blocked meanwhile cannot read, write or delete", async () => {
     signInAs(null);
     expect((await read()).status).toBe(401);
@@ -529,7 +552,7 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
 
     for (const who of [world.athleteA, world.otherAthleteA]) {
       signInAs(who);
-      expect(await post()).toMatchObject({ success: false });
+      expect(await post()).toEqual({ success: false, error: "No eres contacto de este usuario" });
     }
     await expectNothingPosted();
 
