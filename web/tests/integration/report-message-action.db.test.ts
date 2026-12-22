@@ -134,6 +134,7 @@ describe("reportMessageAction (#156)", () => {
 
     signInAs(reporter);
     expect(await thrownBy(() => reportMessageAction({ messageId: "abc", reason: "spam" }))).toBe("404");
+    expect(await thrownBy(() => reportMessageAction({ messageId: "0", reason: "spam" }))).toBe("404");
     expect(await thrownBy(() => reportMessageAction({ messageId: "9".repeat(19), reason: "spam" }))).toBe("404");
 
     await prisma.message.update({ where: { id: BigInt(messageId) }, data: { deletedAt: new Date() } });

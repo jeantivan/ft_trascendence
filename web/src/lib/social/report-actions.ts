@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { MessageReportReason } from "@/generated/prisma/enums";
 import type { ChatActionResult } from "@/lib/events/chat-actions";
+import { messageIdSchema } from "@/lib/events/schemas";
 import { MESSAGE_REPORT_CREATED } from "@/lib/notifications/catalog";
 import { notify } from "@/lib/notifications/notify";
 import { requireAuth } from "@/lib/permissions/require-auth";
@@ -15,9 +16,9 @@ import { PrismaMessageReportRepository } from "./message-report-repository";
 import { readReportAccess } from "./report-access";
 
 // Not exported: a "use server" file may only export async functions.
-// The id comes as text (JSON has no BigInt); 18 digits always fit in a Postgres bigint
+// messageIdSchema: the id comes as text (JSON has no BigInt) and leaves as a BigInt
 const reportMessageSchema = z.object({
-  messageId: z.string().regex(/^\d{1,18}$/),
+  messageId: messageIdSchema,
   reason: z.enum(MessageReportReason),
 });
 
@@ -40,7 +41,7 @@ export async function reportMessageAction(input: {
     }
     return { success: false, error: INVALID_REASON };
   }
-  const messageId = BigInt(parsed.data.messageId);
+  const { messageId } = parsed.data;
   // 404 for whoever cannot read the message: nobody learns it exists
   const access = await readReportAccess(messageId, user.id);
   if (access === "none") {

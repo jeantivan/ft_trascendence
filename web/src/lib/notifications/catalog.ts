@@ -83,7 +83,7 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [CONTACT_REQUEST_ACCEPTED]: { text: "Se ha aceptado tu solicitud de contacto", mandatory: false },
   // Never the text of the message: notificationText only sees the type (I1)
   [DM_MESSAGE_RECEIVED]: { text: "Nuevo mensaje", mandatory: false },
-  // Mandatory: the Terms (section 7) promise that an Admin reviews every report
+  // Mandatory: the Terms (section 8) promise that an Admin reviews every report
   [MESSAGE_REPORT_CREATED]: { text: "Nueva denuncia", mandatory: true },
   [MESSAGE_REPORT_DISMISSED]: { text: "Hemos revisado tu denuncia y no hemos retirado el mensaje", mandatory: false },
   [MESSAGE_REPORT_RESOLVED]: { text: "Hemos revisado tu denuncia y hemos retirado el mensaje", mandatory: false },
