@@ -1,5 +1,10 @@
 // @vitest-environment node
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ACCOUNT_NICK_UPDATED,
+  ACCOUNT_ROLE_CHANGED,
+  ACCOUNT_UNBLOCKED,
+} from "@/lib/notifications/catalog";
 import { prisma } from "@/lib/prisma";
 import {
   blockAccount,
@@ -714,5 +719,84 @@ describe("Integration: changeGlobalRole", () => {
     expect(result).toEqual({ ok: true, changed: true });
     expect(await roleOf(target)).toBe("admin");
     await expect(auditRows()).resolves.toHaveLength(1);
+  });
+});
+
+describe("Integration: notifications on Admin account actions (#444)", () => {
+  const target = IDS.oldest;
+
+  afterEach(async () => {
+    await prisma.auditLog.deleteMany({ where: { actorId: ADMIN_ID } });
+    await prisma.user.deleteMany({ where: { email: { endsWith: "@admin-accounts.test" } } });
+  });
+
+  it("emits ACCOUNT_UNBLOCKED, ACCOUNT_NICK_UPDATED and ACCOUNT_ROLE_CHANGED with lowercased userId payload", async () => {
+    await createUser(ADMIN_ID, "2099-01-04T00:00:00Z", { roleGlobal: "admin" });
+    await createUser(target, "2099-01-02T00:00:00Z", {
+      blockedAt: new Date("2099-01-03T00:00:00Z"),
+    });
+
+    await expect(unblockAccount(prisma, { adminId: ADMIN_ID, accountId: target.toUpperCase() })).resolves.toEqual({
+      ok: true,
+      changed: true,
+    });
+    await expect(
+      updateAccountNick(prisma, { adminId: ADMIN_ID, accountId: target.toUpperCase(), nick: "Despues" }),
+    ).resolves.toEqual({ ok: true, changed: true });
+    await expect(
+      changeGlobalRole(prisma, { adminId: ADMIN_ID, accountId: target.toUpperCase(), role: "admin" }),
+    ).resolves.toEqual({ ok: true, changed: true });
+
+    const rows = await prisma.notification.findMany({
+      where: { userId: target },
+      orderBy: { id: "asc" },
+    });
+    expect(rows.map((r) => ({ type: r.type, payload: r.payload }))).toEqual([
+      { type: ACCOUNT_UNBLOCKED, payload: { userId: target } },
+      { type: ACCOUNT_NICK_UPDATED, payload: { userId: target } },
+      { type: ACCOUNT_ROLE_CHANGED, payload: { userId: target } },
+    ]);
+  });
+
+  it("emits nothing when an action makes no change or when the user disabled notifications", async () => {
+    await createUser(ADMIN_ID, "2099-01-04T00:00:00Z", { roleGlobal: "admin" });
+    await createUser(target, "2099-01-02T00:00:00Z");
+
+    // No-op calls: already unblocked, same nick (createUser sets nick-201), same role
+    await expect(unblockAccount(prisma, { adminId: ADMIN_ID, accountId: target })).resolves.toEqual({
+      ok: true,
+      changed: false,
+    });
+    await expect(updateAccountNick(prisma, { adminId: ADMIN_ID, accountId: target, nick: "nick-201" })).resolves.toEqual({
+      ok: true,
+      changed: false,
+    });
+    await expect(changeGlobalRole(prisma, { adminId: ADMIN_ID, accountId: target, role: "user" })).resolves.toEqual({
+      ok: true,
+      changed: false,
+    });
+
+    // Block does not notify the blocked user
+    await expect(blockAccount(prisma, { adminId: ADMIN_ID, accountId: target })).resolves.toEqual({
+      ok: true,
+      changed: true,
+    });
+    expect(await prisma.notification.findMany({ where: { userId: target } })).toEqual([]);
+
+    // Respects notificationsEnabled = false (mandatory: false)
+    await prisma.user.update({ where: { id: target }, data: { notificationsEnabled: false } });
+    await expect(unblockAccount(prisma, { adminId: ADMIN_ID, accountId: target })).resolves.toEqual({
+      ok: true,
+      changed: true,
+    });
+    await expect(updateAccountNick(prisma, { adminId: ADMIN_ID, accountId: target, nick: "Otro" })).resolves.toEqual({
+      ok: true,
+      changed: true,
+    });
+    await expect(changeGlobalRole(prisma, { adminId: ADMIN_ID, accountId: target, role: "admin" })).resolves.toEqual({
+      ok: true,
+      changed: true,
+    });
+    expect(await prisma.notification.findMany({ where: { userId: target } })).toEqual([]);
   });
 });

@@ -4,6 +4,12 @@ import { lockAccountAndAdmins } from "@/lib/admin/lock-account-and-admins";
 import { deleteAccountAsAdmin } from "@/lib/gdpr/delete-account";
 import { nickSchema } from "@/lib/auth/schemas";
 import { isDbId } from "@/lib/permissions/is-db-id";
+import {
+  ACCOUNT_NICK_UPDATED,
+  ACCOUNT_ROLE_CHANGED,
+  ACCOUNT_UNBLOCKED,
+} from "@/lib/notifications/catalog";
+import { notify } from "@/lib/notifications/notify";
 import { notifyAdminsOfClubsWithoutManager } from "@/lib/org/club-without-manager";
 
 // Admin panel (#102, parent #50). Callers check the Admin first (requireAdmin):
@@ -116,10 +122,16 @@ async function setBlocked(
 ): Promise<AccountActionResult> {
   if (!blocked) {
     // Unblocking needs no rule: it never leaves the app without an unblocked Admin
-    return changeAccount(db, action, "unblock", {
-      where: { blockedAt: { not: null } },
-      data: { blockedAt: null },
-    });
+    return changeAccount(
+      db,
+      action,
+      "unblock",
+      {
+        where: { blockedAt: { not: null } },
+        data: { blockedAt: null },
+      },
+      { afterChange: (tx, id) => notifyAccount(tx, id, ACCOUNT_UNBLOCKED) },
+    );
   }
   // Blocking an account that is already blocked keeps its first date: since when.
   // The last-Admin rule goes first (docs/adr/0004): there is always one unblocked Admin
@@ -139,6 +151,22 @@ async function setBlocked(
 async function warnClubsWithoutManager(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
   const managed = await tx.membership.findMany({ where: { userId: accountId, role: "manager" }, select: { orgId: true } });
   await notifyAdminsOfClubsWithoutManager(tx, managed.map((membership) => membership.orgId), accountId);
+}
+
+type AccountNotificationType =
+  | typeof ACCOUNT_ROLE_CHANGED
+  | typeof ACCOUNT_NICK_UPDATED
+  | typeof ACCOUNT_UNBLOCKED;
+
+// Notifies the affected account inside changeAccount's transaction (#444).
+// Lowercased because forms can carry uppercase UUIDs and SSE matches lowercase ids.
+async function notifyAccount(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  type: AccountNotificationType,
+): Promise<void> {
+  const userId = accountId.toLowerCase();
+  await notify(tx, { userId, type, payload: { userId } });
 }
 
 // Locks the account with every Admin (lockAccountAndAdmins, one ordered statement) and
@@ -225,10 +253,16 @@ export async function updateAccountNick(
     return { ok: false, reason: "invalid-nick", message: parsed.error.issues[0].message };
   }
   // nick: null needs its own case: in SQL, NULL <> 'x' is not true
-  return changeAccount(db, { adminId, accountId }, "update", {
-    where: { OR: [{ nick: null }, { NOT: { nick: parsed.data } }] },
-    data: { nick: parsed.data },
-  });
+  return changeAccount(
+    db,
+    { adminId, accountId },
+    "update",
+    {
+      where: { OR: [{ nick: null }, { NOT: { nick: parsed.data } }] },
+      data: { nick: parsed.data },
+    },
+    { afterChange: (tx, id) => notifyAccount(tx, id, ACCOUNT_NICK_UPDATED) },
+  );
 }
 
 // Makes an account an Admin or a normal user (#103): Roles management in Advanced permissions
@@ -250,13 +284,16 @@ export async function changeGlobalRole(
     { adminId, accountId },
     "role_change",
     { where: { roleGlobal: { not: role } }, data: { roleGlobal: role } },
-    { guard: role === "admin" ? refuseClubManager : refuseLastAdmin },
+    {
+      guard: role === "admin" ? refuseClubManager : refuseLastAdmin,
+      afterChange: (tx, id) => notifyAccount(tx, id, ACCOUNT_ROLE_CHANGED),
+    },
   );
 }
 
 // An Admin is never a Manager of a club (CONTEXT.md, Admin; decided in #214): naming a Manager
 // refuses the other way round. Read after lockAccountAndAdmins has locked the account
-// FOR UPDATE: assignManager (lockUserThenClub) and createClub (lockUsersExist) lock the same
+// FOR UPDATE: assignManager (lockTargetAndManagersThenClub) and createClub (lockUsersExist) lock the same
 // row FOR NO KEY UPDATE, and the two conflict, so a Manager named at the same time waits for
 // this commit and then sees the Admin, or this waits and sees the Manager. Its isLastAdmin is
 // not used: giving the role cannot break it

@@ -78,8 +78,10 @@ export async function GET(request: Request) {
           return;
         }
         let message = `event: ${event.channel}\ndata: ${JSON.stringify(event.payload)}\n\n`;
-        // ADR 0001 cursor: "<last message id>-<last notification id>". Messages
-        // part stays 0 until #155 adds chat messages (and reads Last-Event-ID).
+        // ADR 0001 cursor: "<last message id>-<last notification id>". The messages
+        // part stays 0 and nobody reads Last-Event-ID (#155, a replay is an
+        // optimization in ADR 0001): after a reconnect the client gets resync and
+        // asks each chat for ?after=<last id>.
         // Other channels (resync) carry no id: the browser keeps the last one.
         if (event.channel === "notification") {
           message = `id: 0-${event.payload.notificationId}\n` + message;

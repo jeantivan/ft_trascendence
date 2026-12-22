@@ -74,13 +74,13 @@ export async function updateOrganizationAction(
   formData: FormData
 ): Promise<UpdateOrganizationActionResult> {
   // Outside try/catch: it checks the session and throws to redirect or reject a non-Manager
-  await requireOrgRole(orgId, ORG_ROLES["organization.updateDescription"]);
+  const { user } = await requireOrgRole(orgId, ORG_ROLES["organization.updateDescription"]);
 
   const timezone = formData.get("timezone");
   const description = descriptionFromForm(formData);
 
   try {
-    await organizationService.updateOrganization(orgId, { description, timezone });
+    await organizationService.updateOrganization(orgId, { description, timezone }, user.id);
   } catch (error) {
     if (error instanceof ZodError) {
       return { success: false, error: "Descripción o zona horaria no válidas" };

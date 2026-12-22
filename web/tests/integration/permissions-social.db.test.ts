@@ -23,6 +23,7 @@ import {
   requestContactAction,
 } from "@/lib/social/actions";
 import { orderedPair } from "@/lib/social/contact-pair";
+import { postDmMessageAction } from "@/lib/social/dm-actions";
 import { createWorld, destroyWorld, signInAs, type PermissionWorld } from "../support/permission-world";
 
 // Permission battery for the Event chat, Contacts, DMs and message reports (#409, matrix #2).
@@ -275,6 +276,29 @@ describe("Permissions: the chat of an Event (#409)", () => {
     expect(await remove()).toEqual({ success: true, data: { changed: true } });
   });
 
+  // An admitted Athlete has a row in the chat, like in a DM: without the check on the
+  // kind of conversation, the DM side would answer here with its own rules, not the Event's
+  it("the DM route and action give 404 for the chat of an Event, cancelled or not", async () => {
+    const { id: conversationId } = await prisma.conversation.findUniqueOrThrow({
+      where: { eventId },
+      select: { id: true },
+    });
+    const expectNotADm = async () => {
+      signInAs(world.athleteA);
+      const response = await getDmMessages(new Request(`http://localhost/api/dms/${conversationId}/messages`), {
+        params: Promise.resolve({ conversationId }),
+      });
+      expect(response.status).toBe(404);
+      expect(await thrownBy(() => postDmMessageAction({ conversationId, body: "Otro" }))).toBe("404");
+    };
+
+    await expectNotADm();
+    signInAs(world.managerA);
+    await succeed(cancelEventAction({ eventId }));
+    await expectNotADm();
+    await expectChatUntouched();
+  });
+
   it("signed-out callers and an admitted Athlete blocked meanwhile cannot read, write or delete", async () => {
     signInAs(null);
     expect((await read()).status).toBe(401);
@@ -441,45 +465,72 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
       select: { id: true },
     });
     dmId = dm.id;
-    const message = await prisma.message.create({
-      data: { conversationId: dmId, authorId: world.athleteA.id, body: "Texto privado" },
-    });
-    messageId = message.id.toString();
+    signInAs(world.athleteA);
+    const posted = await postDmMessageAction({ conversationId: dmId, body: "Texto privado" });
+    if (!posted.success) throw new Error(posted.error);
+    messageId = posted.data.messageId;
   });
 
   const read = (conversationId = dmId) =>
     getDmMessages(new Request(`http://localhost/api/dms/${conversationId}/messages`), {
       params: Promise.resolve({ conversationId }),
     });
+  const post = (conversationId = dmId) => postDmMessageAction({ conversationId, body: "Otro" });
+  const storedMessages = () =>
+    prisma.message.findMany({
+      where: { conversationId: dmId },
+      orderBy: { id: "asc" },
+      select: { authorId: true, body: true },
+    });
+  // The first message and nothing else
+  const expectNothingPosted = async () =>
+    expect(await storedMessages()).toEqual([{ authorId: world.athleteA.id, body: "Texto privado" }]);
 
-  it.each<Persona>(["athleteA", "otherAthleteA"])("%s, one of the two, reads it", async (who) => {
+  it.each<Persona>(["athleteA", "otherAthleteA"])("%s, one of the two, reads it and writes in it", async (who) => {
     signInAs(world[who]);
     const response = await read();
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ access: "write", messages: [{ body: "Texto privado" }] });
+    await succeed(post());
+    expect((await storedMessages()).at(-1)).toEqual({ authorId: world[who].id, body: "Otro" });
+  });
+
+  it("the author is always the session user, even if the call names the other person", async () => {
+    signInAs(world.athleteA);
+    const forged = { conversationId: dmId, body: "Suplantado", authorId: world.otherAthleteA.id };
+
+    await succeed(postDmMessageAction(forged));
+    expect((await storedMessages()).at(-1)).toEqual({ authorId: world.athleteA.id, body: "Suplantado" });
   });
 
   it.each<Persona>(["managerA", "managerB", "athleteB", "loner", "admin"])(
-    "%s gets the same 404 as for a DM that does not exist, without its text",
+    "%s gets the same 404 as for a DM that does not exist, without its text, and cannot write in it",
     async (who) => {
+      const missingId = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
       signInAs(world[who]);
       const response = await read();
-      const missing = await read("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60");
+      const missing = await read(missingId);
 
       expect(response.status).toBe(404);
       expect(missing.status).toBe(404);
       expect(await response.text()).toBe(await missing.text());
+      expect(await thrownBy(() => post())).toBe("404");
+      expect(await thrownBy(() => post(missingId))).toBe("404");
+      await expectNothingPosted();
     },
   );
 
-  it("signed-out callers and one of the two blocked meanwhile cannot read it", async () => {
+  it("signed-out callers and one of the two blocked meanwhile cannot read it or write in it", async () => {
     signInAs(null);
     expect((await read()).status).toBe(401);
+    expect(await thrownBy(() => post())).toBe(SIGNED_OUT);
 
     await prisma.user.update({ where: { id: world.athleteA.id }, data: { blockedAt: new Date() } });
     signInAs(world.athleteA);
     expect((await read()).status).toBe(401);
+    expect(await thrownBy(() => post())).toBe(BLOCKED);
+    await expectNothingPosted();
   });
 
   it("is read only for both once one of them deletes the Contact", async () => {
@@ -489,16 +540,36 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
     for (const who of [world.athleteA, world.otherAthleteA]) {
       signInAs(who);
       expect(await (await read()).json()).toMatchObject({ access: "read", messages: [{ body: "Texto privado" }] });
+      expect(await post()).toEqual({ success: false, error: "No eres contacto de este usuario" });
     }
+    await expectNothingPosted();
+  });
+
+  it("a new request after deleting the Contact does not open it for writing until it is accepted", async () => {
+    signInAs(world.athleteA);
+    await succeed(deleteContactAction({ userId: world.otherAthleteA.id }));
+    await succeed(requestContactAction({ targetId: world.otherAthleteA.id }));
+
+    for (const who of [world.athleteA, world.otherAthleteA]) {
+      signInAs(who);
+      expect(await post()).toEqual({ success: false, error: "No eres contacto de este usuario" });
+    }
+    await expectNothingPosted();
+
+    // The last one signed in is who was asked
+    await succeed(acceptContactAction({ userId: world.athleteA.id }));
+    await succeed(post());
+    expect(await storedMessages()).toHaveLength(2);
   });
 
   // Matrix #2, "Salir de un club": the accepted Contacts and their DMs stay
-  it("someone expelled from their only club still reads it and can delete the Contact", async () => {
+  it("someone expelled from their only club still reads it, writes in it and can delete the Contact", async () => {
     signInAs(world.managerA);
     await succeed(expelMemberAction(world.clubA.id, null, form({ userId: world.athleteA.id })));
     signInAs(world.athleteA);
 
     expect(await (await read()).json()).toMatchObject({ access: "write", messages: [{ body: "Texto privado" }] });
+    await succeed(post());
     await succeed(deleteContactAction({ userId: world.otherAthleteA.id }));
     expect(await contactOfTheTwo()).toBeNull();
   });
@@ -544,6 +615,14 @@ describe("Permissions: a DM belongs to its two Contacts (#409)", () => {
 
       expect(await withdrawMessageAction(null, form({ messageId }))).toEqual({ ok: false, reason: "not-found" });
       expect(await stored()).toEqual({ deletedAt: null, reports: [] });
+    });
+
+    it("a report does not let the Admin write in the DM", async () => {
+      await report();
+      signInAs(world.admin);
+
+      expect(await thrownBy(() => post())).toBe("404");
+      await expectNothingPosted();
     });
 
     it("the Admin dismisses a report, and the message stays", async () => {

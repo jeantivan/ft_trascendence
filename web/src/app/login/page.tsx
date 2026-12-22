@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { LegalLinks } from "@/components/ui/LegalLinks";
 import { Logo } from "@/components/ui/Logo";
 import { loginNotice } from "@/lib/permissions/login-notice";
+
+export const metadata: Metadata = {
+  title: "Iniciar sesión",
+  description: "Entra en StrideSync para ver tus entrenamientos, tus Events y tu club de running.",
+};
 
 interface LoginPageProps {
   searchParams?: Promise<{ callbackUrl?: string; error?: string }>;

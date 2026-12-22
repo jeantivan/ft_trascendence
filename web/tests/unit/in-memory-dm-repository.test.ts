@@ -13,5 +13,6 @@ runDmRepositoryContract("in memory", () => {
     addMessage: async (conversationId, authorId, body) => repo.addMessage(conversationId, authorId, body),
     deleteMessage: async (messageId) => repo.deleteMessage(messageId),
     createEventChat: async (userId) => repo.createConversation("event", [userId]),
+    deleteUser: async (userId) => repo.deleteUser(userId),
   };
 });
