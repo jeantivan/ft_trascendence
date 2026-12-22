@@ -14,7 +14,7 @@ runGroupRepositoryContract("in memory", () => {
 });
 
 describe("InMemoryGroupRepository audit", () => {
-  it("deleteGroup keeps an audit entry only when it gets an adminId", async () => {
+  it("deleteGroup keeps an audit entry only when the actor is an Admin", async () => {
     const repo = new InMemoryGroupRepository();
     const orgId = repo.addClub();
     const byAdmin = await repo.createGroup(orgId, { name: "A", level: "x", objective: "y" }, ANY_MANAGER);

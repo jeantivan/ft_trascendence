@@ -50,8 +50,9 @@ export const MESSAGE_WITHDRAWN = "message_withdrawn";
 export const ACCOUNT_ROLE_CHANGED = "account_role_changed";
 export const ACCOUNT_NICK_UPDATED = "account_nick_updated";
 export const ACCOUNT_UNBLOCKED = "account_unblocked";
-// Events, Groups and Club Resources (#443). The CLUB_ ones go to the rest of the club; the
-// GROUP_MEMBER_ ones to the Athlete who joins or leaves, so each audience has its own text
+// Events, Groups and Club Resources (#443). A change of members has two audiences, each with its
+// own text: GROUP_MEMBER_ goes to the Athlete who joins or leaves, CLUB_GROUP_MEMBER_ to the
+// club's other Managers. In CLUB_RESOURCE_, CLUB is part of the name Club Resource
 export const EVENT_CREATED = "event_created";
 export const GROUP_CREATED = "group_created";
 export const GROUP_UPDATED = "group_updated";

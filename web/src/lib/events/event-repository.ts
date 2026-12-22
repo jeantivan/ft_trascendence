@@ -326,7 +326,8 @@ export class PrismaEventRepository implements EventRepository {
         select: { id: true },
       });
       // The whole club but the author. Known limit (#238): a deadlock or P2003 with an
-      // account deletion, see notifyClubMembers
+      // account deletion, see notifyClubMembers. Someone who joins the club while the Event is
+      // being created may get no notification, but sees the Event in the list
       await notifyClubMembers(tx, this.deps.notify, {
         orgId,
         roles: ["manager", "athlete"],
