@@ -138,7 +138,7 @@ Puedes borrar tu cuenta o abandonar el club en cualquier momento. Avisamos al Ad
 |---|---|
 | **Acceso** (art. 15) | Ajustes > Privacidad > Descargar mis datos. Recibes por email un enlace válido 7 días. El archivo se guarda en almacenamiento privado, solo se descarga con tu sesión y se borra a los 7 días (como máximo 24 horas más tarde del plazo) o antes si borras tu cuenta |
 | **Rectificación** (art. 16) | Ajustes > Perfil: email, foto y nick |
-| **Supresión** (art. 17) | Ajustes > Privacidad > Borrar cuenta. Confirmas con un código enviado a tu email, que caduca en 10 minutos. **Es permanente y no tiene marcha atrás** |
+| **Supresión** (art. 17) | Ajustes > Privacidad > Borrar cuenta. Confirmas con un código enviado a tu email, que caduca en 10 minutos, y al terminar recibirás un email de confirmación. **Es permanente y no tiene marcha atrás** |
 | **Limitación del tratamiento** (art. 18) | Escríbenos a legal@stridesync.fit |
 | **Portabilidad** (art. 20) | La descarga incluye los datos en JSON y CSV |
 | **Oposición** (art. 21) | Puedes oponerte a los tratamientos basados en interés legítimo (sección 3). Escríbenos a legal@stridesync.fit |

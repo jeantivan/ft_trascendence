@@ -65,12 +65,11 @@ export async function deleteAccountWithOtp(
   code: string,
   db: PrismaClient = prisma,
   uploadsDir: string = UPLOADS_DIR,
-  createMailer?: () => MailSender,
 ): Promise<DeleteAccountResult> {
   const verified = await verifyOtpWithoutConsuming(userId, "delete_account", code, new PrismaOtpRepository(db));
   if (!verified.success) return { deleted: false, reason: "invalid_code" };
 
-  let deletedAccount: { email: string; filePaths: string[] } = { email: "", filePaths: [] };
+  let filePaths: string[] = [];
   try {
     await db.$transaction(
       async (tx) => {
@@ -91,7 +90,7 @@ export async function deleteAccountWithOtp(
           resource: "account",
           resourceId: null,
         });
-        deletedAccount = await deleteLockedAccount(userId, tx);
+        filePaths = await deleteLockedAccount(userId, tx);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -103,12 +102,8 @@ export async function deleteAccountWithOtp(
     throw error;
   }
 
-  // Committed: the account is gone. Remove disk files before SMTP wait, and never let
-  // a disk or mail failure make the account look like it still exists
-  const failed = await deleteUploadedFiles(deletedAccount.filePaths, uploadsDir);
-  if (createMailer) {
-    await sendAccountDeletedEmail(deletedAccount.email, createMailer);
-  }
+  // Committed: the account is gone. A disk failure must not look like it still exists
+  const failed = await deleteUploadedFiles(filePaths, uploadsDir);
   if (failed === 0) return { deleted: true };
   // Only the count: no paths, email, code or error
   console.warn(`Account deleted, but ${failed} avatar or export file(s) could not be removed`);
@@ -131,7 +126,7 @@ export async function deleteAccountAsAdmin(
     await db.$transaction(
       async (tx) => {
         await beforeDelete(tx);
-        ({ filePaths } = await deleteLockedAccount(targetId, tx));
+        filePaths = await deleteLockedAccount(targetId, tx);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -149,7 +144,7 @@ export async function deleteAccountAsAdmin(
 
 // Best-effort confirmation email (#446): never throws, because the account is already deleted
 // (GDPR art. 17) and a temporary SMTP error must not revert or block the result.
-async function sendAccountDeletedEmail(email: string, createMailer: () => MailSender): Promise<void> {
+export async function sendAccountDeletedEmail(email: string, createMailer: () => MailSender): Promise<void> {
   try {
     await createMailer().send({ to: email, ...buildAccountDeletedEmail() });
   } catch (error) {
@@ -160,8 +155,7 @@ async function sendAccountDeletedEmail(email: string, createMailer: () => MailSe
   }
 }
 
-// The part both entries share, inside their transaction. Returns the user's email (read in memory
-// before the DELETE so deleteAccountWithOtp can send the confirmation email) and the avatar/export
+// The part both entries share, inside their transaction. Returns the avatar and export
 // file paths (the .tmp of an export still being written included) to delete from disk after the
 // commit: the cascade removes the Avatar and DataExport rows, so they must be read before.
 //
@@ -171,25 +165,18 @@ async function sendAccountDeletedEmail(email: string, createMailer: () => MailSe
 // file behind. The Admins stay locked until the commit, so none of them can be deleted between
 // reading them and notifying them.
 // Lock order: users first, then clubs, then conversations (deleteAccountRows).
-async function deleteLockedAccount(
-  userId: string,
-  tx: Prisma.TransactionClient,
-): Promise<{ email: string; filePaths: string[] }> {
+async function deleteLockedAccount(userId: string, tx: Prisma.TransactionClient): Promise<string[]> {
   const { target, isLastAdmin } = await lockAccountAndAdmins(tx, userId);
   if (!target) throw new AccountNotFoundError();
   if (isLastAdmin) throw new LastAdminError();
 
-  const { email } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
   const avatars = await tx.avatar.findMany({ where: { ownerId: userId }, select: { path: true } });
   const exports = await tx.dataExport.findMany({ where: { userId }, select: { id: true } });
   await deleteAccountRows(userId, tx);
-  return {
-    email,
-    filePaths: [
-      ...avatars.map((avatar) => avatar.path),
-      ...exports.flatMap((row) => [exportZipPath(row.id), `${exportZipPath(row.id)}.tmp`]),
-    ],
-  };
+  return [
+    ...avatars.map((avatar) => avatar.path),
+    ...exports.flatMap((row) => [exportZipPath(row.id), `${exportZipPath(row.id)}.tmp`]),
+  ];
 }
 
 // Deletes the user row; Postgres removes or detaches the rest through the

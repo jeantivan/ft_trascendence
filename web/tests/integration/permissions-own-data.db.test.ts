@@ -39,6 +39,10 @@ vi.mock("@/lib/mail/smtp-mail-sender", () => ({
     return { send: async (message: { to: string; subject: string; text: string }) => void mail.sent.push(message) };
   },
 }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string): never => {

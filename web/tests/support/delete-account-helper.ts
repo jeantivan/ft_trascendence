@@ -1,6 +1,5 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { deleteAccountWithOtp } from "@/lib/gdpr/delete-account";
-import type { MailSender } from "@/lib/mail/mail-sender";
 import { issueOtp } from "@/lib/gdpr/otp";
 import { PrismaOtpRepository } from "@/lib/gdpr/prisma-otp-repository";
 
@@ -35,8 +34,7 @@ export async function deleteWithFreshOtp(
   db: PrismaClient,
   callDb: PrismaClient = db,
   uploadsDir?: string,
-  createMailer?: () => MailSender,
 ) {
   const code = await issueDeleteCode(db, userId);
-  return deleteAccountWithOtp(userId, code, callDb, uploadsDir, createMailer);
+  return deleteAccountWithOtp(userId, code, callDb, uploadsDir);
 }
