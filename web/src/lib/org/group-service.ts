@@ -4,6 +4,7 @@ import {
   groupRepository,
   NotClubAthleteError,
   NotGroupMemberError,
+  type GroupActor,
   type GroupDetail,
   type GroupRepository,
 } from "./group-repository";
@@ -54,21 +55,22 @@ export class GroupService {
 
   // Manager only: group.write. level and objective are required here (groupInputSchema)
   async createGroup(orgId: string, input: unknown): Promise<GroupDetail> {
-    await this.authorize(orgId, ORG_ROLES["group.write"]);
-    return this.repo.createGroup(orgId, groupInputSchema.parse(input));
+    const { userId } = await this.authorize(orgId, ORG_ROLES["group.write"]);
+    return this.repo.createGroup(orgId, groupInputSchema.parse(input), userId);
   }
 
   // Manager only: group.write. Sends all three fields
   async updateGroup(orgId: string, groupId: string, input: unknown): Promise<GroupDetail> {
-    await this.authorize(orgId, ORG_ROLES["group.write"]);
-    return this.repo.updateGroup(orgId, groupId, groupInputSchema.parse(input));
+    const { userId } = await this.authorize(orgId, ORG_ROLES["group.write"]);
+    return this.repo.updateGroup(orgId, groupId, groupInputSchema.parse(input), userId);
   }
 
   // Manager, or Admin (group.delete). The audit row is written for an Admin only: the id comes from
   // the role just verified, so a caller cannot leave it out
   async deleteGroup(orgId: string, groupId: string): Promise<void> {
     const { userId, role } = await this.authorize(orgId, ORG_ROLES["group.delete"]);
-    return this.repo.deleteGroup(orgId, groupId, role === "admin" ? userId : null);
+    const actor: GroupActor = role === "admin" ? { kind: "admin", adminId: userId } : { kind: "manager", userId };
+    return this.repo.deleteGroup(orgId, groupId, actor);
   }
 
   // group.read: a Manager or an Admin sees every Group of the club, an Athlete only their own
@@ -94,13 +96,15 @@ export class GroupService {
 
   // Manager only: group.write
   async addMember(orgId: string, groupId: string, userId: string): Promise<void> {
-    await this.authorize(orgId, ORG_ROLES["group.write"]);
-    return this.repo.addMember(orgId, groupId, userId);
+    // userId is the Athlete; the Manager calling is the author
+    const { userId: actorId } = await this.authorize(orgId, ORG_ROLES["group.write"]);
+    return this.repo.addMember(orgId, groupId, userId, actorId);
   }
 
   // Manager only: group.write
   async removeMember(orgId: string, groupId: string, userId: string): Promise<void> {
-    await this.authorize(orgId, ORG_ROLES["group.write"]);
-    return this.repo.removeMember(orgId, groupId, userId);
+    // As in addMember: userId is the Athlete
+    const { userId: actorId } = await this.authorize(orgId, ORG_ROLES["group.write"]);
+    return this.repo.removeMember(orgId, groupId, userId, actorId);
   }
 }
