@@ -111,10 +111,25 @@ describe("onlineContactIds (#370)", () => {
   });
 });
 
-describe("a tab that left before its stream started (#370)", () => {
-  it("does not count as online", async () => {
+describe("a stream that ends before it is set up (#370)", () => {
+  it("does not count as online when the tab has already left", async () => {
     vi.mocked(requireApiAuth).mockResolvedValueOnce({ id: ana, email: "x@example.test", nick: "x", roleGlobal: "user" });
     await GET(new Request("http://localhost/api/events", { signal: AbortSignal.abort() }));
+
+    expect(await onlineContactIds(luis)).toEqual([]);
+  });
+
+  it("does not count as online when the first write fails", async () => {
+    vi.mocked(requireApiAuth).mockResolvedValueOnce({ id: ana, email: "x@example.test", nick: "x", roleGlobal: "user" });
+    const enqueue = vi.spyOn(ReadableStreamDefaultController.prototype, "enqueue").mockImplementationOnce(() => {
+      throw new TypeError("Invalid state: Controller is already closed");
+    });
+    try {
+      await GET(new Request("http://localhost/api/events"));
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    } finally {
+      enqueue.mockRestore();
+    }
 
     expect(await onlineContactIds(luis)).toEqual([]);
   });

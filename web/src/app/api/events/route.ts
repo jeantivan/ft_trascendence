@@ -135,6 +135,10 @@ export async function GET(request: Request) {
       // Lines starting with ":" are SSE comments: the browser ignores them,
       // but they keep proxies from closing an idle connection.
       send(": connected\n\n");
+      // That write failed and cleaned up: nothing started from here on would be stopped
+      if (closed) {
+        return;
+      }
       pingTimer = setInterval(() => {
         send(": ping\n\n");
       }, PING_INTERVAL_MS);
