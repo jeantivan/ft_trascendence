@@ -5,6 +5,7 @@ import {
   CURRENT_HEALTH_CONSENT_VERSION,
 } from "@/lib/auth/user-repository";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { announceShowOnlineChange } from "@/lib/realtime/online-status";
 import {
   updateNickSchema,
   updateEmailSchema,
@@ -175,7 +176,12 @@ export class UserSettingsService {
   async updatePrivacy(userId: string, input: UpdatePrivacyInput): Promise<SettingsProfile> {
     const validated = updatePrivacySchema.parse(input);
     await this.getActiveUser(userId);
-    const updated = await this.repo.updatePrivacy(userId, validated);
+    const { showOnline } = validated;
+    const updated = await this.repo.updatePrivacy(userId, validated, async (tx) => {
+      if (showOnline !== undefined) {
+        await announceShowOnlineChange(tx, userId, showOnline);
+      }
+    });
     return this.toSettingsProfile(updated);
   }
 

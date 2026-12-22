@@ -70,4 +70,21 @@ describe("LiveAttendeesCount", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByText("2 apuntados")).toBeInTheDocument();
   });
+
+  // The number may have changed while the stream was down (#370). The first "open" comes
+  // right after the server rendered the page: nothing to ask then
+  it("refreshes the route when the stream reconnects, but not when it first opens", () => {
+    renderWithNotifications(<LiveAttendeesCount eventId={EVENT_ID} initialCount={2} />);
+    const source = FakeEventSource.instances[0];
+
+    act(() => {
+      source.emitOpen();
+    });
+    expect(refresh).not.toHaveBeenCalled();
+
+    act(() => {
+      source.emitOpen();
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });

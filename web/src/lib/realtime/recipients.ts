@@ -6,6 +6,7 @@ import {
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  PRESENCE_CHANNEL,
 } from "@/lib/realtime/channels";
 import type { CanReceive, RealtimeEvent } from "@/lib/realtime/hub";
 
@@ -78,6 +79,27 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
         select: { userId: true },
       });
       const ids = new Set(participants.map((participant) => participant.userId));
+      return (userId) => ids.has(userId);
+    }
+    case PRESENCE_CHANNEL: {
+      // The accepted Contacts of that user, and nobody else: not who has a pending request,
+      // nor a Manager or an Admin (matrix #2). "Online" of someone who hides it or was
+      // blocked meanwhile reaches nobody; "offline" does, or they would stay online
+      const { userId: person, online } = event.payload;
+      if (typeof person !== "string") {
+        return () => false;
+      }
+      const contacts = await prisma.contact.findMany({
+        where: {
+          status: "accepted",
+          OR: [
+            { userA: person, b: { blockedAt: null }, ...(online && { a: { showOnline: true, blockedAt: null } }) },
+            { userB: person, a: { blockedAt: null }, ...(online && { b: { showOnline: true, blockedAt: null } }) },
+          ],
+        },
+        select: { userA: true, userB: true },
+      });
+      const ids = new Set(contacts.map((contact) => (contact.userA === person ? contact.userB : contact.userA)));
       return (userId) => ids.has(userId);
     }
     default:

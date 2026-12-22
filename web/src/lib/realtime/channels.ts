@@ -13,3 +13,6 @@ export const EVENT_MESSAGE_DELETED_CHANNEL = "event_message_deleted";
 // A message of a DM was posted (#155): its two participants while they are Contacts.
 // Only ids: each tab asks for the text, and that read checks access again
 export const DM_MESSAGE_CREATED_CHANNEL = "dm_message_created";
+
+// A user went online or offline (#370): their accepted Contacts. Payload { userId, online }
+export const PRESENCE_CHANNEL = "presence_changed";
