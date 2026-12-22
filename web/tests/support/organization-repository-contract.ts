@@ -458,7 +458,16 @@ export function runOrganizationRepositoryContract(
         await repo.assignManager(managerId, orgId, managerId);
         await repo.assignManager(managerId, orgId, otherManagerId);
         await addAthlete(orgId, memberId);
-        return { ...fixture, orgId, managerId, otherManagerId, userId, memberId };
+        const setupSent = fixture.sent().length;
+        return {
+          ...fixture,
+          sent: () => fixture.sent().slice(setupSent),
+          orgId,
+          managerId,
+          otherManagerId,
+          userId,
+          memberId,
+        };
       }
 
       const memberCount = async (repo: OrganizationRepository, orgId: string) =>

@@ -18,6 +18,14 @@ import {
   RequestAlreadyPendingError,
   UserNotFoundError,
 } from "@/lib/org/organization-repository";
+import {
+  CLUB_MANAGER_ADDED,
+  CLUB_MANAGER_REMOVED,
+  MANAGER_ASSIGNED,
+  MANAGER_REMOVED,
+  ORGANIZATION_CREATED,
+  ORGANIZATION_UPDATED,
+} from "@/lib/notifications/catalog";
 import type { NotifyInput } from "@/lib/notifications/notify";
 import {
   runOrganizationRepositoryContract,
@@ -473,10 +481,12 @@ describe("PrismaOrganizationRepository.assignManager / removeManager", () => {
       // Fixture: a club with exactly two Managers, A and B (and an athlete, who is not involved)
       const { adminId, managerId: a, otherManagerId: b, orgId } = await setup();
 
+      const firstUserId = a < b ? a : b;
       const results = await withLockHarness(async (harness) => {
-        // G holds the club row: each removal locks its own user, then waits for the club
+        // G holds the first Manager user row in id order: both removals lock all Managers'
+        // user rows (ADR 0004, before notifying the other Manager), so both queue behind G
         const gate = await harness.holdLock("gate", (tx) =>
-          tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId}::uuid FOR UPDATE`,
+          tx.$queryRaw`SELECT id FROM users WHERE id = ${firstUserId}::uuid FOR UPDATE`,
         );
         const clientA = harness.client("remove-a");
         const clientB = harness.client("remove-b");
@@ -487,10 +497,10 @@ describe("PrismaOrganizationRepository.assignManager / removeManager", () => {
           new PrismaOrganizationRepository(clientB.db).removeManager(adminId, orgId, b),
         );
 
-        // Both stopped at the club lock, behind G, before anything is released
+        // Both stopped at the user lock, behind G, before anything is released
         const evidence = await harness.waitUntilWaiting(gate, [
-          { name: "remove A", client: clientA, queryFragment: "FROM organizations" },
-          { name: "remove B", client: clientB, queryFragment: "FROM organizations" },
+          { name: "remove A", client: clientA, queryFragment: "FROM users" },
+          { name: "remove B", client: clientB, queryFragment: "FROM users" },
         ]);
         expect(new Set([gate.pid, ...evidence.map((e) => e.pid)]).size).toBe(3);
 
@@ -734,14 +744,16 @@ describe("PrismaOrganizationRepository.assignManager / removeManager", () => {
 
       try {
         const [removalResult, deletionResult] = await withLockHarness(async (harness) => {
+          // Both operations lock `deleted`'s user row before the club (ADR 0004, because
+          // removeManager also notifies the other Managers), so they serialize at users(deleted)
           const gate = await harness.holdLock("gate", (tx) =>
-            tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId}::uuid FOR UPDATE`,
+            tx.$queryRaw`SELECT id FROM users WHERE id = ${deleted}::uuid FOR UPDATE`,
           );
           const removalClient = harness.client("removal", OTP_CLIENT);
           const deletionClient = harness.client("deletion", OTP_CLIENT);
           const targets = {
-            removal: { name: "removal", client: removalClient, queryFragment: "FROM organizations" },
-            deletion: { name: "deletion", client: deletionClient, queryFragment: "FROM organizations" },
+            removal: { name: "removal", client: removalClient, queryFragment: "FROM users" },
+            deletion: { name: "deletion", client: deletionClient, queryFragment: "FROM users" },
           };
           // One handle per operation, each keeping its own result type
           const startRemoval = () =>
@@ -928,6 +940,116 @@ describe("PrismaOrganizationRepository.assignManager / removeManager", () => {
 
     it("removing an Admin Manager after the other Manager's account deletion arrived first: the removal throws LastManagerError and nobody is notified", async () => {
       await roleOnAdminWhileLastManagerDeletesAccount("remove");
+    });
+  });
+});
+
+describe("PrismaOrganizationRepository notifications (#444)", () => {
+  const realRepo = new PrismaOrganizationRepository(prisma);
+
+  it("createWithManagers notifies every initial Manager with ORGANIZATION_CREATED and respects notificationsEnabled", async () => {
+    const [adminId, managerA, managerB] = await createUsers(3);
+    await prisma.user.update({ where: { id: managerB }, data: { notificationsEnabled: false } });
+
+    const club = await realRepo.createWithManagers(adminId, {
+      name: `${PREFIX}notif-create`,
+      description: "Club nuevo",
+      timezone: "Europe/Madrid",
+      managerIds: [managerA, managerB],
+    });
+
+    const rows = await prisma.notification.findMany({
+      where: { userId: { in: [managerA, managerB] }, type: ORGANIZATION_CREATED },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ userId: managerA, type: ORGANIZATION_CREATED, payload: { orgId: club.id } });
+  });
+
+  it("update notifies only the other Managers with ORGANIZATION_UPDATED and emits nothing if the club does not exist", async () => {
+    const [adminId, actorId, otherManagerId, athleteId] = await createUsers(4);
+    const club = await realRepo.createWithManagers(adminId, {
+      name: `${PREFIX}notif-update`,
+      description: "Inicial",
+      timezone: "Europe/Madrid",
+      managerIds: [actorId, otherManagerId],
+    });
+    await addAthlete(club.id, athleteId);
+
+    const updated = await realRepo.update(
+      club.id,
+      { description: "Actualizada", timezone: "UTC" },
+      actorId,
+    );
+    expect(updated?.timezone).toBe("UTC");
+
+    const rows = await prisma.notification.findMany({
+      where: { userId: { in: [actorId, otherManagerId, athleteId] }, type: ORGANIZATION_UPDATED },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: otherManagerId,
+      type: ORGANIZATION_UPDATED,
+      payload: { orgId: club.id },
+    });
+
+    // Saving again with identical description and timezone must not emit another notification
+    const unchanged = await realRepo.update(
+      club.id,
+      { description: "Actualizada", timezone: "UTC" },
+      actorId,
+    );
+    expect(unchanged).toEqual(updated);
+    expect(
+      await prisma.notification.count({
+        where: { userId: { in: [actorId, otherManagerId, athleteId] }, type: ORGANIZATION_UPDATED },
+      }),
+    ).toBe(1);
+
+    const missing = await realRepo.update(
+      "00000000-0000-4000-8000-000000000444",
+      { description: null, timezone: "UTC" },
+      actorId,
+    );
+    expect(missing).toBeNull();
+  });
+
+  it("assignManager and removeManager notify the affected user and the other Managers with orgId only", async () => {
+    const [adminId, existingManagerId, targetId] = await createUsers(3);
+    const club = await realRepo.createWithManagers(adminId, {
+      name: `${PREFIX}notif-managers`,
+      description: null,
+      timezone: "Europe/Madrid",
+      managerIds: [existingManagerId],
+    });
+
+    await realRepo.assignManager(adminId, club.id, targetId);
+
+    const assignedRows = await prisma.notification.findMany({
+      where: { userId: { in: [existingManagerId, targetId] }, type: { in: [MANAGER_ASSIGNED, CLUB_MANAGER_ADDED] } },
+    });
+    expect(assignedRows).toHaveLength(2);
+    expect(assignedRows.find((r) => r.userId === targetId)).toMatchObject({
+      type: MANAGER_ASSIGNED,
+      payload: { orgId: club.id },
+    });
+    expect(assignedRows.find((r) => r.userId === existingManagerId)).toMatchObject({
+      type: CLUB_MANAGER_ADDED,
+      payload: { orgId: club.id },
+    });
+
+    await realRepo.removeManager(adminId, club.id, targetId);
+
+    const removedRows = await prisma.notification.findMany({
+      where: { userId: { in: [existingManagerId, targetId] }, type: { in: [MANAGER_REMOVED, CLUB_MANAGER_REMOVED] } },
+    });
+    expect(removedRows).toHaveLength(2);
+    expect(removedRows.find((r) => r.userId === targetId)).toMatchObject({
+      type: MANAGER_REMOVED,
+      payload: { orgId: club.id },
+    });
+    expect(removedRows.find((r) => r.userId === existingManagerId)).toMatchObject({
+      type: CLUB_MANAGER_REMOVED,
+      payload: { orgId: club.id },
     });
   });
 });

@@ -104,9 +104,9 @@ export class OrganizationService {
   }
 
   // Manager only: requireOrgRole(orgId, ORG_ROLES["organization.updateDescription"])
-  async updateOrganization(orgId: string, input: unknown): Promise<OrganizationDetail> {
+  async updateOrganization(orgId: string, input: unknown, actorId?: string): Promise<OrganizationDetail> {
     const validated = updateOrganizationSchema.parse(input);
-    const organization = await this.repo.update(orgId, validated);
+    const organization = await this.repo.update(orgId, validated, actorId);
     if (!organization) {
       throw new OrganizationNotFoundError();
     }
