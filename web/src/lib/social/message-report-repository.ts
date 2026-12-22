@@ -56,7 +56,11 @@ export type CreateReportResult =
   | { ok: true; reportId: string }
   // This user already reported this message: 409 (#238)
   | { ok: false; reason: "duplicate" }
+  // It does not exist, or it was withdrawn (deletedAt)
   | { ok: false; reason: "message-not-found" };
+
+// What createReport gives its afterWrite, to tell the Admins (#156)
+export type CreatedReport = { reportId: string };
 
 // dismissed: nothing is withdrawn. resolved: the message is withdrawn (deletedAt)
 export type ReportDecision = "dismissed" | "resolved";
@@ -89,11 +93,14 @@ export type ClosedReports = {
 // get (#105). now is a parameter, not the clock, so the tests and the seed
 // choose it
 export interface MessageReportRepository {
+  // afterWrite runs in the same transaction, only when the report was created:
+  // if it throws, there is no report
   createReport(
     messageId: bigint,
     reporterId: string,
     reason: MessageReportReason,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, created: CreatedReport) => Promise<void>,
   ): Promise<CreateReportResult>;
 
   // Messages with at least one pending report, oldest first report first
@@ -152,21 +159,29 @@ export class PrismaMessageReportRepository implements MessageReportRepository {
     reporterId: string,
     reason: MessageReportReason,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, created: CreatedReport) => Promise<void>,
   ): Promise<CreateReportResult> {
-    const message = await this.db.message.findUnique({ where: { id: messageId }, select: { id: true } });
-    if (message === null) {
-      return { ok: false, reason: "message-not-found" };
-    }
     // No search for an earlier report before the insert: the unique index
     // decides, so two clicks at the same time give one report and one duplicate (#238).
+    // The P2002 is caught outside the transaction: after a failed insert Postgres
+    // accepts nothing more in it, and the rollback has already happened.
     // Known limit (#238): a message deleted between the read and the insert
-    // throws P2003 (foreign key), a 500.
+    // throws P2003 (foreign key), a 500; one withdrawn meanwhile still gets the report.
     try {
-      const report = await this.db.messageReport.create({
-        data: { messageId, reporterId, reason, createdAt: now },
-        select: { id: true },
+      return await this.db.$transaction(async (tx): Promise<CreateReportResult> => {
+        const message = await tx.message.findUnique({ where: { id: messageId }, select: { deletedAt: true } });
+        if (message === null || message.deletedAt !== null) {
+          return { ok: false, reason: "message-not-found" };
+        }
+        const report = await tx.messageReport.create({
+          data: { messageId, reporterId, reason, createdAt: now },
+          select: { id: true },
+        });
+        if (afterWrite) {
+          await afterWrite(tx, { reportId: report.id });
+        }
+        return { ok: true, reportId: report.id };
       });
-      return { ok: true, reportId: report.id };
     } catch (error) {
       if (hasPrismaCode(error, "P2002")) {
         return { ok: false, reason: "duplicate" };

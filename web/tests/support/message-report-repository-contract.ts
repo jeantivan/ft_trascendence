@@ -111,6 +111,59 @@ export function runMessageReportRepositoryContract(
 
         expect(result).toEqual({ ok: false, reason: "message-not-found" });
       });
+
+      it("a withdrawn message is message-not-found and gets no report", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        await fixture.withdrawMessage(messageId, NOW);
+
+        const result = await fixture.repo.createReport(messageId, reporter, "spam", LATER);
+
+        expect(result).toEqual({ ok: false, reason: "message-not-found" });
+        expect(await fixture.readReports(messageId)).toEqual([]);
+      });
+    });
+
+    describe("createReport afterWrite", () => {
+      it("runs once with the id of the new report", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        const calls: { reportId: string }[] = [];
+
+        const result = await fixture.repo.createReport(messageId, reporter, "spam", NOW, async (_tx, created) => {
+          calls.push(created);
+        });
+
+        expect(result.ok).toBe(true);
+        expect(calls).toEqual([{ reportId: result.ok ? result.reportId : "" }]);
+      });
+
+      it("does not run for a duplicate or a missing message", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+        await fixture.repo.createReport(messageId, reporter, "spam", NOW);
+        let calls = 0;
+        const count = async () => {
+          calls += 1;
+        };
+
+        await fixture.repo.createReport(messageId, reporter, "other", NOW, count);
+        await fixture.repo.createReport(UNKNOWN_MESSAGE_ID, reporter, "other", NOW, count);
+
+        expect(calls).toBe(0);
+      });
+
+      it("a failing afterWrite leaves no report", async () => {
+        const fixture = createFixture();
+        const { reporter, messageId } = await dmWithMessage(fixture);
+
+        const report = fixture.repo.createReport(messageId, reporter, "spam", NOW, async () => {
+          throw new Error("boom");
+        });
+
+        await expect(report).rejects.toThrow("boom");
+        expect(await fixture.readReports(messageId)).toEqual([]);
+      });
     });
 
     describe("decideReports", () => {
