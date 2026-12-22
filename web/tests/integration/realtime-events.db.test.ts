@@ -13,6 +13,8 @@ import { EVENT_ATTENDEES_CHANNEL } from "@/lib/realtime/channels";
 vi.mock("@/lib/permissions/require-api-auth", () => ({
   requireApiAuth: vi.fn(),
 }));
+// Nobody looks at the online status here: it has its own test, presence.db.test.ts (#370)
+vi.mock("@/lib/realtime/online-status", () => ({ announceConnectionChange: vi.fn() }));
 
 const testUser = {
   id: "00000000-0000-0000-0000-000000000001",

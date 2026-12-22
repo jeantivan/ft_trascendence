@@ -47,7 +47,12 @@ export interface UserRepository {
   updateNick(id: string, nick: string): Promise<AuthUser>;
   updateEmail(id: string, email: string): Promise<AuthUser>;
   updatePassword(id: string, passwordHash: string): Promise<AuthUser>;
-  updatePrivacy(id: string, settings: UpdatePrivacySettingsInput): Promise<AuthUser>;
+  // afterWrite runs in the same transaction: if it throws, nothing is saved
+  updatePrivacy(
+    id: string,
+    settings: UpdatePrivacySettingsInput,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<AuthUser>;
   giveHealthConsent(id: string, version: number): Promise<AuthUser>;
   withdrawHealthConsent(id: string): Promise<AuthUser>;
   purgeHealthData(id: string): Promise<void>;
@@ -172,17 +177,24 @@ export class PrismaUserRepository implements UserRepository {
     return this.toAuthUser(user);
   }
 
-  async updatePrivacy(id: string, settings: UpdatePrivacySettingsInput): Promise<AuthUser> {
-    const user = await this.db.user.update({
-      where: { id },
-      data: {
-        ...(settings.statsPublic !== undefined && { statsPublic: settings.statsPublic }),
-        ...(settings.showOnline !== undefined && { showOnline: settings.showOnline }),
-        ...(settings.notificationsEnabled !== undefined && { notificationsEnabled: settings.notificationsEnabled }),
-      },
-      select: authUserSelect,
+  async updatePrivacy(
+    id: string,
+    settings: UpdatePrivacySettingsInput,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<AuthUser> {
+    return this.db.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id },
+        data: {
+          ...(settings.statsPublic !== undefined && { statsPublic: settings.statsPublic }),
+          ...(settings.showOnline !== undefined && { showOnline: settings.showOnline }),
+          ...(settings.notificationsEnabled !== undefined && { notificationsEnabled: settings.notificationsEnabled }),
+        },
+        select: authUserSelect,
+      });
+      await afterWrite?.(tx);
+      return this.toAuthUser(user);
     });
-    return this.toAuthUser(user);
   }
 
   private async setHealthConsent(

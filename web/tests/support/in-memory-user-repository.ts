@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import {
   type AuthUser,
   type CreateUserInput,
@@ -113,7 +114,11 @@ export class InMemoryUserRepository implements UserRepository {
     return updated;
   }
 
-  async updatePrivacy(id: string, settings: UpdatePrivacySettingsInput): Promise<AuthUser> {
+  async updatePrivacy(
+    id: string,
+    settings: UpdatePrivacySettingsInput,
+    afterWrite?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<AuthUser> {
     const user = this.users.get(id);
     if (!user) {
       throw new Error(`User with id ${id} not found`);
@@ -124,6 +129,8 @@ export class InMemoryUserRepository implements UserRepository {
       ...(settings.showOnline !== undefined && { showOnline: settings.showOnline }),
       ...(settings.notificationsEnabled !== undefined && { notificationsEnabled: settings.notificationsEnabled }),
     };
+    // Before saving, so a failure leaves nothing changed, like the transaction
+    await afterWrite?.({} as Prisma.TransactionClient);
     this.users.set(id, updated);
     return updated;
   }

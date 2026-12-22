@@ -5,6 +5,7 @@ import {
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  PRESENCE_CHANNEL,
 } from "@/lib/realtime/channels";
 
 // message_withdrawn (#402): when and where the message was sent, never its body.
@@ -68,24 +69,43 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     // Ids of the last list received. The listeners are created once, so reading `state` there
     // would see the first render's value forever: they share this variable instead
     let knownIds: string[] = [];
+    // Several notifications can come at once (a reconnection replays the missed ones, #370):
+    // those that arrive during a GET wait for its answer, instead of one GET each
+    let lastLoad = 0;
+    let shownLoad = 0;
+    let loading = false;
+    let arrivedIds: string[] = [];
 
     // Known limit: if the GET fails (error answer or no network), the list stays as it was
     // until the next "open", "resync" or event. Not emptied: a false "0" would be worse
-    // Known limit (#238): two races between independent events, until the next GET:
-    // - a GET that started before a markRead POST and ends after it brings back readAt: null
-    //   and the count goes up again;
-    // - when two GETs overlap, the older answer can arrive last and replace the newer list
+    // Known limit (#238): a GET that started before a markRead POST and ends after it brings
+    // back readAt: null and the count goes up again, until the next GET
     async function loadNotifications() {
+      const thisLoad = ++lastLoad;
+      loading = true;
+      arrivedIds = [];
       try {
         const response = await fetch("/api/notifications");
-        if (!response.ok) {
-          return;
+        if (response.ok) {
+          const body: NotificationsState = await response.json();
+          // A newer GET has already answered: this list is older
+          if (thisLoad < shownLoad) {
+            return;
+          }
+          shownLoad = thisLoad;
+          knownIds = body.notifications.map((notification) => notification.id);
+          setState(body);
         }
-        const body: NotificationsState = await response.json();
-        knownIds = body.notifications.map((notification) => notification.id);
-        setState(body);
       } catch {
         // No network: fetch rejects and there is no response; same Known limit as above
+      }
+      // The newest GET, still on its way, looks at the ids that arrived
+      if (thisLoad !== lastLoad) {
+        return;
+      }
+      loading = false;
+      if (arrivedIds.some((id) => !knownIds.includes(id))) {
+        loadNotifications();
       }
     }
 
@@ -100,9 +120,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const source = new EventSource("/api/events");
     // "open" fires on the first connection and after each reconnection: ask for the list
     // only then, so nothing published before the stream was up is missed (I4)
+    // Subscribers get "open" the first time and "resync" when it comes back: whatever they
+    // show may have changed while the stream was down (#370)
+    // Known limit: if the network drops again while a subscriber's router.refresh() is on its
+    // way, Next.js falls back to loading the whole page
+    let openedBefore = false;
     source.addEventListener("open", () => {
       loadNotifications();
-      notifySubscribers("open", "");
+      notifySubscribers(openedBefore ? "resync" : "open", "");
+      openedBefore = true;
     });
     // The server lost LISTEN/NOTIFY for a while and events may be missing; the stream itself
     // stayed open, so no "open" comes. The event carries no data: just ask again
@@ -117,12 +143,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (knownIds.includes(data.notificationId)) {
         return;
       }
+      if (loading) {
+        arrivedIds.push(data.notificationId);
+        return;
+      }
       loadNotifications();
     });
     for (const channel of [
       EVENT_ATTENDEES_CHANNEL,
       EVENT_MESSAGE_CREATED_CHANNEL,
       EVENT_MESSAGE_DELETED_CHANNEL,
+      PRESENCE_CHANNEL,
     ]) {
       source.addEventListener(channel, (event) => {
         notifySubscribers(channel, event.data);
