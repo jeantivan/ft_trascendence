@@ -2,9 +2,16 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getAccountsPageForAdmin } from "@/lib/admin/queries";
+import {
+  getAccountForAdmin,
+  getAccountsPageForAdmin,
+  getPendingReportsForAdmin,
+  getReportedConversationForAdmin,
+} from "@/lib/admin/queries";
 import { getDashboardPageData } from "@/lib/analytics/dashboard-queries";
+import { isRecentAuth } from "@/lib/auth/recent-auth";
 import { getEventPage, getEventsPage } from "@/lib/events/queries";
+import { getActiveExport } from "@/lib/gdpr/export/get-export-status";
 import {
   getClubGroups,
   getClubProfileMembers,
@@ -15,6 +22,7 @@ import {
 } from "@/lib/org/queries";
 import { requireAuth } from "@/lib/permissions/require-auth";
 import { getTrainingPageData } from "@/lib/training/queries";
+import { userSettingsService } from "@/lib/user/user-settings-service";
 
 // SSR module (#49): the pages below read their data on the server before they render.
 // renderToString renders a page component on the server without running anything in the
@@ -27,7 +35,36 @@ import { getTrainingPageData } from "@/lib/training/queries";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/permissions/require-auth", () => ({ requireAuth: vi.fn() }));
-vi.mock("@/lib/admin/queries", () => ({ getAccountsPageForAdmin: vi.fn() }));
+vi.mock("@/lib/admin/queries", () => ({
+  getAccountForAdmin: vi.fn(),
+  getAccountsPageForAdmin: vi.fn(),
+  getPendingReportsForAdmin: vi.fn(),
+  getReportedConversationForAdmin: vi.fn(),
+}));
+vi.mock("@/lib/admin/actions", () => ({
+  blockAccountAction: vi.fn(),
+  deleteAccountAction: vi.fn(),
+  dismissReportAction: vi.fn(),
+  makeAdminAction: vi.fn(),
+  removeAdminAction: vi.fn(),
+  unblockAccountAction: vi.fn(),
+  updateAccountNickAction: vi.fn(),
+  withdrawMessageAction: vi.fn(),
+}));
+vi.mock("@/lib/auth/recent-auth", () => ({ isRecentAuth: vi.fn() }));
+vi.mock("@/lib/gdpr/actions", () => ({ requestDeleteCodeAction: vi.fn(), deleteAccountAction: vi.fn() }));
+vi.mock("@/lib/gdpr/export/get-export-status", () => ({ getActiveExport: vi.fn() }));
+vi.mock("@/lib/user/user-settings-service", () => ({ userSettingsService: { getProfile: vi.fn() } }));
+vi.mock("@/lib/user/actions", () => ({
+  reauthenticateAction: vi.fn(),
+  updateNickAction: vi.fn(),
+  updateEmailAction: vi.fn(),
+  updatePasswordAction: vi.fn(),
+  updatePrivacyAction: vi.fn(),
+  giveHealthConsentAction: vi.fn(),
+  withdrawHealthConsentAction: vi.fn(),
+  purgeHealthDataAction: vi.fn(),
+}));
 vi.mock("@/lib/analytics/dashboard-queries", () => ({ getDashboardPageData: vi.fn() }));
 vi.mock("@/lib/events/queries", () => ({
   getEventsPage: vi.fn(),
@@ -93,13 +130,17 @@ vi.mock("@/lib/training/actions", () => ({
   deleteFreeSessionAction: vi.fn(),
 }));
 
+import AdminAccountPage from "@/app/(app)/admin/accounts/[id]/page";
 import AdminAccountsPage from "@/app/(app)/admin/accounts/page";
+import AdminReportPage from "@/app/(app)/admin/reports/[messageId]/page";
+import AdminReportsPage from "@/app/(app)/admin/reports/page";
 import MemberClubProfilePage from "@/app/(app)/club/members/[userId]/page";
 import ClubPage from "@/app/(app)/club/page";
 import DashboardPage from "@/app/(app)/dashboard/page";
 import EventPage from "@/app/(app)/events/[id]/page";
 import EventsPage from "@/app/(app)/events/page";
 import NotificationsPage from "@/app/(app)/notifications/page";
+import SettingsPage from "@/app/(app)/settings/page";
 import TrainingPage from "@/app/(app)/training/page";
 import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
 
@@ -116,6 +157,14 @@ const EVENT = {
   approvedCount: 4,
   mySpotRequest: null,
 };
+
+const REPORTED_CHAT = {
+  kind: "event",
+  eventId: EVENT.id,
+  eventTitle: EVENT.title,
+  orgId: ORG_ID,
+  orgName: CLUB.name,
+} as const;
 
 // The markup of a page component rendered on the server, before any JavaScript runs in the browser
 function serverHtml(page: ReactElement): string {
@@ -164,6 +213,98 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     const html = serverHtml(await AdminAccountsPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain("ana@demo.local");
+  });
+
+  it("/admin/accounts/[id] renders the account and its clubs", async () => {
+    vi.mocked(getAccountForAdmin).mockResolvedValue({
+      id: "11111111-1111-4111-8111-111111111111",
+      email: "ana@demo.local",
+      nick: "Ana",
+      roleGlobal: "user",
+      blockedAt: null,
+      createdAt: new Date("2026-11-14T10:00:00Z"),
+      clubs: [{ id: ORG_ID, name: "Retiro Trail", role: "athlete" }],
+      isSelf: false,
+    });
+
+    const html = serverHtml(
+      await AdminAccountPage({ params: Promise.resolve({ id: "11111111-1111-4111-8111-111111111111" }) }),
+    );
+
+    expect(html).toContain("ana@demo.local");
+    expect(html).toContain("Retiro Trail");
+  });
+
+  it("/admin/reports renders the pending reports", async () => {
+    vi.mocked(getPendingReportsForAdmin).mockResolvedValue([
+      {
+        messageId: BigInt(42),
+        chat: REPORTED_CHAT,
+        author: { nick: "Ana", email: "ana@demo.local" },
+        reportCount: 1,
+        firstReportedAt: new Date("2026-12-01T10:00:00Z"),
+        reasons: ["harassment"],
+      },
+    ]);
+
+    const html = serverHtml(await AdminReportsPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Rodaje del domingo");
+    expect(html).toContain("Acoso");
+  });
+
+  it("/admin/reports/[messageId] renders the reported conversation", async () => {
+    vi.mocked(getReportedConversationForAdmin).mockResolvedValue({
+      messageId: BigInt(42),
+      chat: REPORTED_CHAT,
+      reports: [
+        { reporterId: "user-luis", reporterNick: "Luis", reason: "harassment", createdAt: new Date("2026-12-01T10:00:00Z") },
+      ],
+      messages: [
+        {
+          id: BigInt(42),
+          authorId: "user-ana",
+          authorNick: "Ana",
+          body: "Mensaje denunciado de Ana",
+          createdAt: new Date("2026-12-01T09:30:00Z"),
+          deletedAt: null,
+        },
+      ],
+    });
+
+    const html = serverHtml(await AdminReportPage({ params: Promise.resolve({ messageId: "42" }) }));
+
+    expect(html).toContain("Mensaje denunciado de Ana");
+    expect(html).toContain("Luis");
+  });
+
+  it("/settings renders the profile of the user", async () => {
+    vi.mocked(requireAuth).mockResolvedValue({
+      id: "user-ssr-1",
+      // Not what the test looks for: the page must show the profile it reads, not this
+      email: "session@demo.local",
+      nick: "session",
+      roleGlobal: "user",
+    });
+    vi.mocked(isRecentAuth).mockResolvedValue(false);
+    vi.mocked(getActiveExport).mockResolvedValue(null);
+    vi.mocked(userSettingsService.getProfile).mockResolvedValue({
+      id: "user-ssr-1",
+      email: "elena@demo.local",
+      nick: "Elena",
+      image: null,
+      hasPassword: true,
+      statsPublic: false,
+      showOnline: true,
+      notificationsEnabled: true,
+      healthConsentAt: null,
+      healthConsentVersion: null,
+    });
+
+    const html = serverHtml(await SettingsPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("elena@demo.local");
+    expect(html).toContain("Elena");
   });
 
   it("/training renders with the active club and its scheduled sessions", async () => {
