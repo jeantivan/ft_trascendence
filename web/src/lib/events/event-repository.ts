@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient, SessionType } from "@/generated/prisma/clien
 import { recordAdminAction } from "@/lib/gdpr/record-admin-action";
 import {
   EVENT_CANCELLED,
+  EVENT_CREATED,
   EVENT_DELETED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
@@ -10,6 +11,7 @@ import {
   EVENT_UPDATED,
 } from "@/lib/notifications/catalog";
 import { notify as realNotify } from "@/lib/notifications/notify";
+import { notifyClubMembers } from "@/lib/notifications/notify-club-members";
 import { normalizeId } from "@/lib/org/schemas";
 import { prisma } from "@/lib/prisma";
 import { hasPendingReports as realHasPendingReports } from "@/lib/social/has-pending-reports";
@@ -307,21 +309,34 @@ export class PrismaEventRepository implements EventRepository {
     if (data.sessionId !== null && !(await this.sessionIsValid(orgId, data.sessionId))) {
       return { ok: false, reason: "invalid-session" };
     }
-    const event = await this.db.event.create({
-      data: {
+    // The Event, its chat and the notifications in one transaction (#443): if one fails,
+    // nothing is kept, so no Event is left without its chat. The checks above only read:
+    // they stay outside, as in updateEvent
+    return this.db.$transaction(async (tx): Promise<CreateEventResult> => {
+      const event = await tx.event.create({
+        data: {
+          orgId,
+          createdBy,
+          title: data.title,
+          location: data.location,
+          startsAt: data.startsAt,
+          sessionId: data.sessionId,
+          conversation: { create: { kind: "event" } },
+        },
+        select: { id: true },
+      });
+      // The whole club but the author. Known limit (#238): a deadlock or P2003 with an
+      // account deletion, see notifyClubMembers. Someone who joins the club while the Event is
+      // being created may get no notification, but sees the Event in the list
+      await notifyClubMembers(tx, this.deps.notify, {
         orgId,
-        createdBy,
-        title: data.title,
-        location: data.location,
-        startsAt: data.startsAt,
-        sessionId: data.sessionId,
-        // Nested write: Prisma inserts the Event and its chat in one transaction,
-        // so if the chat fails no Event is left without it
-        conversation: { create: { kind: "event" } },
-      },
-      select: { id: true },
+        roles: ["manager", "athlete"],
+        excludeUserId: createdBy,
+        type: EVENT_CREATED,
+        payload: { orgId, eventId: event.id },
+      });
+      return { ok: true, eventId: event.id };
     });
-    return { ok: true, eventId: event.id };
   }
 
   async updateEvent(

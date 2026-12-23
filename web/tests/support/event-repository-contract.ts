@@ -863,12 +863,13 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
       await addSpotRequest(eventId, await addAthlete(orgId), "approved");
       addPendingReport(eventId);
+      const before = sent().length;
 
       const result = await repo.deleteEvent(orgId, eventId, actor, NOW);
 
       expect(result).toEqual({ ok: false, reason: "pending-reports" });
       await expect(repo.getEventForMember(orgId, eventId, managerId)).resolves.not.toBeNull();
-      expect(sent()).toEqual([]);
+      expect(sent().slice(before)).toEqual([]);
     });
 
     // The Spot Requests (#232): checked through what the operation returns and
@@ -1476,14 +1477,16 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       await addManager(await createClub());
       const athleteId = await addAthlete(orgId);
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const before = sent().length;
 
       await repo.requestSpot(orgId, eventId, athleteId, NOW);
 
       // Ids only in the payload. The order of the Managers is not part of the rule
       const payload = { orgId, eventId };
-      expect(sent()).toHaveLength(2);
-      expect(sent()).toContainEqual({ userId: managerId, type: "event_spot_requested", payload });
-      expect(sent()).toContainEqual({ userId: otherManagerId, type: "event_spot_requested", payload });
+      const told = sent().slice(before);
+      expect(told).toHaveLength(2);
+      expect(told).toContainEqual({ userId: managerId, type: "event_spot_requested", payload });
+      expect(told).toContainEqual({ userId: otherManagerId, type: "event_spot_requested", payload });
     });
 
     it("requestSpot again on a pending request does not tell the Managers twice", async () => {
@@ -1492,30 +1495,42 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const managerId = await addManager(orgId);
       const athleteId = await addAthlete(orgId);
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
+      const before = sent().length;
       await repo.requestSpot(orgId, eventId, athleteId, NOW);
 
       // A double click: changed false, so nobody is told again
       await repo.requestSpot(orgId, eventId, athleteId, REQUEST_AGAIN_AT);
 
-      expect(sent()).toEqual([
+      expect(sent().slice(before)).toEqual([
         { userId: managerId, type: "event_spot_requested", payload: { orgId, eventId } },
       ]);
     });
 
-    // Creating an Event and withdrawing a spot tell nobody (spec of #327): a new Event
-    // has no requests yet, and the one who withdraws is the Athlete
-    it("createEvent tells nobody", async () => {
+    // A new Event is told to the whole club but its author, who already knows (#443):
+    // the Athletes can then ask for a spot
+    it("createEvent tells the club's other Managers and its Athletes, not the author or another club", async () => {
       const { repo, createClub, addManager, addAthlete, sent } = createFixture();
       const orgId = await createClub();
       const managerId = await addManager(orgId);
-      await addManager(orgId);
-      await addAthlete(orgId);
+      const otherManagerId = await addManager(orgId);
+      const athleteId = await addAthlete(orgId);
+      // The members of another club get nothing
+      const otherClub = await createClub();
+      await addManager(otherClub);
+      await addAthlete(otherClub);
+      const before = sent().length;
 
-      await repo.createEvent(orgId, managerId, eventData(), NOW);
+      const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
 
-      expect(sent()).toEqual([]);
+      // The order of the members is not part of the rule
+      const payload = { orgId, eventId };
+      const told = sent().slice(before);
+      expect(told).toHaveLength(2);
+      expect(told).toContainEqual({ userId: otherManagerId, type: "event_created", payload });
+      expect(told).toContainEqual({ userId: athleteId, type: "event_created", payload });
     });
 
+    // Withdrawing a spot tells nobody (spec of #327): the one who withdraws is the Athlete.
     // From approved too: that path also takes the Athlete out of the chat
     it.each(["pending", "approved"] as const)("withdrawSpot from %s tells nobody", async (from) => {
       const { repo, sent, orgId, eventId, athleteId } = await withRequestIn(from);
@@ -1571,14 +1586,16 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       // Rejected (or expelled) and withdrawn were not going to come: nothing to tell them
       await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
       await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+      const before = sent().length;
 
       await repo.cancelEvent(orgId, eventId, CANCEL_AT);
 
-      // addSpotRequest sends nothing: all that sent() holds comes from the cancel
+      // Only what the cancel sends
       const payload = { orgId, eventId };
-      expect(sent()).toHaveLength(2);
-      expect(sent()).toContainEqual({ userId: approvedId, type: "event_cancelled", payload });
-      expect(sent()).toContainEqual({ userId: pendingId, type: "event_cancelled", payload });
+      const told = sent().slice(before);
+      expect(told).toHaveLength(2);
+      expect(told).toContainEqual({ userId: approvedId, type: "event_cancelled", payload });
+      expect(told).toContainEqual({ userId: pendingId, type: "event_cancelled", payload });
     });
 
     it("cancelling twice does not tell the Athletes twice", async () => {
@@ -1589,11 +1606,13 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const athleteId = await addAthlete(orgId);
       await addSpotRequest(eventId, athleteId, "approved");
 
+      const before = sent().length;
+
       // A double click, or two Managers: changed false the second time
       await repo.cancelEvent(orgId, eventId, CANCEL_AT);
       await repo.cancelEvent(orgId, eventId, CANCEL_AGAIN_AT);
 
-      expect(sent()).toEqual([
+      expect(sent().slice(before)).toEqual([
         { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
       ]);
     });
@@ -1612,14 +1631,16 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
         await addSpotRequest(eventId, pendingId, "pending");
         await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
         await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+        const before = sent().length;
 
         // eventData() with only that field changed
         await repo.updateEvent(orgId, eventId, eventData(await edit(fixture, orgId)), NOW);
 
         const payload = { orgId, eventId };
-        expect(sent()).toHaveLength(2);
-        expect(sent()).toContainEqual({ userId: approvedId, type: "event_updated", payload });
-        expect(sent()).toContainEqual({ userId: pendingId, type: "event_updated", payload });
+        const told = sent().slice(before);
+        expect(told).toHaveLength(2);
+        expect(told).toContainEqual({ userId: approvedId, type: "event_updated", payload });
+        expect(told).toContainEqual({ userId: pendingId, type: "event_updated", payload });
       },
     );
 
@@ -1631,13 +1652,14 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const athleteId = await addAthlete(orgId);
       await addSpotRequest(eventId, athleteId, "approved");
       const edited = eventData({ title: "Series en pista" });
+      const before = sent().length;
       await repo.updateEvent(orgId, eventId, edited, NOW);
 
       // A double click. startsAt in a new Date of the same moment, as a form sends
       // it: two Date objects are never === even when they hold the same time
       await repo.updateEvent(orgId, eventId, { ...edited, startsAt: new Date(TOMORROW.getTime()) }, NOW);
 
-      expect(sent()).toEqual([
+      expect(sent().slice(before)).toEqual([
         { userId: athleteId, type: "event_updated", payload: { orgId, eventId } },
       ]);
     });
@@ -1653,14 +1675,16 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       await addSpotRequest(eventId, pendingId, "pending");
       await addSpotRequest(eventId, await addAthlete(orgId), "rejected");
       await addSpotRequest(eventId, await addAthlete(orgId), "withdrawn");
+      const before = sent().length;
 
       await repo.deleteEvent(orgId, eventId, MANAGER, NOW);
 
       // The Spot Requests are gone with the Event: the Athletes were read before
       const payload = { orgId, eventId };
-      expect(sent()).toHaveLength(2);
-      expect(sent()).toContainEqual({ userId: approvedId, type: "event_deleted", payload });
-      expect(sent()).toContainEqual({ userId: pendingId, type: "event_deleted", payload });
+      const told = sent().slice(before);
+      expect(told).toHaveLength(2);
+      expect(told).toContainEqual({ userId: approvedId, type: "event_deleted", payload });
+      expect(told).toContainEqual({ userId: pendingId, type: "event_deleted", payload });
     });
 
     it("deleting a started Event does not tell the Athletes", async () => {
@@ -1670,11 +1694,12 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
       await addSpotRequest(eventId, await addAthlete(orgId), "approved");
       await addSpotRequest(eventId, await addAthlete(orgId), "pending");
+      const before = sent().length;
 
       // TOMORROW_LATE: the Event started at TOMORROW
       await repo.deleteEvent(orgId, eventId, MANAGER, TOMORROW_LATE);
 
-      expect(sent()).toEqual([]);
+      expect(sent().slice(before)).toEqual([]);
     });
 
     it("deleting a cancelled Event does not tell the Athletes again", async () => {
@@ -1684,12 +1709,13 @@ export function runEventRepositoryContract(name: string, createFixture: () => Ev
       const eventId = eventIdOf(await repo.createEvent(orgId, managerId, eventData(), NOW));
       const athleteId = await addAthlete(orgId);
       await addSpotRequest(eventId, athleteId, "approved");
+      const before = sent().length;
       await repo.cancelEvent(orgId, eventId, CANCEL_AT);
 
       await repo.deleteEvent(orgId, eventId, MANAGER, DELETE_AT);
 
       // The cancel already told them: only its notification is there
-      expect(sent()).toEqual([
+      expect(sent().slice(before)).toEqual([
         { userId: athleteId, type: "event_cancelled", payload: { orgId, eventId } },
       ]);
     });

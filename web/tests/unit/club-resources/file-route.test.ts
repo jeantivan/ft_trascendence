@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE, GET } from "@/app/api/orgs/[orgId]/resources/[id]/route";
+import { CLUB_RESOURCE_DELETED } from "@/lib/notifications/catalog";
+import { notify } from "@/lib/notifications/notify";
+import { notifyClubMembers } from "@/lib/notifications/notify-club-members";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireApiOrgRole } from "@/lib/permissions/require-api-org-role";
 
@@ -13,14 +16,25 @@ vi.mock("@/lib/permissions/require-api-org-role", () => ({
   requireApiOrgRole: vi.fn(),
 }));
 
-// vi.mock runs before the rest of the file: what its factories use comes from vi.hoisted
-const fake = vi.hoisted(() => ({
-  uploadsDir: "",
-  clubResourceFindFirst: vi.fn(),
-  clubResourceDelete: vi.fn(),
-  // The fake database's one row was deleted
-  rowDeleted: false,
+// Who gets each notification is notifyClubMembers' job, tested through the Group repository
+// against Postgres. Here, only what the route asks of it
+vi.mock("@/lib/notifications/notify-club-members", () => ({
+  notifyClubMembers: vi.fn(),
 }));
+
+// vi.mock runs before the rest of the file: what its factories use comes from vi.hoisted
+const fake = vi.hoisted(() => {
+  const clubResourceDelete = vi.fn();
+  return {
+    uploadsDir: "",
+    clubResourceFindFirst: vi.fn(),
+    clubResourceDelete,
+    // What $transaction hands its callback: the same delete, so a test can tell it was passed on
+    tx: { clubResource: { delete: clubResourceDelete } },
+    // The fake database's one row was deleted
+    rowDeleted: false,
+  };
+});
 
 vi.mock("@/lib/uploads/uploads-dir", () => ({
   get UPLOADS_DIR() {
@@ -28,8 +42,13 @@ vi.mock("@/lib/uploads/uploads-dir", () => ({
   },
 }));
 
+// $transaction runs its callback with the fake tx (with no rollback: that one is Postgres' own).
+// delete only inside it, so the row cannot be deleted outside the transaction
 vi.mock("@/lib/prisma", () => ({
-  prisma: { clubResource: { findFirst: fake.clubResourceFindFirst, delete: fake.clubResourceDelete } },
+  prisma: {
+    clubResource: { findFirst: fake.clubResourceFindFirst },
+    $transaction: async (callback: (tx: typeof fake.tx) => Promise<unknown>) => callback(fake.tx),
+  },
 }));
 
 const ORG_ID = "00000000-0000-0000-0000-00000000c001";
@@ -82,6 +101,7 @@ beforeEach(async () => {
     fake.rowDeleted = true;
     return { path: ROW.path };
   });
+  vi.mocked(notifyClubMembers).mockReset().mockResolvedValue(undefined);
   fake.uploadsDir = await mkdtemp(path.join(tmpdir(), "club-resource-file-test-"));
   await mkdir(path.join(fake.uploadsDir, "resources"));
   await writeFile(path.join(fake.uploadsDir, ROW.path), PDF_BYTES);
@@ -255,5 +275,42 @@ describe("DELETE /api/orgs/<orgId>/resources/<id> (#415)", () => {
 
     await expect(deleteResource()).rejects.toThrow("database delete failed");
     expect(storedFileExists()).toBe(true);
+  });
+});
+
+describe("DELETE /api/orgs/<orgId>/resources/<id>: notifications (#443)", () => {
+  beforeEach(() => {
+    vi.mocked(requireApiOrgRole).mockResolvedValue(manager);
+  });
+
+  it("notifies the club's Managers and Athletes except the author, with the tx that deletes the row", async () => {
+    const response = await deleteResource();
+
+    expect(response.status).toBe(200);
+    expect(notifyClubMembers).toHaveBeenCalledTimes(1);
+    expect(notifyClubMembers).toHaveBeenCalledWith(fake.tx, notify, {
+      orgId: ORG_ID,
+      roles: ["manager", "athlete"],
+      excludeUserId: manager.user.id,
+      type: CLUB_RESOURCE_DELETED,
+      payload: { orgId: ORG_ID, resourceId: RESOURCE_ID },
+    });
+  });
+
+  // In Postgres the row comes back with the transaction; here, what the route does about the file
+  it("keeps the file when a notification fails, and the error goes on to a 500", async () => {
+    vi.mocked(notifyClubMembers).mockRejectedValue(new Error("notify failed"));
+
+    await expect(deleteResource()).rejects.toThrow("notify failed");
+    expect(storedFileExists()).toBe(true);
+  });
+
+  it("answers 404 to a second delete of the same resource (a double click) and notifies only once", async () => {
+    await deleteResource();
+
+    const response = await deleteResource();
+
+    expect(response.status).toBe(404);
+    expect(notifyClubMembers).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,10 +6,18 @@ import {
   GroupNotFoundError,
   PrismaGroupRepository,
 } from "@/lib/org/group-repository";
-import { runGroupRepositoryContract } from "../support/group-repository-contract";
+import { notify, type NotifyInput } from "@/lib/notifications/notify";
+import { ANY_MANAGER, BY_ANY_MANAGER, runGroupRepositoryContract } from "../support/group-repository-contract";
 
 const PREFIX = "group-repository-";
-const repository = new PrismaGroupRepository(prisma);
+// What the fake notify received. One repository for the whole file, so afterEach empties it
+const sentNotifications: NotifyInput[] = [];
+// Records the call instead of writing to notifications. null: what the real one returns when it
+// sends nothing; the repository does not look at it
+const repository = new PrismaGroupRepository(prisma, async (_tx, input) => {
+  sentNotifications.push(input);
+  return null;
+});
 const clubIds: string[] = [];
 let counter = 0;
 
@@ -46,12 +54,19 @@ afterEach(async () => {
   await prisma.auditLog.deleteMany({ where: { actorId: { in: users.map((user) => user.id) } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: PREFIX } } });
   clubIds.length = 0;
+  sentNotifications.length = 0;
 });
 afterAll(async () => {
   await prisma.$disconnect();
 });
 
-runGroupRepositoryContract("Prisma", () => ({ repo: repository, createClub, createUser, blockUser }));
+runGroupRepositoryContract("Prisma", () => ({
+  repo: repository,
+  createClub,
+  createUser,
+  blockUser,
+  sent: () => sentNotifications,
+}));
 
 // What the contract cannot see: Contacts, sessions, audit rows and locks only exist in the database
 describe("PrismaGroupRepository", () => {
@@ -64,12 +79,12 @@ describe("PrismaGroupRepository", () => {
   it("deleteGroup cancels the pending Contact of two Athletes who shared only that Group", async () => {
     const orgId = await createClub();
     const [x, y] = [await createUser("athlete", orgId), await createUser("athlete", orgId)];
-    const group = await repository.createGroup(orgId, INPUT);
-    await repository.addMember(orgId, group.id, x);
-    await repository.addMember(orgId, group.id, y);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
+    await repository.addMember(orgId, group.id, x, ANY_MANAGER);
+    await repository.addMember(orgId, group.id, y, ANY_MANAGER);
     await pendingContact(x, y);
 
-    await repository.deleteGroup(orgId, group.id, null);
+    await repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER);
 
     await expect(prisma.contact.count({ where: { requestedBy: x } })).resolves.toBe(0);
   });
@@ -77,15 +92,15 @@ describe("PrismaGroupRepository", () => {
   it("deleteGroup keeps the pending Contact when they still share another Group", async () => {
     const orgId = await createClub();
     const [x, y] = [await createUser("athlete", orgId), await createUser("athlete", orgId)];
-    const doomed = await repository.createGroup(orgId, INPUT);
-    const kept = await repository.createGroup(orgId, { ...INPUT, name: "Otro" });
+    const doomed = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
+    const kept = await repository.createGroup(orgId, { ...INPUT, name: "Otro" }, ANY_MANAGER);
     for (const group of [doomed, kept]) {
-      await repository.addMember(orgId, group.id, x);
-      await repository.addMember(orgId, group.id, y);
+      await repository.addMember(orgId, group.id, x, ANY_MANAGER);
+      await repository.addMember(orgId, group.id, y, ANY_MANAGER);
     }
     await pendingContact(x, y);
 
-    await repository.deleteGroup(orgId, doomed.id, null);
+    await repository.deleteGroup(orgId, doomed.id, BY_ANY_MANAGER);
 
     await expect(prisma.contact.count({ where: { requestedBy: x } })).resolves.toBe(1);
   });
@@ -97,13 +112,13 @@ describe("PrismaGroupRepository", () => {
       await createUser("athlete", orgId),
       await createUser("athlete", orgId),
     ];
-    const group = await repository.createGroup(orgId, INPUT);
-    for (const id of [x, y, z]) await repository.addMember(orgId, group.id, id);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
+    for (const id of [x, y, z]) await repository.addMember(orgId, group.id, id, ANY_MANAGER);
     await pendingContact(x, y);
     const [userA, userB] = x < z ? [x, z] : [z, x];
     await prisma.contact.create({ data: { userA, userB, requestedBy: x, status: "accepted" } });
 
-    await repository.removeMember(orgId, group.id, x);
+    await repository.removeMember(orgId, group.id, x, ANY_MANAGER);
 
     await expect(prisma.contact.findMany({ select: { status: true }, where: { requestedBy: x } })).resolves.toEqual([
       { status: "accepted" },
@@ -112,11 +127,11 @@ describe("PrismaGroupRepository", () => {
 
   it("addMember still works for an Athlete of a club with a scheduled deletion (not a new member)", async () => {
     const orgId = await createClub();
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
     const athlete = await createUser("athlete", orgId);
     await prisma.organization.update({ where: { id: orgId }, data: { deleteAt: new Date(Date.now() + 86_400_000) } });
 
-    await repository.addMember(orgId, group.id, athlete);
+    await repository.addMember(orgId, group.id, athlete, ANY_MANAGER);
 
     await expect(repository.listMemberIds(orgId, group.id)).resolves.toEqual([athlete]);
   });
@@ -124,7 +139,7 @@ describe("PrismaGroupRepository", () => {
   it("deleteGroup keeps a logged session with groupId NULL (decision 11 of #151, narrowed by #310)", async () => {
     const orgId = await createClub();
     const athlete = await createUser("athlete", orgId);
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
     const session = await prisma.trainingSession.create({
       data: {
         orgId,
@@ -138,7 +153,7 @@ describe("PrismaGroupRepository", () => {
       data: { sessionId: session.id, athleteId: athlete, completed: true, performedAt: new Date("2030-01-01T11:00:00Z") },
     });
 
-    await repository.deleteGroup(orgId, group.id, null);
+    await repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER);
 
     await expect(prisma.trainingSession.findUnique({ where: { id: session.id } })).resolves.toMatchObject({
       groupId: null,
@@ -148,21 +163,21 @@ describe("PrismaGroupRepository", () => {
   it("an Admin's deleteGroup writes one audit row, and a failed deletion writes none", async () => {
     const orgId = await createClub();
     const adminId = await createUser("none");
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
 
-    await expect(repository.deleteGroup(orgId, group.id, adminId)).resolves.toBeUndefined();
-    await expect(repository.deleteGroup(orgId, group.id, adminId)).rejects.toBeInstanceOf(GroupNotFoundError);
+    await expect(repository.deleteGroup(orgId, group.id, { kind: "admin", adminId })).resolves.toBeUndefined();
+    await expect(repository.deleteGroup(orgId, group.id, { kind: "admin", adminId })).rejects.toBeInstanceOf(GroupNotFoundError);
 
     await expect(
       prisma.auditLog.findMany({ where: { actorId: adminId }, select: { action: true, resource: true, resourceId: true } }),
     ).resolves.toEqual([{ action: "delete", resource: "group", resourceId: group.id }]);
   });
 
-  it("a Manager's deleteGroup (no adminId) writes no admin audit row", async () => {
+  it("a Manager's deleteGroup writes no admin audit row", async () => {
     const orgId = await createClub();
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
 
-    await repository.deleteGroup(orgId, group.id, null);
+    await repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER);
 
     await expect(prisma.auditLog.count({ where: { resource: "group", resourceId: group.id } })).resolves.toBe(0);
   });
@@ -170,11 +185,11 @@ describe("PrismaGroupRepository", () => {
   it("two addMember of the same Athlete at once leave one row and one AlreadyGroupMemberError", async () => {
     const orgId = await createClub();
     const athlete = await createUser("athlete", orgId);
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
 
     const outcomes = await Promise.allSettled([
-      repository.addMember(orgId, group.id, athlete),
-      repository.addMember(orgId, group.id, athlete),
+      repository.addMember(orgId, group.id, athlete, ANY_MANAGER),
+      repository.addMember(orgId, group.id, athlete, ANY_MANAGER),
     ]);
 
     expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
@@ -186,11 +201,11 @@ describe("PrismaGroupRepository", () => {
   it("an Athlete who leaves the club cannot be added while the delete of the Group runs: no deadlock", async () => {
     const orgId = await createClub();
     const athlete = await createUser("athlete", orgId);
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
 
     const outcomes = await Promise.allSettled([
-      repository.deleteGroup(orgId, group.id, null),
-      repository.addMember(orgId, group.id, athlete),
+      repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER),
+      repository.addMember(orgId, group.id, athlete, ANY_MANAGER),
     ]);
 
     // Either order is valid; what must not happen is a deadlock (40P01) or another error
@@ -204,7 +219,7 @@ describe("PrismaGroupRepository", () => {
   it("deleteGroup deletes its unlogged sessions and keeps the logged one, without group", async () => {
     const orgId = await createClub();
     const athlete = await createUser("athlete", orgId);
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
     const session = (scheduledAt: string) =>
       prisma.trainingSession.create({
         data: { orgId, groupId: group.id, origin: "free", sessionType: "rodaje", scheduledAt: new Date(scheduledAt) },
@@ -215,7 +230,7 @@ describe("PrismaGroupRepository", () => {
       data: { sessionId: logged.id, athleteId: athlete, completed: true, rpe: 6, performedAt: new Date("2026-12-11T11:00:00.000Z") },
     });
 
-    await repository.deleteGroup(orgId, group.id, null);
+    await repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER);
 
     await expect(prisma.trainingSession.findUnique({ where: { id: unlogged.id } })).resolves.toBeNull();
     await expect(prisma.trainingSession.findUnique({ where: { id: logged.id } })).resolves.toMatchObject({ groupId: null });
@@ -225,7 +240,7 @@ describe("PrismaGroupRepository", () => {
   // #310: an Event not cancelled keeps its session (Feedback needs it); a cancelled Event does not
   it("deleteGroup keeps a session with an Event not cancelled, and deletes one whose Event is cancelled", async () => {
     const orgId = await createClub();
-    const group = await repository.createGroup(orgId, INPUT);
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
     const session = (scheduledAt: string) =>
       prisma.trainingSession.create({
         data: { orgId, groupId: group.id, origin: "free", sessionType: "rodaje", scheduledAt: new Date(scheduledAt) },
@@ -239,10 +254,35 @@ describe("PrismaGroupRepository", () => {
     const activeEvent = await event(withEvent.id, null);
     await event(cancelled.id, new Date("2026-12-14T09:00:00.000Z"));
 
-    await repository.deleteGroup(orgId, group.id, null);
+    await repository.deleteGroup(orgId, group.id, BY_ANY_MANAGER);
 
     await expect(prisma.trainingSession.findUnique({ where: { id: withEvent.id } })).resolves.toMatchObject({ groupId: null });
     await expect(prisma.event.findUnique({ where: { id: activeEvent.id } })).resolves.toMatchObject({ sessionId: withEvent.id });
     await expect(prisma.trainingSession.findUnique({ where: { id: cancelled.id } })).resolves.toBeNull();
+  });
+
+  // What the contract cannot see: a notify that fails halfway. The real notify writes its row
+  // with the tx it gets, then the failure: if the row stays, it was written outside the transaction
+  it("deleteGroup whose notify fails leaves the Group, its pending Contact and no notification", async () => {
+    const failingRepository = new PrismaGroupRepository(prisma, async (tx, input) => {
+      await notify(tx, input);
+      throw new Error("notify failed");
+    });
+    const orgId = await createClub();
+    // Another Manager of the club, or notify would never run
+    const colleague = await createUser("manager", orgId);
+    const [x, y] = [await createUser("athlete", orgId), await createUser("athlete", orgId)];
+    const group = await repository.createGroup(orgId, INPUT, ANY_MANAGER);
+    await repository.addMember(orgId, group.id, x, ANY_MANAGER);
+    await repository.addMember(orgId, group.id, y, ANY_MANAGER);
+    await pendingContact(x, y);
+
+    await expect(failingRepository.deleteGroup(orgId, group.id, BY_ANY_MANAGER)).rejects.toThrow(
+      "notify failed",
+    );
+
+    await expect(repository.findGroup(orgId, group.id, null)).resolves.not.toBeNull();
+    await expect(prisma.contact.count({ where: { requestedBy: x } })).resolves.toBe(1);
+    await expect(prisma.notification.count({ where: { userId: colleague } })).resolves.toBe(0);
   });
 });

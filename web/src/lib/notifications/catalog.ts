@@ -50,6 +50,19 @@ export const MESSAGE_WITHDRAWN = "message_withdrawn";
 export const ACCOUNT_ROLE_CHANGED = "account_role_changed";
 export const ACCOUNT_NICK_UPDATED = "account_nick_updated";
 export const ACCOUNT_UNBLOCKED = "account_unblocked";
+// Events, Groups and Club Resources (#443). A change of members has two audiences, each with its
+// own text: GROUP_MEMBER_ goes to the Athlete who joins or leaves, CLUB_GROUP_MEMBER_ to the
+// club's other Managers. In CLUB_RESOURCE_, CLUB is part of the name Club Resource
+export const EVENT_CREATED = "event_created";
+export const GROUP_CREATED = "group_created";
+export const GROUP_UPDATED = "group_updated";
+export const GROUP_DELETED = "group_deleted";
+export const GROUP_MEMBER_ADDED = "group_member_added";
+export const GROUP_MEMBER_REMOVED = "group_member_removed";
+export const CLUB_GROUP_MEMBER_ADDED = "club_group_member_added";
+export const CLUB_GROUP_MEMBER_REMOVED = "club_group_member_removed";
+export const CLUB_RESOURCE_CREATED = "club_resource_created";
+export const CLUB_RESOURCE_DELETED = "club_resource_deleted";
 
 // Both fields are required: a new type cannot be added without deciding if it is mandatory
 type CatalogEntry = {
@@ -114,6 +127,17 @@ const NOTIFICATION_CATALOG: Record<string, CatalogEntry> = {
   [ACCOUNT_ROLE_CHANGED]: { text: "El administrador ha cambiado el rol de tu cuenta", mandatory: false },
   [ACCOUNT_NICK_UPDATED]: { text: "El administrador ha actualizado tu nick", mandatory: false },
   [ACCOUNT_UNBLOCKED]: { text: "Tu cuenta ha sido desbloqueada", mandatory: false },
+  [EVENT_CREATED]: { text: "Hay un nuevo Event en tu club", mandatory: false },
+  [GROUP_CREATED]: { text: "Otro Manager ha creado un grupo", mandatory: false },
+  [GROUP_UPDATED]: { text: "Otro Manager ha editado un grupo", mandatory: false },
+  // Neutral: an Admin can delete a Group too (group.delete)
+  [GROUP_DELETED]: { text: "Se ha eliminado un grupo de tu club", mandatory: false },
+  [GROUP_MEMBER_ADDED]: { text: "Te han añadido a un grupo", mandatory: false },
+  [GROUP_MEMBER_REMOVED]: { text: "Ya no estás en un grupo", mandatory: false },
+  [CLUB_GROUP_MEMBER_ADDED]: { text: "Otro Manager ha añadido a un Athlete a un grupo", mandatory: false },
+  [CLUB_GROUP_MEMBER_REMOVED]: { text: "Otro Manager ha retirado a un Athlete de un grupo", mandatory: false },
+  [CLUB_RESOURCE_CREATED]: { text: "Hay un nuevo recurso en tu club", mandatory: false },
+  [CLUB_RESOURCE_DELETED]: { text: "Se ha eliminado un recurso de tu club", mandatory: false },
 };
 
 export const MANDATORY_TYPES = Object.keys(NOTIFICATION_CATALOG).filter(

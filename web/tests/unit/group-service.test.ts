@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import {
+  CLUB_GROUP_MEMBER_ADDED,
+  CLUB_GROUP_MEMBER_REMOVED,
+  GROUP_MEMBER_ADDED,
+  GROUP_MEMBER_REMOVED,
+} from "@/lib/notifications/catalog";
 import { GroupAccessDeniedError, GroupNotFoundError, GroupService } from "@/lib/org/group-service";
 import type { OrgRole, OrgRoleCheck } from "@/lib/permissions/org-role";
 import { InMemoryGroupRepository } from "../support/in-memory-group-repository";
@@ -117,5 +123,26 @@ describe("GroupService", () => {
     await manager.deleteGroup(orgId, byManager.id);
 
     expect(repo.auditedDeletions).toEqual([{ adminId: "admin-1", groupId: byAdmin.id }]);
+  });
+
+  // The Athlete and the calling Manager are both plain strings: this catches them crossed
+  it("addMember and removeMember tell the Athlete and the other Managers, not the Manager who calls", async () => {
+    const { repo, as, orgId, athlete } = setup();
+    const author = repo.addUser("manager", orgId);
+    const colleague = repo.addUser("manager", orgId);
+    const manager = as(author, "manager");
+    const group = await manager.createGroup(orgId, INPUT);
+    const payload = { orgId, groupId: group.id };
+    const before = repo.sent.length;
+
+    await manager.addMember(orgId, group.id, athlete);
+    await manager.removeMember(orgId, group.id, athlete);
+
+    expect(repo.sent.slice(before)).toEqual([
+      { userId: athlete, type: GROUP_MEMBER_ADDED, payload },
+      { userId: colleague, type: CLUB_GROUP_MEMBER_ADDED, payload },
+      { userId: athlete, type: GROUP_MEMBER_REMOVED, payload },
+      { userId: colleague, type: CLUB_GROUP_MEMBER_REMOVED, payload },
+    ]);
   });
 });

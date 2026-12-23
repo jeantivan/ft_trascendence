@@ -4,6 +4,9 @@
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { checkPdf, MAX_PDF_BYTES, MAX_PDF_NAME_LENGTH } from "@/lib/club-resources/check-pdf";
+import { CLUB_RESOURCE_CREATED } from "@/lib/notifications/catalog";
+import { notify } from "@/lib/notifications/notify";
+import { notifyClubMembers } from "@/lib/notifications/notify-club-members";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireApiOrgRole } from "@/lib/permissions/require-api-org-role";
 import { prisma } from "@/lib/prisma";
@@ -53,12 +56,27 @@ export async function POST(
   const relativePath = await saveUpload(bytes, "resources", "pdf", UPLOADS_DIR);
   let resource;
   try {
-    resource = await prisma.clubResource.create({
-      data: { orgId, name: file.name, sizeBytes: bytes.length, path: relativePath },
-    });
+    // The row and its notifications in one transaction: if one fails, nothing is kept.
+    // Pinned to READ COMMITTED (Postgres' default), as the avatar upload
+    resource = await prisma.$transaction(async (tx) => {
+      const created = await tx.clubResource.create({
+        data: { orgId, name: file.name, sizeBytes: bytes.length, path: relativePath },
+      });
+      // The whole club but the author, who already knows. Known limit (#238): a deadlock
+      // or P2003 with an account deletion, see notifyClubMembers
+      await notifyClubMembers(tx, notify, {
+        orgId,
+        roles: ["manager", "athlete"],
+        excludeUserId: auth.user.id,
+        type: CLUB_RESOURCE_CREATED,
+        payload: { orgId, resourceId: created.id },
+      });
+      return created;
+    }, { isolationLevel: "ReadCommitted" });
   } catch (error) {
     // Known limit (#238): the Admin's purge can delete the club in the same instant;
-    // then the foreign key fails (P2003) and the Manager gets a 500
+    // then the foreign key fails (P2003) and the Manager gets a 500. The same way out
+    // for a notification that fails
     try {
       await unlink(path.join(UPLOADS_DIR, relativePath));
     } catch (cleanupError) {
