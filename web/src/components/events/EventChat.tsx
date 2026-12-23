@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ReportMessageButton } from "@/components/social/ReportMessageButton";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { deleteEventMessageAction, postEventMessageAction } from "@/lib/events/chat-actions";
@@ -37,6 +38,8 @@ type EventChatProps = {
   cancelled: boolean;
   canModerate: boolean;
   timezone: string;
+  // Who reads the chat, in lower case like authorId: "Denunciar" only on the others' messages (#442)
+  viewerId: string;
 };
 
 type MessagesApiResponse = {
@@ -64,6 +67,7 @@ export function EventChat({
   cancelled,
   canModerate,
   timezone,
+  viewerId,
 }: EventChatProps) {
   const router = useRouter();
   const notifications = useOptionalNotifications();
@@ -268,6 +272,14 @@ export function EventChat({
                       >
                         {deletingId === message.id ? "Eliminando..." : "Eliminar"}
                       </Button>
+                    )}
+                    {/* Also in read-only and on a deleted account's messages (authorId null).
+                        Inside the <li>: once event_message_deleted marks it withdrawn, the button
+                        and its open Modal go with it.
+                        Known limit (#238): withdrawn at the same instant as the report is sent,
+                        reportMessageAction throws notFound() and the 404 page shows */}
+                    {!message.deleted && message.authorId !== viewerId && (
+                      <ReportMessageButton messageId={message.id} />
                     )}
                   </div>
                 </div>

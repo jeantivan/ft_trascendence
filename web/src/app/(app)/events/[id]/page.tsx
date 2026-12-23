@@ -291,6 +291,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           cancelled={cancelled}
           canModerate={data.role === "manager"}
           timezone={data.timezone}
+          viewerId={data.chat.viewerId}
         />
       )}
       {/* Who is coming, only for the Manager (#2): the Athlete's read has no nicks, only the count.
