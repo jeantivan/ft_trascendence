@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { useOptionalNotifications } from "@/components/notifications/NotificationsProvider";
+import { ReportMessageButton } from "@/components/social/ReportMessageButton";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ReportMessageButton } from "@/components/social/ReportMessageButton";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { deleteEventMessageAction, postEventMessageAction } from "@/lib/events/chat-actions";
@@ -276,8 +276,12 @@ export function EventChat({
                     {/* Also in read-only and on a deleted account's messages (authorId null).
                         Inside the <li>: once event_message_deleted marks it withdrawn, the button
                         and its open Modal go with it.
-                        Known limit (#238): withdrawn at the same instant as the report is sent,
-                        reportMessageAction throws notFound() and the 404 page shows */}
+                        Known limit (#238): if the message is withdrawn before the report is sent
+                        and this page has not heard of it yet, reportMessageAction throws notFound()
+                        and the 404 page shows. For an admitted Athlete or a Manager the gap is the
+                        SSE delay; for an Athlete who withdrew or was expelled it lasts until the
+                        page is reloaded, because event_message_deleted does not reach them
+                        (realtime/recipients.ts) */}
                     {!message.deleted && message.authorId !== viewerId && (
                       <ReportMessageButton messageId={message.id} />
                     )}

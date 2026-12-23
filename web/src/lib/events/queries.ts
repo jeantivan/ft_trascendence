@@ -4,6 +4,7 @@ import type { SerializedChatMessage } from "@/components/events/EventChat";
 import { formatEventTime, formatTemplateSessionLabel } from "@/components/events/format";
 import { organizationRepository, type UserClub } from "@/lib/org/organization-repository";
 import { getMyClubs } from "@/lib/org/queries";
+import { normalizeId } from "@/lib/org/schemas";
 import { findOrgResource } from "@/lib/permissions/find-org-resource";
 import type { OrgRole } from "@/lib/permissions/org-role";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
@@ -62,7 +63,7 @@ async function getInitialEventChat(
       createdAtLabel: formatEventTime(message.createdAt, timezone),
     })),
     // Postgres keeps the uuids in lower case, so authorId comes that way: compared as written
-    viewerId: userId.toLowerCase(),
+    viewerId: normalizeId(userId),
   };
 }
 

@@ -138,6 +138,37 @@ describe("ReportMessageButton", () => {
     expect(screen.getByRole("button", { name: "Denunciado" })).toBeDisabled();
   });
 
+  it("hides the previous error while the report is sent again", async () => {
+    let resolveRetry!: (value: { success: true; data: { reportId: string } }) => void;
+    vi.mocked(reportMessageAction)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRetry = resolve;
+          }),
+      );
+    render(<ReportMessageButton messageId={MESSAGE_ID} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Denunciar" }));
+    const dialog = screen.getByRole("dialog", { name: "Denunciar mensaje" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Spam" }));
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Enviar denuncia" }));
+    });
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enviar denuncia" }));
+
+    expect(within(dialog).getByRole("button", { name: "Enviando..." })).toBeDisabled();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+
+    // Let the pending send finish, so the test ends with no update in flight
+    await act(async () => {
+      resolveRetry({ success: true, data: { reportId: "7" } });
+    });
+  });
+
   it("forgets the chosen reason and the error when the Modal is closed and opened again", async () => {
     vi.mocked(reportMessageAction).mockResolvedValue({
       success: false,

@@ -43,6 +43,8 @@ export function ReportMessageButton({ messageId }: Props) {
   }
 
   async function handleSubmit() {
+    // The error of the last try goes while this one is sent, as handleSubmit in EventChat
+    setError(null);
     setSending(true);
     try {
       const result = await reportMessageAction({ messageId, reason });

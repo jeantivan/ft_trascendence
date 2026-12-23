@@ -19,6 +19,10 @@ vi.mock("@/lib/events/chat-actions", () => ({
   postEventMessageAction,
   deleteEventMessageAction,
 }));
+// No test here sends a report: ReportMessageButton.test.tsx covers that
+vi.mock("@/lib/social/report-actions", () => ({
+  reportMessageAction: vi.fn(),
+}));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
