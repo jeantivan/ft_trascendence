@@ -6,7 +6,7 @@ export default async function ContactosPage() {
   const data = await getContactsPage();
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="font-heading text-3xl font-semibold">Contactos</h1>
+      <h1 className="font-heading text-headline-lg">Contactos</h1>
       <ContactsTabs {...data} />
     </div>
   );

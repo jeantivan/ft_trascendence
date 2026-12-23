@@ -66,7 +66,7 @@ export function DeleteContactButton({ contact }: { contact: ContactListItem }) {
           <p className="text-text-primary">
             ¿Seguro que quieres borrar a <strong>{formatRunnerNick(contact.nick)}</strong> de tus contactos?
           </p>
-          <p className="text-sm text-text-secondary">Ya no podréis escribiros; el historial seguirá visible para los dos.</p>
+          <p className="text-body-sm text-text-secondary">Ya no podréis escribiros; el historial seguirá visible para los dos.</p>
         </div>
       </Modal>
     </>

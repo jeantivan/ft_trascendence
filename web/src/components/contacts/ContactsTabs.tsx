@@ -6,15 +6,11 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
-import {
-  acceptContactAction,
-  cancelContactAction,
-  rejectContactAction,
-  requestContactAction,
-} from "@/lib/social/actions";
+import { cancelContactAction, requestContactAction } from "@/lib/social/actions";
 import type { ContactListItem } from "@/lib/social/contact-list-queries";
 import { ContactActionButton } from "./ContactActionButton";
 import { DeleteContactButton } from "./DeleteContactButton";
+import { IncomingRequestActions } from "./IncomingRequestActions";
 import type { ContactsPageData } from "@/lib/social/queries";
 
 /**
@@ -51,21 +47,7 @@ export function ContactsTabs({ contacts, incoming, outgoing, groupmates }: Conta
           <PersonList
             people={incoming}
             emptyTitle="No tienes solicitudes pendientes"
-            actions={(person) => (
-              <>
-                <ContactActionButton
-                  run={() => acceptContactAction({ userId: person.id })}
-                  label="Aceptar"
-                  pendingLabel="Aceptando..."
-                />
-                <ContactActionButton
-                  run={() => rejectContactAction({ userId: person.id })}
-                  label="Rechazar"
-                  pendingLabel="Rechazando..."
-                  variant="ghost"
-                />
-              </>
-            )}
+            actions={(person) => <IncomingRequestActions userId={person.id} />}
           />
         </section>
         <section aria-labelledby="outgoing-heading" className="flex flex-col gap-3">
