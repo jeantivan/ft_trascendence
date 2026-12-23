@@ -48,6 +48,8 @@ import {
   VOLUME_ALERT,
 } from "@/lib/training/types";
 import { notify } from "@/lib/notifications/notify";
+import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import { publish } from "@/lib/realtime/publish";
 import { InMemoryTrainingRepository } from "../../support/in-memory-training-repository";
 
 const repoHolder = vi.hoisted(() => ({
@@ -74,6 +76,10 @@ vi.mock("@/lib/permissions/require-auth", () => ({
 
 vi.mock("@/lib/notifications/notify", () => ({
   notify: vi.fn(),
+}));
+
+vi.mock("@/lib/realtime/publish", () => ({
+  publish: vi.fn(),
 }));
 
 vi.mock("@/lib/analytics/volume-trend", async (importOriginal) => {
@@ -1069,6 +1075,15 @@ describe("Training Server Actions", () => {
           athleteId: ATHLETE_USER.id,
         },
       });
+      expect(publish).toHaveBeenCalledWith(
+        expect.anything(),
+        ANALYTICS_UPDATED_CHANNEL,
+        {
+          orgId: ORG_A,
+          athleteId: ATHLETE_USER.id,
+          sessionId: groupSession.id,
+        }
+      );
 
       // Duplicate create -> { success: false, code: SESSION_LOG_ALREADY_EXISTS }
       vi.mocked(requireOrgRole).mockResolvedValueOnce({

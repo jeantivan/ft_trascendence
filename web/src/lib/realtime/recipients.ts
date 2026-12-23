@@ -1,12 +1,24 @@
 // Decides whether an SSE stream gets an event (ADR 0001).
 
+import { isDbId } from "@/lib/permissions/is-db-id";
 import { prisma } from "@/lib/prisma";
 import {
+  ANALYTICS_UPDATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
 } from "@/lib/realtime/channels";
 import type { CanReceive, RealtimeEvent } from "@/lib/realtime/hub";
+
+function isValidDbId(value: unknown): value is string {
+  return typeof value === "string" && isDbId(value);
+}
+
+function allowIds(rawIds: readonly string[]): CanReceive {
+  const ids = new Set(rawIds);
+  return (userId) => ids.has(userId);
+}
 
 // Who gets an event, looked up in the database when it is delivered (ADR 0001), so
 // someone who left the club or was blocked meanwhile no longer gets it. Called once
@@ -58,6 +70,53 @@ export async function resolveRecipients(event: RealtimeEvent): Promise<CanReceiv
       });
       const ids = new Set(members.map((member) => member.userId));
       return (userId) => ids.has(userId);
+    }
+    case ANALYTICS_UPDATED_CHANNEL: {
+      // Only the target Athlete (if still an active member of the club) and the
+      // club's current Managers, excluding blocked users. Never other Athletes or Admins.
+      const { orgId, athleteId } = event.payload;
+      if (!isValidDbId(orgId) || !isValidDbId(athleteId)) {
+        return () => false;
+      }
+      const members = await prisma.membership.findMany({
+        where: {
+          orgId,
+          user: { blockedAt: null },
+          OR: [{ role: "manager" }, { userId: athleteId }],
+        },
+        select: { userId: true },
+      });
+      return allowIds(members.map((member) => member.userId));
+    }
+    case HEALTH_CONSENT_UPDATED_CHANNEL: {
+      // Only the Athlete (if not blocked) and active Managers of clubs where the
+      // user currently has role "athlete". Never other Athletes or Admins.
+      const { athleteId } = event.payload;
+      if (!isValidDbId(athleteId)) {
+        return () => false;
+      }
+      const users = await prisma.user.findMany({
+        where: {
+          blockedAt: null,
+          OR: [
+            { id: athleteId },
+            {
+              memberships: {
+                some: {
+                  role: "manager",
+                  organization: {
+                    memberships: {
+                      some: { userId: athleteId, role: "athlete" },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      return allowIds(users.map((user) => user.id));
     }
     default:
       return () => false;

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntry } from "@/lib/gdpr/audit";
+import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import type { RealtimeEvent } from "@/lib/realtime/hub";
 import {
   InMemoryTrainingRepository,
   IN_MEMORY_TX_TOKEN,
@@ -33,6 +35,7 @@ import {
   VOLUME_ALERT,
   type SessionLogAuditRecorder,
   type TrainingNotifyInput,
+  type TrainingRealtimePublisher,
   type VolumeTrend,
   type VolumeTrendCalculator,
 } from "@/lib/training/types";
@@ -41,6 +44,11 @@ describe("TrainingService", () => {
   let repo: InMemoryTrainingRepository;
   let service: TrainingService;
   let notifiedCalls: Array<{ tx: unknown; input: TrainingNotifyInput }>;
+  let publishedEvents: Array<{
+    tx: unknown;
+    channel: string;
+    payload: RealtimeEvent["payload"];
+  }>;
   let auditBatches: Array<{ tx: unknown; entries: AuditEntry[] }>;
   let volumeTrendCalls: Array<{
     athleteId: string;
@@ -51,6 +59,7 @@ describe("TrainingService", () => {
   let nextVolumeTrend: VolumeTrend;
   let mockVolumeTrendCalculator: VolumeTrendCalculator;
   let mockAuditor: SessionLogAuditRecorder;
+  let mockPublisher: TrainingRealtimePublisher;
 
   const ORG_A = "13400000-0000-4000-8000-000000000001";
   const ORG_OTHER = "13400000-0000-4000-8000-000000000099";
@@ -64,6 +73,7 @@ describe("TrainingService", () => {
   beforeEach(() => {
     repo = new InMemoryTrainingRepository();
     notifiedCalls = [];
+    publishedEvents = [];
     auditBatches = [];
     volumeTrendCalls = [];
     nextVolumeTrend = {
@@ -77,6 +87,15 @@ describe("TrainingService", () => {
       async (tx: unknown, input: TrainingNotifyInput): Promise<bigint | null> => {
         notifiedCalls.push({ tx, input });
         return BigInt(notifiedCalls.length);
+      }
+    );
+    mockPublisher = vi.fn(
+      async (
+        tx: unknown,
+        channel: string,
+        payload: RealtimeEvent["payload"]
+      ): Promise<void> => {
+        publishedEvents.push({ tx, channel, payload });
       }
     );
     mockVolumeTrendCalculator = vi.fn(
@@ -97,6 +116,7 @@ describe("TrainingService", () => {
     service = new TrainingService(repo, mockNotifier, {
       calculateVolumeTrend: mockVolumeTrendCalculator,
       recordAudits: mockAuditor,
+      publishEvent: mockPublisher,
     });
 
     repo.addMember(ORG_A, MANAGER_1, "manager");
@@ -2128,6 +2148,7 @@ describe("TrainingService", () => {
         {
           calculateVolumeTrend: mockVolumeTrendCalculator,
           recordAudits: mockAuditor,
+          publishEvent: mockPublisher,
         }
       );
 
@@ -2162,6 +2183,98 @@ describe("TrainingService", () => {
         failingNotifyService.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id)
       ).rejects.toThrow("notify_failed");
       expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).not.toBeNull();
+    });
+
+    it("publishes analytics_updated with strictly ID-only payloads on create, update, free-with-log, and delete", async () => {
+      repo.setHealthConsent(ATHLETE_1, new Date("2026-12-01T00:00:00.000Z"), 1);
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+        distanceM: 10000,
+        durationS: 3000,
+      });
+      await service.updateSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        rpe: 8,
+        distanceM: 12000,
+      });
+      const freeResult = await service.createFreeSessionWithLog(ATHLETE_1, ORG_A, {
+        sessionType: "intervalos",
+        scheduledAt: "2026-12-19",
+        completed: true,
+        rpe: 9,
+        distanceM: 6000,
+        durationS: 1800,
+      });
+      await service.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id);
+
+      expect(publishedEvents).toHaveLength(4);
+      const expectedSessions = [
+        groupSession.id,
+        groupSession.id,
+        freeResult.session.id,
+        groupSession.id,
+      ];
+      publishedEvents.forEach((event, index) => {
+        expect(event.tx).toBe(IN_MEMORY_TX_TOKEN);
+        expect(event.channel).toBe(ANALYTICS_UPDATED_CHANNEL);
+        expect(Object.keys(event.payload).sort()).toEqual([
+          "athleteId",
+          "orgId",
+          "sessionId",
+        ]);
+        expect(event.payload).toEqual({
+          orgId: ORG_A,
+          athleteId: ATHLETE_1,
+          sessionId: expectedSessions[index],
+        });
+      });
+    });
+
+    it("publishes analytics_updated even when notifier is omitted and rolls back when publishEvent throws", async () => {
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      const publisherOnlyService = new TrainingService(repo, undefined, {
+        calculateVolumeTrend: mockVolumeTrendCalculator,
+        recordAudits: mockAuditor,
+        publishEvent: mockPublisher,
+      });
+
+      await publisherOnlyService.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        distanceM: 5000,
+      });
+      await publisherOnlyService.deleteSessionLog(ATHLETE_1, ORG_A, groupSession.id);
+      expect(publishedEvents).toHaveLength(2);
+      expect(notifiedCalls).toHaveLength(0);
+
+      const failingPublisherService = new TrainingService(repo, undefined, {
+        calculateVolumeTrend: mockVolumeTrendCalculator,
+        recordAudits: mockAuditor,
+        publishEvent: async () => {
+          throw new Error("publish_failed");
+        },
+      });
+      await expect(
+        failingPublisherService.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+          completed: true,
+          distanceM: 5000,
+        })
+      ).rejects.toThrow("publish_failed");
+      expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).toBeNull();
     });
   });
 });

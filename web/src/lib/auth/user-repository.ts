@@ -3,6 +3,8 @@ import { hasPrismaCode } from "@/lib/prisma-errors";
 import { Prisma, type PrismaClient, type GlobalRole } from "@/generated/prisma/client";
 import { stripCardiacMetrics } from "@/lib/user/strip-cardiac-metrics";
 import { recordAudit } from "@/lib/gdpr/audit";
+import { HEALTH_CONSENT_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import { publish } from "@/lib/realtime/publish";
 
 export class UserAlreadyExistsError extends Error {
   constructor(message = "User already exists") {
@@ -223,6 +225,8 @@ export class PrismaUserRepository implements UserRepository {
         resourceId: null,
       });
 
+      await publish(tx, HEALTH_CONSENT_UPDATED_CHANNEL, { athleteId: id });
+
       return this.toAuthUser(user);
     });
   }
@@ -282,6 +286,8 @@ export class PrismaUserRepository implements UserRepository {
         resource: "health_data",
         resourceId: null,
       });
+
+      await publish(tx, HEALTH_CONSENT_UPDATED_CHANNEL, { athleteId: id });
     });
   }
 }

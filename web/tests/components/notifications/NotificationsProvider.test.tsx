@@ -1,10 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NotificationsProvider,
   useNotifications,
   type NotificationItem,
 } from "@/components/notifications/NotificationsProvider";
+import {
+  ANALYTICS_UPDATED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
+} from "@/lib/realtime/channels";
 import { FakeEventSource } from "../../support/fake-event-source";
 
 // One unread notification as GET /api/notifications returns it
@@ -191,5 +196,46 @@ describe("NotificationsProvider", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     expect(() => render(<UnreadCount />)).toThrow(/inside NotificationsProvider/);
+  });
+
+  it("forwards analytics_updated and health_consent_updated over the single EventSource without refetching notifications", () => {
+    const receivedAnalytics: string[] = [];
+    const receivedConsent: string[] = [];
+
+    function AnalyticsSubscriber() {
+      const { subscribe } = useNotifications();
+      useEffect(() => {
+        const unsubAnalytics = subscribe(ANALYTICS_UPDATED_CHANNEL, (data) => {
+          receivedAnalytics.push(data);
+        });
+        const unsubConsent = subscribe(HEALTH_CONSENT_UPDATED_CHANNEL, (data) => {
+          receivedConsent.push(data);
+        });
+        return () => {
+          unsubAnalytics();
+          unsubConsent();
+        };
+      }, [subscribe]);
+      return null;
+    }
+
+    render(
+      <NotificationsProvider>
+        <AnalyticsSubscriber />
+      </NotificationsProvider>,
+    );
+
+    expect(FakeEventSource.instances).toHaveLength(1);
+    const analyticsPayload = { orgId: "org-1", athleteId: "ath-1", sessionId: "sess-1" };
+    const consentPayload = { athleteId: "ath-1" };
+
+    act(() => {
+      FakeEventSource.instances[0].emit(ANALYTICS_UPDATED_CHANNEL, analyticsPayload);
+      FakeEventSource.instances[0].emit(HEALTH_CONSENT_UPDATED_CHANNEL, consentPayload);
+    });
+
+    expect(receivedAnalytics).toEqual([JSON.stringify(analyticsPayload)]);
+    expect(receivedConsent).toEqual([JSON.stringify(consentPayload)]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authUserSelect, PrismaUserRepository } from "@/lib/auth/user-repository";
+import { HEALTH_CONSENT_UPDATED_CHANNEL } from "@/lib/realtime/channels";
 import { InMemoryUserRepository } from "../support/in-memory-user-repository";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -246,5 +247,104 @@ describe("PrismaUserRepository", () => {
       select: authUserSelect,
     });
     expect(user.passwordHash).toBe("newHash321");
+  });
+
+  it("publishes health_consent_updated with only athleteId when consent changes and stays silent when unchanged", async () => {
+    const baseUser = {
+      id: "u123",
+      email: "id@42.com",
+      passwordHash: "hash",
+      nick: "runner",
+      roleGlobal: "user" as const,
+      blockedAt: null,
+      healthConsentAt: null as Date | null,
+      healthConsentVersion: null as number | null,
+    };
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "u123" }]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      auditLog: { create: vi.fn().mockResolvedValue({ id: BigInt(1) }) },
+      user: {
+        findUniqueOrThrow: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+    const txDb = {
+      $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaClient;
+    const txRepo = new PrismaUserRepository(txDb);
+
+    // 1. Give consent when previously null -> publishes once
+    tx.user.findUniqueOrThrow.mockResolvedValueOnce(baseUser);
+    tx.user.update.mockResolvedValueOnce({
+      ...baseUser,
+      healthConsentAt: new Date("2026-12-20T10:00:00.000Z"),
+      healthConsentVersion: 1,
+    });
+    await txRepo.giveHealthConsent("u123", 1);
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const giveCall = tx.$executeRaw.mock.calls[0];
+    expect(JSON.parse(giveCall[1] as string)).toEqual({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: "u123" },
+    });
+
+    // 2. Give consent again with same version -> unchanged no-op, no publish
+    tx.user.findUniqueOrThrow.mockResolvedValueOnce({
+      ...baseUser,
+      healthConsentAt: new Date("2026-12-20T10:00:00.000Z"),
+      healthConsentVersion: 1,
+    });
+    await txRepo.giveHealthConsent("u123", 1);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+
+    // 3. Withdraw when previously null -> unchanged no-op, no publish
+    tx.user.findUniqueOrThrow.mockResolvedValueOnce(baseUser);
+    await txRepo.withdrawHealthConsent("u123");
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+
+    // 4. Withdraw when previously granted -> publishes once
+    tx.user.findUniqueOrThrow.mockResolvedValueOnce({
+      ...baseUser,
+      healthConsentAt: new Date("2026-12-20T10:00:00.000Z"),
+      healthConsentVersion: 1,
+    });
+    tx.user.update.mockResolvedValueOnce(baseUser);
+    await txRepo.withdrawHealthConsent("u123");
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    const withdrawCall = tx.$executeRaw.mock.calls[1];
+    expect(JSON.parse(withdrawCall[1] as string)).toEqual({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: "u123" },
+    });
+  });
+
+  it("publishes health_consent_updated with only athleteId inside purgeHealthData transaction", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "u123" }]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      auditLog: { create: vi.fn().mockResolvedValue({ id: BigInt(1) }) },
+      feedback: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      sessionLog: {
+        findMany: vi.fn().mockResolvedValue([]),
+        update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const txDb = {
+      $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaClient;
+    const txRepo = new PrismaUserRepository(txDb);
+
+    await txRepo.purgeHealthData("u123");
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const purgeCall = tx.$executeRaw.mock.calls[0];
+    expect(JSON.parse(purgeCall[1] as string)).toEqual({
+      channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+      payload: { athleteId: "u123" },
+    });
   });
 });

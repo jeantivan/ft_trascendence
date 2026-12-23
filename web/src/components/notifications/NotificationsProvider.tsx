@@ -2,9 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ANALYTICS_UPDATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
 } from "@/lib/realtime/channels";
 
 // message_withdrawn (#402): when and where the message was sent, never its body.
@@ -98,11 +100,15 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
 
     const source = new EventSource("/api/events");
+    let hasOpened = false;
     // "open" fires on the first connection and after each reconnection: ask for the list
-    // only then, so nothing published before the stream was up is missed (I4)
+    // only then, so nothing published before the stream was up is missed (I4). Pass
+    // "reconnect" after the first open so pages mounted after navigation still refresh (#441).
     source.addEventListener("open", () => {
+      const isReconnect = hasOpened;
+      hasOpened = true;
       loadNotifications();
-      notifySubscribers("open", "");
+      notifySubscribers("open", isReconnect ? "reconnect" : "");
     });
     // The server lost LISTEN/NOTIFY for a while and events may be missing; the stream itself
     // stayed open, so no "open" comes. The event carries no data: just ask again
@@ -123,6 +129,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       EVENT_ATTENDEES_CHANNEL,
       EVENT_MESSAGE_CREATED_CHANNEL,
       EVENT_MESSAGE_DELETED_CHANNEL,
+      ANALYTICS_UPDATED_CHANNEL,
+      HEALTH_CONSENT_UPDATED_CHANNEL,
     ]) {
       source.addEventListener(channel, (event) => {
         notifySubscribers(channel, event.data);

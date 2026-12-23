@@ -395,7 +395,7 @@ erDiagram
 - **User interaction (Major - 2pts)**: Real-time chat via SSE and contact network.
 - **Advanced permissions system (Major - 2pts)**: Role-based access control (Admin, Manager, Athlete).
 - **Organization system (Major - 2pts)**: Creation and management of sports clubs.
-- **Analytics dashboard (Major - 2pts)**: Dynamic metric visualization.
+- **Analytics dashboard (Major - 2pts)**: Interactive charts with Recharts (weekly volume, pace/RPE trend, and session type distribution), customizable filters and date ranges (presets, custom range, and session type), CSV and JSON metric export, and real-time updates via SSE.
 - **User Management (Major - 2pts)**: Standard user auth and profiles.
 - **File upload (Minor - 1pt)**: Avatars (JPG, PNG or WEBP) and club resources (PDF), up to 8 MB each. The browser checks the file before sending it and shows the upload progress; the server checks the size and the first bytes of the file again. Files are stored in a private Docker volume and served only to the users who may see them. An avatar has a preview before it is uploaded, a PDF opens in the browser's viewer, and both can be deleted.
 - **ORM (Minor - 1pt)**: Prisma.
