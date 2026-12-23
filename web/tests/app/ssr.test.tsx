@@ -657,6 +657,7 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
             deleted: false,
           },
         ],
+        viewerId: "viewer-1",
       },
     });
 

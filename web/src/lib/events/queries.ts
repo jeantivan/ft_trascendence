@@ -39,6 +39,8 @@ export type EventFeedback =
 export type EventChatInitial = {
   access: "write" | "read";
   messages: SerializedChatMessage[];
+  // Who reads the page: EventChat offers "Denunciar" only on the others' messages (#442)
+  viewerId: string;
 };
 
 async function getInitialEventChat(
@@ -59,6 +61,8 @@ async function getInitialEventChat(
       createdAt: message.createdAt.toISOString(),
       createdAtLabel: formatEventTime(message.createdAt, timezone),
     })),
+    // Postgres keeps the uuids in lower case, so authorId comes that way: compared as written
+    viewerId: userId.toLowerCase(),
   };
 }
 

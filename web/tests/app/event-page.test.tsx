@@ -609,6 +609,7 @@ describe("/events/[id] page", () => {
             deleted: false,
           },
         ],
+        viewerId: "viewer-1",
       },
     });
 

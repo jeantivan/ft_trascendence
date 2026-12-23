@@ -591,6 +591,19 @@ describe("getEventPage", () => {
     });
   });
 
+  // EventChat compares it with each message's authorId, which Postgres keeps in lower case (#442)
+  it("gives the chat the session's id in lower case as viewerId", async () => {
+    vi.mocked(requireOrgRole).mockResolvedValue({
+      user: { ...ATHLETE, id: "8F14E45F-CEEA-467A-9575-1C3A7B2B9D10" },
+      role: "athlete",
+    });
+    listMessages.mockResolvedValue({ ok: true, access: "write", messages: [] });
+
+    const result = await getEventPage(EVENT_ID);
+
+    expect(result).toMatchObject({ chat: { viewerId: "8f14e45f-ceea-467a-9575-1c3a7b2b9d10" } });
+  });
+
   it("does not read or expose EventChat for the Admin", async () => {
     vi.mocked(requireOrgRole).mockResolvedValue({ user: ADMIN, role: "admin" });
 
