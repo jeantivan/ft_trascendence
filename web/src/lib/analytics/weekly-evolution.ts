@@ -270,7 +270,7 @@ function aggregateIntoWindows(
 
   const lastWeek = weeks[weeks.length - 1];
   const currentWeek = { ...lastWeek };
-  const volumeTrend: VolumeTrend =
+  const rawVolumeTrend: VolumeTrend =
     weeks.length === 1
       ? {
           currentWeekMeters: lastWeek.volumeMeters,
@@ -279,6 +279,12 @@ function aggregateIntoWindows(
           volumeAlertTriggered: false,
         }
       : trendFromWeeks(lastWeek.volumeMeters, weeks[weeks.length - 2].volumeMeters);
+
+  // Volume Alert evaluates total weekly volume (CONTEXT.md), never a single SessionType filter.
+  const volumeTrend: VolumeTrend =
+    sessionTypeFilter !== undefined
+      ? { ...rawVolumeTrend, volumeAlertTriggered: false }
+      : rawVolumeTrend;
 
   const bySessionType: SessionTypeDistributionItem[] = [];
   for (const sessionType of CANONICAL_SESSION_TYPES) {

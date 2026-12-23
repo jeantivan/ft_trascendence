@@ -46,11 +46,36 @@ describe("AnalyticsFiltersBar", () => {
 
     expect(push).toHaveBeenCalledWith(
       "/dashboard?orgId=org-1&athleteId=ath-2&weeks=12&sessionType=intervalos",
+      { scroll: false },
     );
   });
 
-  it("reveals custom date inputs without navigating and preserves committed period when changing sessionType", () => {
-    render(
+  it("preserves focus on the period select when switching presets via keyboard", () => {
+    const { rerender } = render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    const periodSelect = screen.getByLabelText("Periodo");
+    periodSelect.focus();
+    expect(periodSelect).toHaveFocus();
+
+    fireEvent.change(periodSelect, { target: { value: "12" } });
+
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 12 }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveFocus();
+  });
+
+  it("reveals custom date inputs without navigating and preserves unapplied custom dates when changing sessionType", () => {
+    const { rerender } = render(
       <AnalyticsFiltersBar
         orgId="org-1"
         filters={{ mode: "preset", weeks: 4 }}
@@ -65,13 +90,32 @@ describe("AnalyticsFiltersBar", () => {
     expect(screen.getByLabelText("Desde")).toHaveValue("");
     expect(screen.getByLabelText("Hasta")).toHaveValue("");
 
+    fireEvent.change(screen.getByLabelText("Desde"), {
+      target: { value: "2026-10-05" },
+    });
+    fireEvent.change(screen.getByLabelText("Hasta"), {
+      target: { value: "2026-11-08" },
+    });
+
     fireEvent.change(screen.getByLabelText("Tipo de sesión"), {
       target: { value: "rodaje" },
     });
 
     expect(push).toHaveBeenCalledWith(
       "/dashboard?orgId=org-1&weeks=4&sessionType=rodaje",
+      { scroll: false },
     );
+
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 4, sessionType: "rodaje" }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveValue("custom");
+    expect(screen.getByLabelText("Desde")).toHaveValue("2026-10-05");
+    expect(screen.getByLabelText("Hasta")).toHaveValue("2026-11-08");
   });
 
   it("validates custom date range on submit and navigates when valid", () => {
@@ -128,6 +172,7 @@ describe("AnalyticsFiltersBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
     expect(push).toHaveBeenCalledWith(
       "/dashboard?orgId=org-1&athleteId=ath-1&from=2026-10-05&to=2026-11-08",
+      { scroll: false },
     );
   });
 
@@ -146,7 +191,9 @@ describe("AnalyticsFiltersBar", () => {
     expect(screen.getByLabelText("Tipo de sesión")).toHaveValue("cuestas");
 
     fireEvent.click(screen.getByRole("button", { name: "Restablecer filtros" }));
-    expect(push).toHaveBeenCalledWith("/dashboard?orgId=org-1&athleteId=ath-3");
+    expect(push).toHaveBeenCalledWith("/dashboard?orgId=org-1&athleteId=ath-3", {
+      scroll: false,
+    });
 
     rerender(
       <AnalyticsFiltersBar

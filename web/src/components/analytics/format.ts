@@ -27,6 +27,18 @@ function formatCalendarDayShort(day: CalendarDay): string {
   return SHORT_DATE_FORMAT.format(new Date(Date.UTC(day.year, day.month - 1, day.day)));
 }
 
+function calendarDayMonday(day: CalendarDay): CalendarDay {
+  const utcDay = new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay();
+  const daysFromMonday = utcDay === 0 ? 6 : utcDay - 1;
+  return addCalendarDays(day, -daysFromMonday);
+}
+
+function formatAlignedCustomWeekRange(from: string, to: string): string {
+  const startMonday = calendarDayMonday(parseCalendarDay(from));
+  const endSunday = addCalendarDays(calendarDayMonday(parseCalendarDay(to)), 6);
+  return `${formatCalendarDayShort(startMonday)} – ${formatCalendarDayShort(endSunday)}`;
+}
+
 /**
  * Formats distance in meters as kilometers in es-ES without throwing on 0.
  */
@@ -129,7 +141,7 @@ export function formatPaceAxisTick(secondsPerKm: number): string {
  */
 export function formatAnalyticsPeriodLabel(filters: AnalyticsFilters): string {
   if (filters.mode === "custom") {
-    return `${formatWeekShortLabel(filters.from)} – ${formatWeekShortLabel(filters.to)}`;
+    return formatAlignedCustomWeekRange(filters.from, filters.to);
   }
   return `Últimas ${filters.weeks} semanas`;
 }
@@ -142,9 +154,10 @@ export function formatVolumeChartHeading(
   filters?: AnalyticsFilters,
 ): string {
   if (filters?.mode === "custom") {
-    return `Evolución de volumen (${formatWeekShortLabel(filters.from)} – ${formatWeekShortLabel(filters.to)})`;
+    return `Evolución de volumen (${formatAlignedCustomWeekRange(filters.from, filters.to)})`;
   }
-  return `Evolución de volumen (${filters?.weeks ?? weeksCount} semanas)`;
+  const count = filters?.weeks ?? weeksCount;
+  return `Evolución de volumen (${count} ${count === 1 ? "semana" : "semanas"})`;
 }
 
 /**

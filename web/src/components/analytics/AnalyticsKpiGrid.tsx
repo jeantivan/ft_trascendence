@@ -174,9 +174,7 @@ export function AnalyticsKpiGrid({
             {!isSingleWeek && (
               <p>Semana anterior: {formatVolumeKm(volumeTrend.previousWeekMeters)}</p>
             )}
-            {(isSingleWeek || !isCurrentWeek) && (
-              <p>Total periodo: {formatVolumeKm(summary.totalVolumeMeters)}</p>
-            )}
+            <p>Total periodo: {formatVolumeKm(summary.totalVolumeMeters)}</p>
           </div>
         </Card>
 
@@ -225,9 +223,14 @@ export function AnalyticsKpiGrid({
           <p className="font-heading text-headline-lg font-bold tabular-nums text-text-primary">
             {currentWeek.completedSessionsCount.toLocaleString("es-ES")}
           </p>
-          <p className="mt-auto text-body-sm text-text-secondary">
-            {isCurrentWeek ? "Esta semana" : "En la última semana"}
-          </p>
+          <div className="mt-auto flex flex-col gap-0.5 text-body-sm tabular-nums text-text-secondary">
+            <p>{isCurrentWeek ? "Esta semana" : "En la última semana"}</p>
+            <p>
+              Total {weeks.length} sem.:{" "}
+              {summary.totalCompletedSessions.toLocaleString("es-ES")}{" "}
+              {summary.totalCompletedSessions === 1 ? "sesión" : "sesiones"}
+            </p>
+          </div>
         </Card>
 
         <Card

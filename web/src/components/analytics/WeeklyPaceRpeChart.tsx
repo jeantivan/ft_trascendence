@@ -35,6 +35,8 @@ export type WeeklyPaceRpeChartProps = {
 
 type MetricMode = "both" | "pace" | "rpe";
 
+const METRIC_MODES: readonly MetricMode[] = ["both", "pace", "rpe"];
+
 function isMetricMode(value: string): value is MetricMode {
   return value === "both" || value === "pace" || value === "rpe";
 }
@@ -331,9 +333,16 @@ export function WeeklyPaceRpeChart({
               <TabsTrigger value="rpe">RPE</TabsTrigger>
             </TabsList>
           </div>
-          <TabsContent value={metricMode} className="flex flex-col gap-4">
-            {chartBody}
-          </TabsContent>
+          {METRIC_MODES.map((mode) => (
+            <TabsContent
+              key={mode}
+              value={mode}
+              keepMounted
+              className="flex flex-col gap-4"
+            >
+              {metricMode === mode ? chartBody : null}
+            </TabsContent>
+          ))}
         </Tabs>
       ) : (
         <>

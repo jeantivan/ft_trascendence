@@ -193,7 +193,10 @@ export function SessionTypeDistributionChart({
             </p>
           </div>
         ) : (
-          <div className="relative h-60 w-full">
+          <div
+            className="relative h-60 w-full"
+            onMouseLeave={() => setInspectedType(null)}
+          >
             <ResponsiveContainer
               width="100%"
               height={240}
@@ -217,6 +220,7 @@ export function SessionTypeDistributionChart({
                       setInspectedType(payload.sessionType);
                     }
                   }}
+                  onMouseLeave={() => setInspectedType(null)}
                   onClick={(entry) => {
                     const payload = extractSessionTypePayload(entry);
                     if (payload) {
@@ -225,6 +229,7 @@ export function SessionTypeDistributionChart({
                   }}
                 />
                 <Tooltip
+                  wrapperStyle={{ zIndex: 20 }}
                   content={(tooltipProps) => (
                     <SessionTypeTooltip
                       active={tooltipProps.active}
@@ -240,7 +245,7 @@ export function SessionTypeDistributionChart({
             </ResponsiveContainer>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center"
+              className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center px-4 text-center"
             >
               <span className="max-w-28 truncate font-heading text-label-caps uppercase text-text-secondary">
                 {activeDatum ? activeDatum.label : "Total"}
@@ -277,7 +282,9 @@ export function SessionTypeDistributionChart({
                       aria-pressed={isSelected}
                       disabled={isPending}
                       onFocus={() => setInspectedType(item.sessionType)}
+                      onBlur={() => setInspectedType(null)}
                       onMouseEnter={() => setInspectedType(item.sessionType)}
+                      onMouseLeave={() => setInspectedType(null)}
                       onClick={() => handleToggleSessionType(item.sessionType)}
                       className={cn(
                         "flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-body-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt disabled:opacity-50",

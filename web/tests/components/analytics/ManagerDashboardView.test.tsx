@@ -260,7 +260,7 @@ describe("ManagerDashboardView", () => {
     expect(screen.getByText("2 atletas en el club")).toBeInTheDocument();
     expect(screen.getByText(/Volume Alert · \+22% vs\. semana anterior/i)).toBeInTheDocument();
     expect(
-      screen.getByText(new RegExp(`El volumen semanal completado de ${ATHLETE_A.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ha subido a`, "i")),
+      screen.getByText(new RegExp(`El volumen semanal total de kilómetros de ${ATHLETE_A.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ha subido a`, "i")),
     ).toBeInTheDocument();
 
     expect(screen.getByText("30,5 km", { selector: "p" })).toBeInTheDocument();
