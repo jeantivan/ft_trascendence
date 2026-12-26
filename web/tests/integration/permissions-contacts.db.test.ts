@@ -240,6 +240,7 @@ describe("Permissions: the online status is for accepted Contacts only (#409)", 
     await vi.waitFor(() => expect(contactTab.changes()).toEqual([online(world.athleteA.id)]), ARRIVAL);
     // And the other way round
     expect(await onlineContactIds(world.athleteA.id)).toEqual([world.otherAthleteA.id]);
+    await everythingDelivered();
   });
 
   it("signed-out callers and a blocked account get 401, and do not count as online", async () => {
