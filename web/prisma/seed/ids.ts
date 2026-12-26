@@ -16,6 +16,9 @@ export const ATHLETE_2_ID = "00000000-0000-4000-8000-000000000024";
 export const NOTIFICATION_1_ID = BigInt(900001);
 export const NOTIFICATION_2_ID = BigInt(900002);
 export const NOTIFICATION_3_ID = BigInt(900003);
+// The Admin's notices of the two pending demo reports (#156, seed/message-reports.ts)
+export const NOTIFICATION_4_ID = BigInt(900004);
+export const NOTIFICATION_5_ID = BigInt(900005);
 
 // Demo Events (#347) and their chats: every Event has one, as createEvent makes
 // them together. Numbers 51 and 61 on: PR #340 uses 31 to 43

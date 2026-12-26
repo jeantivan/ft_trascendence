@@ -4,6 +4,9 @@
 
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
+import { CLUB_RESOURCE_DELETED } from "@/lib/notifications/catalog";
+import { notify } from "@/lib/notifications/notify";
+import { notifyClubMembers } from "@/lib/notifications/notify-club-members";
 import { idSchema } from "@/lib/org/schemas";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import { requireApiOrgRole } from "@/lib/permissions/require-api-org-role";
@@ -91,13 +94,26 @@ export async function DELETE(_request: Request, { params }: Params): Promise<Res
   }
 
   // Row first, file second: if the unlink fails, a file is left without its row (the
-  // daily sweep removes it), never a row without its file
+  // daily sweep removes it), never a row without its file. The row and its notifications
+  // in one transaction, so the file goes only after the commit. READ COMMITTED, as the POST
   let resource: { path: string };
   try {
-    resource = await prisma.clubResource.delete({
-      where: { id: resourceId.data, orgId },
-      select: { path: true },
-    });
+    resource = await prisma.$transaction(async (tx) => {
+      const deleted = await tx.clubResource.delete({
+        where: { id: resourceId.data, orgId },
+        select: { path: true },
+      });
+      // The whole club but the author, who already knows. Known limit (#238): a deadlock
+      // or P2003 with an account deletion, see notifyClubMembers
+      await notifyClubMembers(tx, notify, {
+        orgId,
+        roles: ["manager", "athlete"],
+        excludeUserId: auth.user.id,
+        type: CLUB_RESOURCE_DELETED,
+        payload: { orgId, resourceId: resourceId.data },
+      });
+      return deleted;
+    }, { isolationLevel: "ReadCommitted" });
   } catch (error) {
     // P2025: no row with that id in this club. Another club's id, or already deleted
     // (a double click, another Manager)

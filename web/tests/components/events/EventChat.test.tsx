@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventChat, type SerializedChatMessage } from "@/components/events/EventChat";
 import {
   EVENT_MESSAGE_CREATED_CHANNEL,
@@ -19,9 +19,32 @@ vi.mock("@/lib/events/chat-actions", () => ({
   postEventMessageAction,
   deleteEventMessageAction,
 }));
+// No test here sends a report: ReportMessageButton.test.tsx covers that
+vi.mock("@/lib/social/report-actions", () => ({
+  reportMessageAction: vi.fn(),
+}));
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
+// Who reads the chat: none of INITIAL_MESSAGES is theirs
+const VIEWER_ID = "33333333-3333-4333-8333-333333333333";
+
+beforeAll(() => {
+  // jsdom does not implement showModal() or close() on <dialog> (as in Modal.test.tsx)
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+  };
+});
+
+// The <li> of the message that shows this text, to look only inside it
+function messageItem(text: string) {
+  const item = screen.getByText(text).closest("li");
+  if (!item) throw new Error(`No message shows "${text}"`);
+  return within(item);
+}
 
 const INITIAL_MESSAGES: SerializedChatMessage[] = [
   {
@@ -103,6 +126,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -131,6 +155,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -172,6 +197,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -196,6 +222,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
     expect(screen.getByText("Solo lectura")).toBeInTheDocument();
@@ -210,6 +237,7 @@ describe("EventChat", () => {
         cancelled={true}
         canModerate={true}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
     expect(screen.getByText(/cancelado/i)).toBeInTheDocument();
@@ -234,6 +262,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={true}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -276,6 +305,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -322,6 +352,7 @@ describe("EventChat", () => {
         cancelled={false}
         canModerate={false}
         timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
       />,
     );
 
@@ -334,5 +365,89 @@ describe("EventChat", () => {
     await waitFor(() => expect(screen.getByText("Solo lectura")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Enviar" })).not.toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // #442: the others' messages, also from a deleted account; never one's own nor a withdrawn one
+  it("offers Denunciar only on the others' messages that are not deleted", () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={[
+          ...INITIAL_MESSAGES,
+          { ...INITIAL_MESSAGES[0], id: "3", authorId: VIEWER_ID, authorNick: "yo", body: "Llevo las cintas" },
+          { ...INITIAL_MESSAGES[0], id: "4", authorId: null, authorNick: null, authorImage: null, body: "Hola a todos" },
+        ]}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
+      />,
+    );
+
+    expect(messageItem("Nos vemos en la pista").getByRole("button", { name: "Denunciar" })).toBeInTheDocument();
+    expect(messageItem("Hola a todos").getByRole("button", { name: "Denunciar" })).toBeInTheDocument();
+    expect(messageItem("Llevo las cintas").queryByRole("button", { name: "Denunciar" })).not.toBeInTheDocument();
+    expect(messageItem("Mensaje eliminado").queryByRole("button", { name: "Denunciar" })).not.toBeInTheDocument();
+  });
+
+  // #442: reading the chat is enough to report, and the Manager can report as well as delete
+  it("offers Denunciar in read-only and next to Eliminar for the Manager", () => {
+    const { rerender } = renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="read"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
+      />,
+    );
+    expect(messageItem("Nos vemos en la pista").getByRole("button", { name: "Denunciar" })).toBeInTheDocument();
+
+    rerender(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={true}
+        canModerate={true}
+        timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
+      />,
+    );
+    const item = messageItem("Nos vemos en la pista");
+    expect(item.getByRole("button", { name: "Eliminar" })).toBeInTheDocument();
+    expect(item.getByRole("button", { name: "Denunciar" })).toBeInTheDocument();
+  });
+
+  // #442: a withdrawn message admits no report, so its open Modal goes with it
+  it("removes Denunciar and its Modal when the message is withdrawn while it is open", () => {
+    renderWithNotifications(
+      <EventChat
+        orgId={ORG_ID}
+        eventId={EVENT_ID}
+        initialMessages={INITIAL_MESSAGES}
+        initialAccess="write"
+        cancelled={false}
+        canModerate={false}
+        timezone="Europe/Madrid"
+        viewerId={VIEWER_ID}
+      />,
+    );
+    fireEvent.click(messageItem("Nos vemos en la pista").getByRole("button", { name: "Denunciar" }));
+    expect(screen.getByRole("dialog", { name: "Denunciar mensaje" })).toBeInTheDocument();
+
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emit(EVENT_MESSAGE_DELETED_CHANNEL, { orgId: ORG_ID, eventId: EVENT_ID, messageId: "1" });
+    });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Denunciar" })).not.toBeInTheDocument();
   });
 });

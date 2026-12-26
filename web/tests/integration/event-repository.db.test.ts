@@ -529,6 +529,21 @@ describe("PrismaEventRepository when notify fails", () => {
     expect(view?.mySpotRequest).toBe("approved");
     await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
   });
+
+  it("createEvent leaves no Event, so no chat, and no notification", async () => {
+    const orgId = await createClub();
+    const managerId = await addMember(orgId, "manager");
+    // Someone to tell, or notify would never run
+    const athleteId = await addMember(orgId, "athlete");
+
+    await expect(failingRepository.createEvent(orgId, managerId, DATA, NOW)).rejects.toThrow(
+      "notify failed",
+    );
+
+    // A chat cannot outlive its Event (foreign key with onDelete: Cascade): no Event, no chat
+    await expect(prisma.event.count({ where: { orgId } })).resolves.toBe(0);
+    await expect(prisma.notification.count({ where: { userId: athleteId } })).resolves.toBe(0);
+  });
 });
 
 // What the contract cannot see: the number itself, read by the real

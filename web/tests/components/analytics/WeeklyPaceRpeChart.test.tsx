@@ -67,6 +67,14 @@ describe("WeeklyPaceRpeChart", () => {
       expect(paceTab).toHaveAttribute("aria-selected", "false");
       expect(rpeTab).toHaveAttribute("aria-selected", "false");
 
+      for (const tab of [bothTab, paceTab, rpeTab]) {
+        const panelId = tab.getAttribute("aria-controls");
+        expect(panelId).toBeTruthy();
+        const panel = panelId ? document.getElementById(panelId) : null;
+        expect(panel).not.toBeNull();
+        expect(panel).toHaveAttribute("role", "tabpanel");
+      }
+
       expect(container.querySelector("svg.recharts-surface")).not.toBeNull();
       expect(container.querySelectorAll(".recharts-line")).toHaveLength(2);
 

@@ -3,9 +3,9 @@ import type { NotifyInput } from "@/lib/notifications/notify";
 import { runEventRepositoryContract } from "../support/event-repository-contract";
 import { InMemoryEventRepository } from "../support/in-memory-event-repository";
 
-// In memory there are no foreign keys: a club is just a new id. A Manager is a new
-// id the repository keeps, to know whom to notify. An Athlete keeps their nick, for
-// the Manager's list of Spot Requests
+// In memory there are no foreign keys: a club is just a new id. A Manager or an Athlete
+// is a new id the repository keeps with their club, to know whom to notify. An Athlete
+// also keeps their nick, for the Manager's list of Spot Requests
 runEventRepositoryContract("in memory", () => {
   // What the fake notify received: a new list per test, like the repository
   const sent: NotifyInput[] = [];
@@ -32,7 +32,7 @@ runEventRepositoryContract("in memory", () => {
     repo,
     createClub: async () => randomUUID(),
     addManager: async (orgId) => repo.addManager(orgId),
-    addAthlete: async (_orgId, nick) => repo.addUser(nick ?? null),
+    addAthlete: async (orgId, nick) => repo.addAthlete(orgId, nick ?? null),
     addSession: async (orgId, session) => repo.addSession(orgId, session),
     addSpotRequest: async (eventId, userId, status, createdAt) =>
       repo.addSpotRequest(eventId, userId, status, createdAt),

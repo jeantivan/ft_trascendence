@@ -1,8 +1,10 @@
 // Demo reports on messages (#156), so the Admin's panel (#105) has something to
-// show right after make dev. Written directly, without the report action (PR B)
-// or notify(). The Event exists only to hold the chat: the Events part may reuse it.
+// show right after make dev. Written directly, without the report action or notify():
+// the Admin's notices of the pending ones go through ensureNotifications, as the
+// action would leave them. The Event exists only to hold the chat: the Events part may reuse it.
 // Messages are not health data; the counts line never shows their text.
 import type { PrismaClient } from "../../src/generated/prisma/client";
+import { MESSAGE_REPORT_CREATED } from "../../src/lib/notifications/catalog";
 import {
   ADMIN_ID,
   ATHLETE_1_ID,
@@ -13,20 +15,24 @@ import {
   MESSAGE_2_ID,
   MESSAGE_3_ID,
   MESSAGE_4_ID,
+  NOTIFICATION_4_ID,
+  NOTIFICATION_5_ID,
   REPORT_1_ID,
   REPORT_2_ID,
   REPORT_3_ID,
   REPORTS_CHAT_ID,
   REPORTS_EVENT_ID,
 } from "./ids";
+import { ensureNotifications } from "./notifications";
 
 const HOUR = 60 * 60 * 1000;
 
 // Message 3 has two pending reports with different reasons; message 4 one
-// report the Admin already dismissed. Returns how many reports there are, for
-// the seed's counts line. Dates are relative to now, but only the first run
+// report the Admin already dismissed. The Admin has an unread notice of each
+// pending one. Returns how many reports and notices there are, for the seed's
+// counts line. Dates are relative to now, but only the first run
 // writes them: update: {} leaves existing rows as they are
-export async function seedMessageReports(db: PrismaClient): Promise<number> {
+export async function seedMessageReports(db: PrismaClient): Promise<{ reports: number; notifications: number }> {
   const now = Date.now();
 
   await db.event.upsert({
@@ -114,5 +120,21 @@ export async function seedMessageReports(db: PrismaClient): Promise<number> {
     },
   });
 
-  return reports.length + 1;
+  // Ids only (ADR 0001), as the action sends them: never the text of the message
+  const notices = [
+    { id: NOTIFICATION_4_ID, reportId: REPORT_1_ID },
+    { id: NOTIFICATION_5_ID, reportId: REPORT_2_ID },
+  ];
+  await ensureNotifications(
+    db,
+    notices.map((notice) => ({
+      id: notice.id,
+      userId: ADMIN_ID,
+      type: MESSAGE_REPORT_CREATED,
+      payload: { reportId: notice.reportId, messageId: MESSAGE_3_ID.toString() },
+      readAt: null,
+    })),
+  );
+
+  return { reports: reports.length + 1, notifications: notices.length };
 }

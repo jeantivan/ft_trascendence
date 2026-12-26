@@ -4,6 +4,7 @@ import type { DmRepository, ReadDmResult } from "@/lib/social/dm-repository";
 // A valid id that no conversation has
 const UNKNOWN_ID = "33333333-3333-4333-8333-333333333337";
 const REMOVED_AT = new Date("2030-01-01T10:00:00.000Z");
+const NOW = new Date("2030-01-02T10:00:00.000Z");
 
 // What each implementation gives the contract: the repository, and a way to put in
 // it what the interface cannot create (users, Contacts, DMs and messages are made
@@ -22,6 +23,8 @@ export interface DmFixture {
   deleteMessage(messageId: bigint): Promise<void>;
   // The chat of an Event (kind "event") with this user as a participant
   createEventChat(userId: string): Promise<string>;
+  // Deletes the account: its participant rows and its Contacts go with it (cascade)
+  deleteUser(userId: string): Promise<void>;
 }
 
 function readable(result: ReadDmResult) {
@@ -116,6 +119,65 @@ export function runDmRepositoryContract(name: string, setup: () => DmFixture) {
       const [message] = readable(await repo.listMessages(dmId, ana, null)).messages;
 
       expect(message).toMatchObject({ id: messageId, body: null, deleted: true });
+    });
+
+    it("posts a message from one Contact that the other then reads", async () => {
+      const { repo, ana, bea, dmId } = await newDm();
+
+      const posted = await repo.postMessage(dmId, ana, "hola", NOW);
+
+      if (!posted.ok) {
+        throw new Error(`expected the post to succeed, got ${posted.reason}`);
+      }
+      const [message] = readable(await repo.listMessages(dmId, bea, null)).messages;
+      expect(message).toMatchObject({ id: posted.messageId, authorId: ana, body: "hola", createdAt: NOW });
+    });
+
+    it("is read-only after the Contact is deleted (removedAt set), and writes nothing", async () => {
+      const { fixture, repo, bea, dmId } = await newDm();
+      await fixture.setRemovedAt(dmId, bea, REMOVED_AT);
+
+      await expect(repo.postMessage(dmId, bea, "sigo aquí", NOW)).resolves.toEqual({
+        ok: false,
+        reason: "read-only",
+      });
+      expect(readable(await repo.listMessages(dmId, bea, null)).messages).toEqual([]);
+    });
+
+    it("is read-only when they are no longer Contacts, even with removedAt null", async () => {
+      const fixture = setup();
+      const ana = await fixture.addUser();
+      const bea = await fixture.addUser();
+      const dmId = await fixture.createDm(ana, bea);
+
+      await expect(fixture.repo.postMessage(dmId, ana, "hola", NOW)).resolves.toEqual({
+        ok: false,
+        reason: "read-only",
+      });
+    });
+
+    // The DM keeps one participant, and no Contact row is left (note of #417)
+    it("is read only, and refuses a post, after the other deletes their account", async () => {
+      const { fixture, repo, ana, bea, dmId } = await newDm();
+      await fixture.addMessage(dmId, bea, "adiós");
+      await fixture.deleteUser(bea);
+
+      const result = readable(await repo.listMessages(dmId, ana, null));
+      expect(result.access).toBe("read");
+      expect(result.messages.map((m) => m.body)).toEqual(["adiós"]);
+      await expect(repo.postMessage(dmId, ana, "¿sigues ahí?", NOW)).resolves.toEqual({
+        ok: false,
+        reason: "read-only",
+      });
+    });
+
+    it("is not-found to post for anyone who is not one of the two, or in an Event chat", async () => {
+      const { fixture, repo, dmId } = await newDm();
+      const outsider = await fixture.addUser();
+      const chatId = await fixture.createEventChat(outsider);
+
+      await expect(repo.postMessage(dmId, outsider, "hola", NOW)).resolves.toEqual({ ok: false, reason: "not-found" });
+      await expect(repo.postMessage(chatId, outsider, "hola", NOW)).resolves.toEqual({ ok: false, reason: "not-found" });
     });
   });
 }

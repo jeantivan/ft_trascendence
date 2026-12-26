@@ -1,15 +1,24 @@
 // GET /api/events: the one SSE stream per browser tab (ADR 0001).
+// Holding it open is what makes the user online for their Contacts (#370).
 // Sends a heartbeat and the events the hub dispatches that are meant for this user
 // (who gets each one is looked up once per event by the listener, recipients.ts).
+// A tab that reconnects first gets what it missed (Last-Event-ID, replay.ts, #370).
 
-import { subscribe } from "@/lib/realtime/hub";
-import { ensureListener } from "@/lib/realtime/listener";
+import { subscribe, type RealtimeEvent } from "@/lib/realtime/hub";
+import { ensureListener, withTimeout } from "@/lib/realtime/listener";
+import { announceConnectionChange } from "@/lib/realtime/online-status";
+import { trackConnection } from "@/lib/realtime/presence";
+import { advanceCursor, eventKey, findMissed, formatCursor, parseCursor, type Cursor } from "@/lib/realtime/replay";
 import { requireApiAuth } from "@/lib/permissions/require-api-auth";
 
 // pg (LISTEN/NOTIFY) needs Node APIs, so this route cannot run on Edge.
 export const runtime = "nodejs";
 
 const PING_INTERVAL_MS = 15_000;
+// Longest wait for what the tab missed: live events wait for it
+const REPLAY_TIMEOUT_MS = 5000;
+
+const RESYNC: RealtimeEvent = { channel: "resync", payload: {} };
 
 const encoder = new TextEncoder();
 
@@ -19,10 +28,12 @@ export async function GET(request: Request) {
   if (auth instanceof Response) {
     return auth;
   }
+  const userId = auth.id;
 
   await ensureListener();
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let unsubscribe: (() => void) | undefined;
+  let stopTracking: (() => void) | undefined;
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
   let closed = false;
 
@@ -35,6 +46,9 @@ export async function GET(request: Request) {
     clearInterval(pingTimer);
     if (unsubscribe) {
       unsubscribe();
+    }
+    if (stopTracking) {
+      stopTracking();
     }
     request.signal.removeEventListener("abort", cleanup);
     try {
@@ -58,6 +72,58 @@ export async function GET(request: Request) {
     }
   }
 
+  // null until we know where the tab is, and if that lookup fails: then events carry no id
+  // and the browser keeps the cursor it had. Known limit: after a failed lookup, the next
+  // reconnection brings again what came live meanwhile
+  let cursor: Cursor | null = null;
+  // Events that arrive during the lookup wait here, so the missed ones go first
+  let waiting: RealtimeEvent[] | null = [];
+  // An event may be both found by the lookup and announced live: it is sent once
+  const replayed = new Set<string>();
+
+  // ADR 0001: the id is the cursor. Channels that are not replayed (resync, presence…)
+  // carry none: the browser keeps the last one
+  function sendEvent(event: RealtimeEvent) {
+    const next = cursor && advanceCursor(cursor, event);
+    if (next) {
+      cursor = next;
+    }
+    const id = next ? `id: ${formatCursor(next)}\n` : "";
+    send(`${id}event: ${event.channel}\ndata: ${JSON.stringify(event.payload)}\n\n`);
+  }
+
+  function sendLive(event: RealtimeEvent) {
+    // Deleted on the way: an event is announced only once
+    if (!replayed.delete(eventKey(event))) {
+      sendEvent(event);
+    }
+  }
+
+  // Never throws. If the lookup fails, "resync" makes the tab ask for everything again
+  async function catchUp() {
+    try {
+      const lastEventId = parseCursor(request.headers.get("Last-Event-ID"));
+      const missed = await withTimeout(findMissed(userId, lastEventId), REPLAY_TIMEOUT_MS);
+      cursor = missed.from;
+      for (const event of missed.events) {
+        replayed.add(eventKey(event));
+        sendEvent(event);
+      }
+      if (missed.tooMany) {
+        sendEvent(RESYNC);
+      }
+      // An id without data: the browser only stores it, so a tab that gets no event before
+      // its first cut also has a cursor to send
+      send(`id: ${formatCursor(cursor)}\n\n`);
+    } catch (error) {
+      console.error("Missed realtime events not found:", error instanceof Error ? error.message : error);
+      sendEvent(RESYNC);
+    }
+    const arrived = waiting ?? [];
+    waiting = null;
+    arrived.forEach(sendLive);
+  }
+
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       streamController = controller;
@@ -69,23 +135,27 @@ export async function GET(request: Request) {
       // Lines starting with ":" are SSE comments: the browser ignores them,
       // but they keep proxies from closing an idle connection.
       send(": connected\n\n");
+      // That write failed and cleaned up: nothing started from here on would be stopped
+      if (closed) {
+        return;
+      }
       pingTimer = setInterval(() => {
         send(": ping\n\n");
       }, PING_INTERVAL_MS);
 
       unsubscribe = subscribe((event, canReceive) => {
-        if (!canReceive(auth.id)) {
+        if (!canReceive(userId)) {
           return;
         }
-        let message = `event: ${event.channel}\ndata: ${JSON.stringify(event.payload)}\n\n`;
-        // ADR 0001 cursor: "<last message id>-<last notification id>". Messages
-        // part stays 0 until #155 adds chat messages (and reads Last-Event-ID).
-        // Other channels (resync) carry no id: the browser keeps the last one.
-        if (event.channel === "notification") {
-          message = `id: 0-${event.payload.notificationId}\n` + message;
+        if (waiting) {
+          waiting.push(event);
+        } else {
+          sendLive(event);
         }
-        send(message);
       });
+      // After subscribe, so this stream misses no change that comes from now on
+      stopTracking = trackConnection(userId, announceConnectionChange);
+      void catchUp();
     },
     // Called when the client stops reading (tab closed, network lost).
     cancel() {

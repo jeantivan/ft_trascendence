@@ -103,6 +103,17 @@ describe("SessionTypeDistributionChart", () => {
       screen.getByText("Rodaje: 30 km · 4 sesiones · 60%"),
     ).toBeInTheDocument();
 
+    const hoveredSectors = container.querySelectorAll(".recharts-pie-sector");
+    fireEvent.mouseLeave(hoveredSectors[0]);
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.getByText("50 km")).toBeInTheDocument();
+
+    const rodajeBtn = screen.getByRole("button", { name: /Rodaje/i });
+    fireEvent.mouseEnter(rodajeBtn);
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+    fireEvent.mouseLeave(rodajeBtn);
+    expect(screen.getByText("Total")).toBeInTheDocument();
+
     const updatedSectors = container.querySelectorAll(".recharts-pie-sector");
     fireEvent.click(updatedSectors[1]);
     expect(push).toHaveBeenCalledWith(

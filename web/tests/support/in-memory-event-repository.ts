@@ -17,6 +17,7 @@ import type {
 } from "@/lib/events/event-repository";
 import {
   EVENT_CANCELLED,
+  EVENT_CREATED,
   EVENT_DELETED,
   EVENT_SPOT_APPROVED,
   EVENT_SPOT_EXPELLED,
@@ -67,6 +68,8 @@ export class InMemoryEventRepository implements EventRepository {
   private chatParticipants = new Map<string, { removedAt: Date | null }>();
   // The Managers of each club, like the memberships rows with role manager
   private managers: { orgId: string; userId: string }[] = [];
+  // The Athletes of each club, the same way with role athlete
+  private athletes: { orgId: string; userId: string }[] = [];
 
   // The same dependencies as the Prisma one. Required: memory has no real notify to default to
   constructor(private readonly deps: EventDependencies) {}
@@ -78,10 +81,11 @@ export class InMemoryEventRepository implements EventRepository {
     return id;
   }
 
-  // For the tests only: in production the users come from sign-up
-  addUser(nick: string | null): string {
+  // For the tests only: in production an Athlete is a member of the club with that role
+  addAthlete(orgId: string, nick: string | null): string {
     const id = randomUUID();
     this.nicks.set(id, nick);
+    this.athletes.push({ orgId: normalizeId(orgId), userId: id });
     return id;
   }
 
@@ -129,6 +133,16 @@ export class InMemoryEventRepository implements EventRepository {
     }
     const id = randomUUID();
     this.events.set(id, { ...data, id, orgId, createdBy, cancelledAt: null });
+    // The whole club but the author, as notifyClubMembers in the Prisma one
+    for (const member of [...this.managers, ...this.athletes]) {
+      if (member.orgId === orgId && member.userId !== createdBy) {
+        await this.deps.notify(NO_TX, {
+          userId: member.userId,
+          type: EVENT_CREATED,
+          payload: { orgId, eventId: id },
+        });
+      }
+    }
     return { ok: true, eventId: id };
   }
 

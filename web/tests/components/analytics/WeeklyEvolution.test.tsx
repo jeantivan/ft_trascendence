@@ -142,8 +142,9 @@ describe("WeeklyVolumeChart", () => {
       expect(screen.queryByText("Volume Alert (>10%)")).not.toBeInTheDocument();
 
       const figcaption = container.querySelector("figcaption");
-      expect(figcaption).toHaveTextContent("28 sept – 4 oct: 10 km");
-      expect(figcaption).toHaveTextContent("2 nov – 8 nov: 18,5 km");
+      expect(figcaption).toHaveTextContent("28 sept – 4 oct: 10 km, 2 sesiones");
+      expect(figcaption).toHaveTextContent("2 nov – 8 nov: 18,5 km, 1 sesión");
+      expect(figcaption).not.toHaveTextContent("1 sesiones");
       expect(figcaption).toHaveTextContent("RPE 8,6");
 
       const svg = container.querySelector("svg.recharts-surface");
@@ -214,6 +215,23 @@ describe("WeeklyVolumeChart", () => {
     expect(
       screen.getByRole("heading", { name: "Evolución de volumen (28 sept – 8 nov)" }),
     ).toBeInTheDocument();
+  });
+
+  it("scrolls horizontal overflow container to the most recent week on mount", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(640);
+
+    const { container } = render(
+      <WeeklyVolumeChart
+        weeks={[...sampleWeeks, ...sampleWeeks]}
+        volumeAlertTriggered={false}
+        filters={{ mode: "preset", weeks: 12 }}
+      />,
+    );
+
+    const scrollContainer = container.querySelector(".overflow-x-auto");
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer?.scrollLeft).toBe(360);
   });
 
   it("renders WeeklyVolumeTooltip with DESIGN.md surface tokens and strictly gates RPE by consent", () => {

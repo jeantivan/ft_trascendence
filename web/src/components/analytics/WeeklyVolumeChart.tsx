@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   Bar,
   BarChart,
@@ -103,7 +104,16 @@ export function WeeklyVolumeChart({
   hasHealthConsent = false,
   filters,
 }: WeeklyVolumeChartProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const lastWeekStart = weeks[weeks.length - 1]?.weekStart;
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (container.scrollWidth > container.clientWidth) {
+      container.scrollLeft = container.scrollWidth - container.clientWidth;
+    }
+  }, [weeks.length, lastWeekStart]);
   const hasCurrentWeekHighlight = weeks.some(
     (w) => w.isCurrentWeek && !(w.weekStart === lastWeekStart && volumeAlertTriggered),
   );
@@ -179,11 +189,15 @@ export function WeeklyVolumeChart({
 
       <figure className="my-auto flex flex-col gap-2">
         <figcaption className="sr-only">
-          {`Evolución del volumen semanal de ${weeks.length} semanas: ${weeks
+          {`Evolución del volumen semanal de ${weeks.length} ${weeks.length === 1 ? "semana" : "semanas"}: ${weeks
             .map((w) => {
+              const sessionsText =
+                w.completedSessionsCount === 1
+                  ? "1 sesión"
+                  : `${w.completedSessionsCount} sesiones`;
               const parts = [
                 `${formatWeekRangeLabel(w.weekStart)}: ${formatVolumeKm(w.volumeMeters)}`,
-                `${w.completedSessionsCount} sesiones`,
+                sessionsText,
                 `ritmo ${formatPaceOrDash(w.averagePaceSecondsPerKm)}`,
               ];
               if (hasHealthConsent && w.averageRpe !== null) {
@@ -194,7 +208,7 @@ export function WeeklyVolumeChart({
             .join("; ")}.`}
         </figcaption>
 
-        <div className="w-full overflow-x-auto">
+        <div ref={scrollContainerRef} className="w-full overflow-x-auto">
           <div
             className="h-80 w-full"
             style={weeks.length > 8 ? { minWidth: `${weeks.length * 4}rem` } : undefined}

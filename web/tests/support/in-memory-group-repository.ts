@@ -4,12 +4,23 @@ import {
   GroupNotFoundError,
   NotClubAthleteError,
   NotGroupMemberError,
+  type GroupActor,
   type GroupDetail,
   type GroupRepository,
 } from "@/lib/org/group-repository";
 import { OrganizationNotFoundError, UserNotFoundError } from "@/lib/org/club-locks";
 import { BlockedAccountError } from "@/lib/org/organization-repository";
 import { normalizeId, type GroupInput } from "@/lib/org/schemas";
+import type { NotifyInput } from "@/lib/notifications/notify";
+import {
+  CLUB_GROUP_MEMBER_ADDED,
+  CLUB_GROUP_MEMBER_REMOVED,
+  GROUP_CREATED,
+  GROUP_DELETED,
+  GROUP_MEMBER_ADDED,
+  GROUP_MEMBER_REMOVED,
+  GROUP_UPDATED,
+} from "@/lib/notifications/catalog";
 
 type Role = "athlete" | "manager";
 
@@ -28,6 +39,8 @@ export class InMemoryGroupRepository implements GroupRepository {
   readonly contactsCancelledFor: string[] = [];
   // The audit rows an Admin's deleteGroup would write (they only exist in the database)
   readonly auditedDeletions: { adminId: string; groupId: string }[] = [];
+  // The notifications it would send, in order (the real notify writes them in the database)
+  readonly sent: NotifyInput[] = [];
 
   addClub(): string {
     const id = randomUUID();
@@ -69,31 +82,60 @@ export class InMemoryGroupRepository implements GroupRepository {
     };
   }
 
-  async createGroup(orgId: string, input: GroupInput): Promise<GroupDetail> {
+  // Like notifyClubMembers with roles ["manager"]: every Manager of the club but excludeUserId, in
+  // userId order
+  private notifyManagers(orgId: string, excludeUserId: string | null, type: string, groupId: string): void {
+    const managers: string[] = [];
+    for (const [userId, role] of this.club(orgId)) {
+      if (role === "manager" && userId !== excludeUserId) {
+        managers.push(userId);
+      }
+    }
+    managers.sort();
+    for (const userId of managers) {
+      this.sent.push({ userId, type, payload: { orgId, groupId } });
+    }
+  }
+
+  async createGroup(orgId: string, input: GroupInput, actorId: string): Promise<GroupDetail> {
     orgId = normalizeId(orgId);
     this.club(orgId);
     const id = randomUUID();
     const group = { ...input, orgId, members: new Set<string>() };
     this.groups.set(id, group);
+    this.notifyManagers(orgId, normalizeId(actorId), GROUP_CREATED, id);
     return this.detail(id, group);
   }
 
-  async updateGroup(orgId: string, groupId: string, input: GroupInput): Promise<GroupDetail> {
+  async updateGroup(orgId: string, groupId: string, input: GroupInput, actorId: string): Promise<GroupDetail> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     this.club(orgId);
-    const group = Object.assign(this.group(orgId, groupId), input);
+    const group = this.group(orgId, groupId);
+    // Like Prisma: the same data changes nothing and tells nobody
+    if (group.name === input.name && group.level === input.level && group.objective === input.objective) {
+      return this.detail(groupId, group);
+    }
+    Object.assign(group, input);
+    this.notifyManagers(orgId, normalizeId(actorId), GROUP_UPDATED, groupId);
     return this.detail(groupId, group);
   }
 
-  async deleteGroup(orgId: string, groupId: string, adminId: string | null): Promise<void> {
+  async deleteGroup(orgId: string, groupId: string, actor: GroupActor): Promise<void> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     this.club(orgId);
     const group = this.group(orgId, groupId);
     this.groups.delete(groupId);
     this.contactsCancelledFor.push(...group.members);
-    if (adminId) this.auditedDeletions.push({ adminId, groupId });
+    // Like Prisma: an Admin is audited and every Manager told; a Manager tells the others
+    let excludeUserId: string | null = null;
+    if (actor.kind === "admin") {
+      this.auditedDeletions.push({ adminId: actor.adminId, groupId });
+    } else {
+      excludeUserId = normalizeId(actor.userId);
+    }
+    this.notifyManagers(orgId, excludeUserId, GROUP_DELETED, groupId);
   }
 
   private inClub(orgId: string): [string, StoredGroup][] {
@@ -140,7 +182,7 @@ export class InMemoryGroupRepository implements GroupRepository {
     return { club, group: this.group(orgId, groupId) };
   }
 
-  async addMember(orgId: string, groupId: string, userId: string): Promise<void> {
+  async addMember(orgId: string, groupId: string, userId: string, actorId: string): Promise<void> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     userId = normalizeId(userId);
@@ -150,14 +192,19 @@ export class InMemoryGroupRepository implements GroupRepository {
     if (this.blocked.has(userId)) throw new BlockedAccountError();
     if (group.members.has(userId)) throw new AlreadyGroupMemberError();
     group.members.add(userId);
+    // Like Prisma: the Athlete first, then the other Managers
+    this.sent.push({ userId, type: GROUP_MEMBER_ADDED, payload: { orgId, groupId } });
+    this.notifyManagers(orgId, normalizeId(actorId), CLUB_GROUP_MEMBER_ADDED, groupId);
   }
 
-  async removeMember(orgId: string, groupId: string, userId: string): Promise<void> {
+  async removeMember(orgId: string, groupId: string, userId: string, actorId: string): Promise<void> {
     orgId = normalizeId(orgId);
     groupId = normalizeId(groupId);
     userId = normalizeId(userId);
     const { group } = this.target(orgId, groupId, userId);
     if (!group.members.delete(userId)) throw new NotGroupMemberError();
     this.contactsCancelledFor.push(userId);
+    this.sent.push({ userId, type: GROUP_MEMBER_REMOVED, payload: { orgId, groupId } });
+    this.notifyManagers(orgId, normalizeId(actorId), CLUB_GROUP_MEMBER_REMOVED, groupId);
   }
 }

@@ -149,7 +149,7 @@ describe("analytics format helpers", () => {
   });
 
   describe("formatAnalyticsPeriodLabel", () => {
-    it("formats preset and custom period labels", () => {
+    it("formats preset and custom period labels aligned to full club weeks", () => {
       expect(formatAnalyticsPeriodLabel({ mode: "preset", weeks: 6 })).toBe("Últimas 6 semanas");
       expect(formatAnalyticsPeriodLabel({ mode: "preset", weeks: 12 })).toBe("Últimas 12 semanas");
       expect(
@@ -159,12 +159,20 @@ describe("analytics format helpers", () => {
           to: "2026-11-08",
         }),
       ).toBe("5 oct – 8 nov");
+      expect(
+        formatAnalyticsPeriodLabel({
+          mode: "custom",
+          from: "2026-12-16",
+          to: "2026-12-16",
+        }),
+      ).toBe("14 dic – 20 dic");
     });
   });
 
   describe("formatVolumeChartHeading", () => {
-    it("keeps 6-week default heading and adapts for presets and custom ranges", () => {
+    it("keeps 6-week default heading and adapts for presets, singular week, and custom ranges", () => {
       expect(formatVolumeChartHeading(6)).toBe("Evolución de volumen (6 semanas)");
+      expect(formatVolumeChartHeading(1)).toBe("Evolución de volumen (1 semana)");
       expect(formatVolumeChartHeading(12, { mode: "preset", weeks: 12 })).toBe(
         "Evolución de volumen (12 semanas)",
       );
@@ -175,6 +183,13 @@ describe("analytics format helpers", () => {
           to: "2026-11-08",
         }),
       ).toBe("Evolución de volumen (5 oct – 8 nov)");
+      expect(
+        formatVolumeChartHeading(1, {
+          mode: "custom",
+          from: "2026-12-16",
+          to: "2026-12-16",
+        }),
+      ).toBe("Evolución de volumen (14 dic – 20 dic)");
     });
   });
 });

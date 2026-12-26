@@ -33,6 +33,23 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
+const mail = vi.hoisted(() => ({
+  sent: [] as Array<{ to: string; subject: string; text: string }>,
+}));
+
+const afterCallbacks = vi.hoisted(() => [] as Array<() => Promise<void> | void>);
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (callback: () => Promise<void> | void) => afterCallbacks.push(callback),
+}));
+
+vi.mock("@/lib/mail/smtp-mail-sender", () => ({
+  createSmtpMailSender: () => ({
+    send: async (message: { to: string; subject: string; text: string }) => void mail.sent.push(message),
+  }),
+}));
+
 vi.mock("next/navigation", () => ({
   redirect(url: string): never {
     throw new RedirectSignal(url);
@@ -59,6 +76,8 @@ function formWithCode(code: string): FormData {
 describe("borrado de cuenta: cierre real de sesión (Auth.js + Postgres)", { timeout: 30_000 }, () => {
   beforeEach(async () => {
     jar.clear();
+    mail.sent.length = 0;
+    afterCallbacks.length = 0;
     const passwordHash = await hashPassword(PASSWORD);
     await prisma.user.create({
       data: { id: USER_ID, email: EMAIL, nick: "Runner", passwordHash },
@@ -88,6 +107,12 @@ describe("borrado de cuenta: cierre real de sesión (Auth.js + Postgres)", { tim
 
     // La cookie JWE fue eliminada por el signOut real: auth() ya no devuelve sesión
     expect(await auth()).toBeNull();
+
+    // El email de confirmación se envía tras completar la acción vía after()
+    expect(afterCallbacks).toHaveLength(1);
+    await afterCallbacks[0]();
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).toMatchObject({ to: EMAIL, subject: "Tu cuenta de StrideSync ha sido eliminada" });
 
     // Incluso si alguien reenvía la cookie antigua anterior al signOut, requireAuth la rechaza porque el usuario ya no existe
     for (const [k, v] of cookieBeforeDelete) jar.set(k, v);

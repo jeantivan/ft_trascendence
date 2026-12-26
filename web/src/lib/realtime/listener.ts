@@ -25,7 +25,7 @@ function isRealtimeEvent(value: unknown): value is RealtimeEvent {
 
 // Fails the lookup instead of waiting forever: a lookup that never answers (a
 // connection left half open) would otherwise hold every later event in the queue
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);

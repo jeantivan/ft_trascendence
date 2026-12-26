@@ -1,10 +1,12 @@
 import { act, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NotificationsProvider,
   useNotifications,
   type NotificationItem,
 } from "@/components/notifications/NotificationsProvider";
+import { PRESENCE_CHANNEL } from "@/lib/realtime/channels";
 import { FakeEventSource } from "../../support/fake-event-source";
 
 // One unread notification as GET /api/notifications returns it
@@ -142,9 +144,10 @@ describe("NotificationsProvider", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
   });
 
-  it("asks for the notifications again when an event brings a new id (ADR 0001)", () => {
+  it("asks for the notifications again when an event brings a new id (ADR 0001)", async () => {
     render(<NotificationsProvider>contenido</NotificationsProvider>);
-    act(() => {
+    // The first GET answers before the event arrives
+    await act(async () => {
       FakeEventSource.instances[0].emitOpen();
     });
 
@@ -172,6 +175,93 @@ describe("NotificationsProvider", () => {
     // The event of a notification the GET already brought (it arrived during that GET)
     act(() => {
       FakeEventSource.instances[0].emit("notification", { notificationId: "7", userId: "user-1" });
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares the online status of the Contacts with who subscribes (#370)", () => {
+    const listener = vi.fn();
+    function Subscriber() {
+      const { subscribe } = useNotifications();
+      useEffect(() => subscribe(PRESENCE_CHANNEL, listener), [subscribe]);
+      return null;
+    }
+    render(
+      <NotificationsProvider>
+        <Subscriber />
+      </NotificationsProvider>,
+    );
+
+    act(() => {
+      FakeEventSource.instances[0].emit(PRESENCE_CHANNEL, { userId: "user-2", online: true });
+    });
+
+    expect(listener).toHaveBeenCalledExactlyOnceWith('{"userId":"user-2","online":true}');
+  });
+
+  it("events that arrive while it is asking bring one more GET at most, not one each (#370)", async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    render(<NotificationsProvider>contenido</NotificationsProvider>);
+    const source = FakeEventSource.instances[0];
+    act(() => {
+      source.emitOpen();
+      // A reconnection replays what was missed right after "open"
+      for (const notificationId of ["8", "9", "10"]) {
+        source.emit("notification", { notificationId, userId: "user-1" });
+      }
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answer(Response.json({ notifications: [], unreadCount: 0 }));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("when two GETs overlap, the older answer does not replace the newer list (#370)", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    render(
+      <NotificationsProvider>
+        <UnreadCount />
+      </NotificationsProvider>,
+    );
+    act(() => {
+      FakeEventSource.instances[0].emitOpen();
+      FakeEventSource.instances[0].emitOpen();
+    });
+    await act(async () => answers[1](Response.json({ notifications: [UNREAD], unreadCount: 1 })));
+    await act(async () => answers[0](Response.json({ notifications: [], unreadCount: 0 })));
+
+    expect(screen.getByText("1")).toBeInTheDocument();
+  });
+
+  it("when two GETs overlap and the newer one fails, the older list is shown (#370)", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    render(
+      <NotificationsProvider>
+        <UnreadCount />
+      </NotificationsProvider>,
+    );
+    act(() => {
+      FakeEventSource.instances[0].emitOpen();
+      FakeEventSource.instances[0].emitOpen();
+    });
+    await act(async () => answers[0](Response.json({ notifications: [UNREAD], unreadCount: 1 })));
+    await act(async () => answers[1](new Response(null, { status: 500 })));
+
+    expect(screen.getByText("1")).toBeInTheDocument();
+  });
+
+  it("does not ask again if that GET already brought them (#370)", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ notifications: [UNREAD], unreadCount: 1 })));
+    render(<NotificationsProvider>contenido</NotificationsProvider>);
+    await act(async () => {
+      FakeEventSource.instances[0].emitOpen();
+      FakeEventSource.instances[0].emit("notification", { notificationId: UNREAD.id, userId: "user-1" });
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);

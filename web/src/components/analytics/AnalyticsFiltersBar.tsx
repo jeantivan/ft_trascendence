@@ -37,15 +37,16 @@ const SESSION_TYPE_FILTER_OPTIONS: ReadonlyArray<SelectOption> = [
   ...SESSION_TYPE_OPTIONS,
 ];
 
-function serializeFiltersKey(filters: AnalyticsFilters): string {
-  const rangePart =
-    filters.mode === "custom"
-      ? `custom-${filters.from}-${filters.to}`
-      : `preset-${filters.weeks}`;
-  return `${rangePart}-${filters.sessionType ?? "all"}`;
+function serializeRangeKey(filters: AnalyticsFilters): string {
+  return filters.mode === "custom"
+    ? `custom-${filters.from}-${filters.to}`
+    : `preset-${filters.weeks}`;
 }
 
-function AnalyticsFiltersForm({
+/**
+ * URL-synced analytics filter bar (date range presets/custom + SessionType + reset).
+ */
+export function AnalyticsFiltersBar({
   orgId,
   athleteId,
   filters,
@@ -53,6 +54,8 @@ function AnalyticsFiltersForm({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
+  const committedRangeKey = serializeRangeKey(filters);
+  const [prevRangeKey, setPrevRangeKey] = useState(committedRangeKey);
   const [periodValue, setPeriodValue] = useState<PeriodSelectValue>(
     filters.mode === "custom"
       ? "custom"
@@ -66,6 +69,18 @@ function AnalyticsFiltersForm({
   );
   const [customError, setCustomError] =
     useState<CustomDateRangeValidationError | null>(null);
+
+  if (committedRangeKey !== prevRangeKey) {
+    setPrevRangeKey(committedRangeKey);
+    setPeriodValue(
+      filters.mode === "custom"
+        ? "custom"
+        : (String(filters.weeks) as PeriodSelectValue),
+    );
+    setFromDraft(filters.mode === "custom" ? filters.from : "");
+    setToDraft(filters.mode === "custom" ? filters.to : "");
+    setCustomError(null);
+  }
 
   const showReset = hasActiveAnalyticsFilters(filters);
   const fromError =
@@ -81,6 +96,7 @@ function AnalyticsFiltersForm({
           athleteId,
           filters: nextFilters,
         }),
+        { scroll: false },
       );
     });
   }
@@ -133,8 +149,16 @@ function AnalyticsFiltersForm({
   }
 
   function handleReset() {
+    const defaults = getDefaultAnalyticsFilters();
+    setPeriodValue(
+      defaults.mode === "custom"
+        ? "custom"
+        : (String(defaults.weeks) as PeriodSelectValue),
+    );
+    setFromDraft("");
+    setToDraft("");
     setCustomError(null);
-    navigateWithFilters(getDefaultAnalyticsFilters());
+    navigateWithFilters(defaults);
   }
 
   return (
@@ -154,7 +178,6 @@ function AnalyticsFiltersForm({
               <Select
                 id="analytics-period-select"
                 value={periodValue}
-                disabled={isPending}
                 options={PERIOD_OPTIONS}
                 onChange={handlePeriodChange}
               />
@@ -169,7 +192,6 @@ function AnalyticsFiltersForm({
               <Select
                 id="analytics-session-type-select"
                 value={filters.sessionType ?? ""}
-                disabled={isPending}
                 options={SESSION_TYPE_FILTER_OPTIONS}
                 onChange={handleSessionTypeChange}
               />
@@ -235,17 +257,5 @@ function AnalyticsFiltersForm({
         </div>
       </form>
     </Card>
-  );
-}
-
-/**
- * URL-synced analytics filter bar (date range presets/custom + SessionType + reset).
- */
-export function AnalyticsFiltersBar(props: AnalyticsFiltersBarProps) {
-  return (
-    <AnalyticsFiltersForm
-      key={serializeFiltersKey(props.filters)}
-      {...props}
-    />
   );
 }

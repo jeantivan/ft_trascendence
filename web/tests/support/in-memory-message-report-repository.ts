@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { MessageReportReason, MessageReportStatus } from "@/generated/prisma/enums";
 import type {
   ClosedReports,
+  CreatedReport,
   CreateReportResult,
   DecideReportsResult,
   MessageReportRepository,
@@ -134,9 +135,11 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
     reporterId: string,
     reason: MessageReportReason,
     now: Date,
+    afterWrite?: (tx: Prisma.TransactionClient, created: CreatedReport) => Promise<void>,
   ): Promise<CreateReportResult> {
     reporterId = normalizeId(reporterId);
-    if (!this.messages.has(messageId)) {
+    const message = this.messages.get(messageId);
+    if (message === undefined || message.deletedAt !== null) {
       return { ok: false, reason: "message-not-found" };
     }
     // Like the unique index (message_id, reporter_id)
@@ -156,6 +159,15 @@ export class InMemoryMessageReportRepository implements MessageReportRepository 
       resolvedAt: null,
       resolvedById: null,
     });
+    if (afterWrite) {
+      try {
+        await afterWrite(NO_TX, { reportId: id });
+      } catch (error) {
+        // Like a rollback: the report just pushed goes away
+        this.reports.pop();
+        throw error;
+      }
+    }
     return { ok: true, reportId: id };
   }
 

@@ -7,6 +7,7 @@ import {
   withdrawRequestAction,
 } from "@/lib/org/actions";
 import { getOwnSessionLogAction, listOwnSessionLogsAction } from "@/lib/training/actions";
+import type { SessionLogExtra } from "@/lib/training/schemas";
 import {
   giveHealthConsentAction,
   purgeHealthDataAction,
@@ -16,6 +17,7 @@ import {
   updatePrivacyAction,
   withdrawHealthConsentAction,
 } from "@/lib/user/actions";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { issueOtp } from "@/lib/gdpr/otp";
 import { PrismaOtpRepository } from "@/lib/gdpr/prisma-otp-repository";
 import { prisma } from "@/lib/prisma";
@@ -38,6 +40,10 @@ vi.mock("@/lib/mail/smtp-mail-sender", () => ({
     if (!mail.smtpConfigured) throw new Error("SMTP is not configured");
     return { send: async (message: { to: string; subject: string; text: string }) => void mail.sent.push(message) };
   },
+}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -95,8 +101,8 @@ const requestFrom = (userId: string) =>
 const statusOf = async (id: string) =>
   (await prisma.membershipRequest.findUniqueOrThrow({ where: { id } })).status;
 
-// One free session with a log for the athlete, in club A
-async function loggedSession(athleteId: string, rpe: number) {
+// One free session with a log for the athlete, in club A. Only a completed one has RPE
+async function loggedSession(athleteId: string, rpe: number | null, extra?: SessionLogExtra) {
   const session = await prisma.trainingSession.create({
     data: {
       orgId: world.clubA.id,
@@ -107,7 +113,14 @@ async function loggedSession(athleteId: string, rpe: number) {
     },
   });
   await prisma.sessionLog.create({
-    data: { sessionId: session.id, athleteId, completed: true, rpe, performedAt: new Date("2026-12-01T09:00:00Z") },
+    data: {
+      sessionId: session.id,
+      athleteId,
+      completed: rpe !== null,
+      rpe,
+      extra,
+      performedAt: new Date("2026-12-01T09:00:00Z"),
+    },
   });
   return session.id;
 }
@@ -306,16 +319,117 @@ describe("Permissions: settings change only the session user", () => {
     expect((await userRow(world.otherAthleteA.id)).healthConsentAt).not.toBeNull();
   });
 
-  it("purgeHealthDataAction erases the RPE of the session user and keeps everyone else's", async () => {
-    const mine = await loggedSession(world.athleteA.id, 6);
-    const theirs = await loggedSession(world.otherAthleteA.id, 9);
+  it("purgeHealthDataAction erases the RPE, heart rate and Feedback of the session user and keeps everyone else's", async () => {
+    const mine = await loggedSession(world.athleteA.id, 6, { avg_heart_rate_bpm: 150, max_heart_rate_bpm: 175 });
+    const mineNotCompleted = await loggedSession(world.athleteA.id, null, {
+      incompletion_reason: "other",
+      avg_heart_rate_bpm: 120,
+    });
+    const theirs = await loggedSession(world.otherAthleteA.id, 9, { avg_heart_rate_bpm: 160 });
+    await prisma.feedback.createMany({
+      data: [world.athleteA, world.otherAthleteA].map((athlete) => ({
+        athleteId: athlete.id,
+        managerId: world.managerA.id,
+        body: "Buen ritmo",
+      })),
+    });
     signInAs(world.athleteA);
 
     expect((await purgeHealthDataAction()).success).toBe(true);
 
-    const logOf = (sessionId: string) => prisma.sessionLog.findFirstOrThrow({ where: { sessionId } });
-    expect((await logOf(mine)).rpe).toBeNull();
-    expect((await logOf(theirs)).rpe).toBe(9);
+    const healthDataOf = (sessionId: string) =>
+      prisma.sessionLog.findFirstOrThrow({ where: { sessionId }, select: { rpe: true, extra: true } });
+    const feedbackCountOf = (athleteId: string) => prisma.feedback.count({ where: { athleteId } });
+    expect(await healthDataOf(mine)).toEqual({ rpe: null, extra: null });
+    // The reason is not health data: it stays
+    expect(await healthDataOf(mineNotCompleted)).toEqual({ rpe: null, extra: { incompletion_reason: "other" } });
+    expect(await feedbackCountOf(world.athleteA.id)).toBe(0);
+    expect(await healthDataOf(theirs)).toEqual({ rpe: 9, extra: { avg_heart_rate_bpm: 160 } });
+    expect(await feedbackCountOf(world.otherAthleteA.id)).toBe(1);
+  });
+
+  // Both sign in with a password. The form also carries the other person's id, which must
+  // count for nothing: the account that changes is the one of the session
+  describe("email and password", () => {
+    const MY_PASSWORD = "my-own-password";
+    const THEIR_PASSWORD = "their-own-password";
+    const credentialsOf = async (id: string) => {
+      const { email, passwordHash } = await userRow(id);
+      return { email, passwordHash };
+    };
+
+    beforeEach(async () => {
+      const setPassword = async (user: { id: string }, password: string) =>
+        prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(password) } });
+      await setPassword(world.athleteA, MY_PASSWORD);
+      await setPassword(world.otherAthleteA, THEIR_PASSWORD);
+    });
+
+    it("updateEmailAction changes only the session user's email, whatever user id the form carries", async () => {
+      const mine = await credentialsOf(world.athleteA.id);
+      const theirs = await credentialsOf(world.otherAthleteA.id);
+      // With the prefix, so destroyWorld still finds the account
+      const email = `${PREFIX}new-email@example.com`;
+      signInAs(world.athleteA);
+
+      const result = await updateEmailAction(
+        null,
+        form({ email, currentPassword: MY_PASSWORD, userId: world.otherAthleteA.id }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(await credentialsOf(world.athleteA.id)).toEqual({ ...mine, email });
+      expect(await credentialsOf(world.otherAthleteA.id)).toEqual(theirs);
+    });
+
+    it("updatePasswordAction changes only the session user's password, whatever user id the form carries", async () => {
+      const mine = await credentialsOf(world.athleteA.id);
+      const theirs = await credentialsOf(world.otherAthleteA.id);
+      const newPassword = "my-new-password";
+      signInAs(world.athleteA);
+
+      const result = await updatePasswordAction(
+        null,
+        form({
+          currentPassword: MY_PASSWORD,
+          newPassword,
+          confirmPassword: newPassword,
+          userId: world.otherAthleteA.id,
+        }),
+      );
+
+      expect(result.success).toBe(true);
+      const { email, passwordHash } = await credentialsOf(world.athleteA.id);
+      expect(email).toBe(mine.email);
+      expect(await verifyPassword(newPassword, passwordHash ?? "")).toBe(true);
+      expect(await credentialsOf(world.otherAthleteA.id)).toEqual(theirs);
+    });
+
+    it.each([
+      [
+        "updateEmailAction",
+        updateEmailAction,
+        { email: `${PREFIX}new-email@example.com` },
+      ],
+      [
+        "updatePasswordAction",
+        updatePasswordAction,
+        { newPassword: "my-new-password", confirmPassword: "my-new-password" },
+      ],
+    ] as const)("%s refuses someone else's id and password, and changes nobody", async (_name, action, fields) => {
+      const mine = await credentialsOf(world.athleteA.id);
+      const theirs = await credentialsOf(world.otherAthleteA.id);
+      signInAs(world.athleteA);
+
+      const result = await action(
+        null,
+        form({ ...fields, currentPassword: THEIR_PASSWORD, userId: world.otherAthleteA.id }),
+      );
+
+      expect(result).toEqual({ success: false, error: "La contraseña actual es incorrecta" });
+      expect(await credentialsOf(world.athleteA.id)).toEqual(mine);
+      expect(await credentialsOf(world.otherAthleteA.id)).toEqual(theirs);
+    });
   });
 });
 

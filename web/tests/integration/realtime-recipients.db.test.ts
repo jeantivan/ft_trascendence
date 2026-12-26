@@ -2,7 +2,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { resolveRecipients } from "@/lib/realtime/recipients";
-import { EVENT_MESSAGE_CREATED_CHANNEL, EVENT_MESSAGE_DELETED_CHANNEL } from "@/lib/realtime/channels";
+import {
+  DM_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_CREATED_CHANNEL,
+  EVENT_MESSAGE_DELETED_CHANNEL,
+} from "@/lib/realtime/channels";
 
 // Recipients are looked up in the database when the event is delivered (ADR 0001),
 // so these tests need a real Postgres (the rules without a query are in
@@ -187,5 +191,88 @@ describe("resolveRecipients for the chat of an Event (#337)", () => {
   it("delivers a chat notice without its club or Event to nobody", async () => {
     const canReceive = await resolveRecipients({ channel: EVENT_MESSAGE_CREATED_CHANNEL, payload: { orgId: CLUB_337 } });
     expect(canReceive(MANAGER_337)).toBe(false);
+  });
+});
+
+// A message of a DM was posted (#155): its participants still in it. Who is no
+// longer a Contact (removedAt) keeps reading the history, but is not told live
+describe("resolveRecipients for a DM (#155)", () => {
+  const DID = (n: string) => `15500000-0000-4000-8000-0000000003${n}`;
+  const ALICE = DID("01");
+  const BOB = DID("02");
+  const REMOVED = DID("03");
+  const BLOCKED_155 = DID("04");
+  const OUTSIDER = DID("05");
+  const USERS_155 = [ALICE, BOB, REMOVED, BLOCKED_155, OUTSIDER];
+  const DM = DID("c1");
+  // REMOVED deleted the Contact; BLOCKED_155 still has an active row
+  const OTHER_DM = DID("c2");
+  const CLUB_155 = DID("a1");
+  const EVENT_155 = DID("e1");
+  const EVENT_CHAT = DID("c3");
+  const dmEvent = (conversationId: string) => ({
+    channel: DM_MESSAGE_CREATED_CHANNEL,
+    payload: { conversationId, messageId: "1" },
+  });
+
+  beforeAll(async () => {
+    await prisma.user.createMany({
+      data: USERS_155.map((id, i) => ({
+        id,
+        email: `rcp155-${i}@example.test`,
+        blockedAt: id === BLOCKED_155 ? new Date("2026-12-01T00:00:00Z") : null,
+      })),
+    });
+    await prisma.conversation.create({
+      data: { id: DM, kind: "dm", participants: { create: [{ userId: ALICE }, { userId: BOB }] } },
+    });
+    await prisma.conversation.create({
+      data: {
+        id: OTHER_DM,
+        kind: "dm",
+        participants: {
+          create: [{ userId: REMOVED, removedAt: new Date("2026-12-02T00:00:00Z") }, { userId: BLOCKED_155 }],
+        },
+      },
+    });
+    // An Event chat where ALICE is an active participant
+    await prisma.organization.create({ data: { id: CLUB_155, name: "Club Rcp 155", timezone: "Europe/Madrid" } });
+    await prisma.event.create({
+      data: {
+        id: EVENT_155,
+        orgId: CLUB_155,
+        title: "Rodaje",
+        location: "Parque",
+        startsAt: new Date("2030-01-02T10:00:00Z"),
+        conversation: { create: { id: EVENT_CHAT, kind: "event", participants: { create: [{ userId: ALICE }] } } },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.organization.deleteMany({ where: { id: CLUB_155 } });
+    await prisma.conversation.deleteMany({ where: { id: { in: [DM, OTHER_DM] } } });
+    await prisma.user.deleteMany({ where: { id: { in: USERS_155 } } });
+  });
+
+  it("delivers a DM notice to its two participants", async () => {
+    const canReceive = await resolveRecipients(dmEvent(DM));
+    expect(canReceive(ALICE)).toBe(true);
+    expect(canReceive(BOB)).toBe(true);
+  });
+
+  it("does not deliver it to who is no longer a Contact, a blocked account or someone outside the DM", async () => {
+    const inDm = await resolveRecipients(dmEvent(DM));
+    expect(inDm(OUTSIDER)).toBe(false);
+    const inOtherDm = await resolveRecipients(dmEvent(OTHER_DM));
+    expect(inOtherDm(REMOVED)).toBe(false);
+    expect(inOtherDm(BLOCKED_155)).toBe(false);
+  });
+
+  it("delivers a DM notice with an Event chat id or without a conversation to nobody", async () => {
+    const eventChat = await resolveRecipients(dmEvent(EVENT_CHAT));
+    expect(eventChat(ALICE)).toBe(false);
+    const noConversation = await resolveRecipients({ channel: DM_MESSAGE_CREATED_CHANNEL, payload: { messageId: "1" } });
+    expect(noConversation(ALICE)).toBe(false);
   });
 });

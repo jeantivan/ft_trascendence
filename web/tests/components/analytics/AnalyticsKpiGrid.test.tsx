@@ -89,8 +89,10 @@ describe("VolumeAlertBanner", () => {
     const alert = screen.getByRole("status");
     expect(alert).toHaveClass("border-volume-alert");
     expect(alert).toHaveTextContent("Volume Alert · +10,1% vs. semana anterior");
+    expect(alert).toHaveTextContent("volumen semanal total de kilómetros");
     expect(alert).toHaveTextContent("22 km");
     expect(alert).toHaveTextContent("20 km");
+    expect(alert).toHaveTextContent("la semana pasada");
     expect(alert).toHaveTextContent("progresiva");
   });
 
@@ -113,7 +115,7 @@ describe("VolumeAlertBanner", () => {
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent("Volume Alert · +22,5% vs. semana anterior");
     expect(alert).toHaveTextContent(
-      "El volumen semanal completado de Elena ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de Elena ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 
@@ -129,7 +131,7 @@ describe("VolumeAlertBanner", () => {
 
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent(
-      "El volumen semanal completado de este atleta ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de este atleta ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 });
@@ -147,6 +149,7 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Volumen semanal")).toBeInTheDocument();
     expect(screen.getByText("24,5 km")).toBeInTheDocument();
     expect(screen.getByText("Semana anterior: 20 km")).toBeInTheDocument();
+    expect(screen.getByText("Total periodo: 44,5 km")).toBeInTheDocument();
 
     expect(screen.getByText("Variación semanal")).toBeInTheDocument();
     expect(screen.getByText("+22,5%")).toBeInTheDocument();
@@ -156,8 +159,8 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Sesiones completadas")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
     expect(screen.getByText("Esta semana")).toBeInTheDocument();
+    expect(screen.getByText("Total 6 sem.: 7 sesiones")).toBeInTheDocument();
     expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
-    expect(screen.queryByText(/Total periodo:/)).toBeNull();
 
     expect(screen.getByText("RPE medio")).toBeInTheDocument();
     const rpeBadge = screen.getByLabelText("RPE 7");
@@ -318,8 +321,8 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Total periodo: 14 km")).toBeInTheDocument();
     expect(screen.getByText("Rango de 1 semana")).toBeInTheDocument();
     expect(screen.getByText("En la última semana")).toBeInTheDocument();
+    expect(screen.getByText("Total 1 sem.: 2 sesiones")).toBeInTheDocument();
     expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
-    expect(screen.queryByText("Total periodo: 2")).toBeNull();
     expect(screen.getByText("Sin RPE registrado esa semana")).toBeInTheDocument();
   });
 });

@@ -433,6 +433,31 @@ describe("computeWeeklyEvolution", () => {
     ]);
   });
 
+  it("never triggers volumeAlertTriggered when filtering by sessionType while keeping deltaPercent", () => {
+    const filteredSpike = computeWeeklyEvolution({
+      referenceDate,
+      timezone,
+      includeRpe: false,
+      sessionType: SessionType.intervalos,
+      logs: [
+        // Previous week (2026-10-26): 10 km total (5 tirada_larga + 2 intervalos + 3 rodaje)
+        { performedAt: new Date("2026-10-27T10:00:00.000Z"), completed: true, distanceM: 5000, sessionType: SessionType.tirada_larga },
+        { performedAt: new Date("2026-10-28T10:00:00.000Z"), completed: true, distanceM: 2000, sessionType: SessionType.intervalos },
+        { performedAt: new Date("2026-10-29T10:00:00.000Z"), completed: true, distanceM: 3000, sessionType: SessionType.rodaje },
+        // Current week (2026-11-02): 9 km total (6 tirada_larga + 3 intervalos) -> intervalos +50%
+        { performedAt: new Date("2026-11-03T10:00:00.000Z"), completed: true, distanceM: 6000, sessionType: SessionType.tirada_larga },
+        { performedAt: new Date("2026-11-04T10:00:00.000Z"), completed: true, distanceM: 3000, sessionType: SessionType.intervalos },
+      ],
+    });
+
+    expect(filteredSpike.volumeTrend).toEqual({
+      currentWeekMeters: 3000,
+      previousWeekMeters: 2000,
+      deltaPercent: 50,
+      volumeAlertTriggered: false,
+    });
+  });
+
   it("excludes completed:false from volume, completed count, pace, and averageRpe, and ignores non-positive or null distances", () => {
     const result = computeWeeklyEvolution({
       referenceDate,

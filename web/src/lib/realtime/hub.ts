@@ -5,9 +5,10 @@
 
 import {EventEmitter} from "node:events";
 
-// payload carries only ids (ADR 0001): clients fetch the content from an endpoint
+// payload carries only ids (ADR 0001), plus the number of attendees (#336) and whether
+// someone is online (#370): clients fetch the content from an endpoint
 // that checks permissions. Never put RPE or Feedback here.
-export type RealtimeEvent = {channel: string, payload: Record<string, string | number> };
+export type RealtimeEvent = {channel: string, payload: Record<string, string | number | boolean> };
 // Whether a user may get the event, already looked up for this one event (recipients.ts)
 export type CanReceive = (userId: string) => boolean;
 const EVENT_NAME = "event";
