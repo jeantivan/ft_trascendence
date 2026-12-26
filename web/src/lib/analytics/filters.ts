@@ -17,6 +17,10 @@ export const analyticsPresetWeeksSchema = z.union([
 
 export const analyticsSessionTypeSchema = z.enum(SessionType);
 
+export const ANALYTICS_EXPORT_FORMATS = ["csv", "json"] as const;
+export type AnalyticsExportFormat = (typeof ANALYTICS_EXPORT_FORMATS)[number];
+export const analyticsExportFormatSchema = z.enum(ANALYTICS_EXPORT_FORMATS);
+
 export type AnalyticsDateRangeFilter =
   | { mode: "preset"; weeks: AnalyticsPresetWeeks }
   | { mode: "custom"; from: string; to: string };
@@ -155,7 +159,7 @@ type ParsedParamResult<T> =
   | { status: "valid"; value: T }
   | { status: "invalid"; error: string };
 
-function inspectRawParam(
+export function inspectRawParam(
   rawValue: string | string[] | undefined,
 ): InspectedParam {
   if (rawValue === undefined) {
@@ -171,7 +175,7 @@ function inspectRawParam(
   return { status: "present", value: normalized };
 }
 
-function formatInvalidParamError(
+export function formatInvalidParamError(
   name: string,
   reason: "duplicate" | "empty",
 ): string {
@@ -377,6 +381,34 @@ export function hasActiveAnalyticsFilters(filters: AnalyticsFilters): boolean {
   );
 }
 
+function encodeQueryParams(params: ReadonlyArray<[string, string]>): string {
+  return params
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
+    )
+    .join("&");
+}
+
+function appendAnalyticsFilterParams(
+  params: Array<[string, string]>,
+  filters: AnalyticsFilters | undefined,
+  includeDefaultWeeks: boolean,
+): void {
+  if (filters?.mode === "custom") {
+    params.push(["from", filters.from]);
+    params.push(["to", filters.to]);
+  } else if (
+    filters?.mode === "preset" &&
+    (includeDefaultWeeks || filters.weeks !== DEFAULT_ANALYTICS_WEEKS)
+  ) {
+    params.push(["weeks", String(filters.weeks)]);
+  }
+  if (filters?.sessionType !== undefined) {
+    params.push(["sessionType", filters.sessionType]);
+  }
+}
+
 export function buildDashboardHref(options: {
   orgId?: string;
   athleteId?: string;
@@ -390,29 +422,30 @@ export function buildDashboardHref(options: {
   if (options.athleteId !== undefined) {
     params.push(["athleteId", options.athleteId]);
   }
-  if (options.filters?.mode === "custom") {
-    params.push(["from", options.filters.from]);
-    params.push(["to", options.filters.to]);
-  } else if (
-    options.filters?.mode === "preset" &&
-    options.filters.weeks !== DEFAULT_ANALYTICS_WEEKS
-  ) {
-    params.push(["weeks", String(options.filters.weeks)]);
-  }
-  if (options.filters?.sessionType !== undefined) {
-    params.push(["sessionType", options.filters.sessionType]);
-  }
+  appendAnalyticsFilterParams(params, options.filters, false);
 
   if (params.length === 0) {
     return "/dashboard";
   }
 
-  const query = params
-    .map(
-      ([key, value]) =>
-        `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
-    )
-    .join("&");
+  return `/dashboard?${encodeQueryParams(params)}`;
+}
 
-  return `/dashboard?${query}`;
+export function buildAnalyticsExportHref(options: {
+  orgId: string;
+  format: AnalyticsExportFormat;
+  athleteId?: string;
+  filters?: AnalyticsFilters;
+}): string {
+  const params: Array<[string, string]> = [
+    ["orgId", options.orgId],
+    ["format", options.format],
+  ];
+
+  if (options.athleteId !== undefined) {
+    params.push(["athleteId", options.athleteId]);
+  }
+  appendAnalyticsFilterParams(params, options.filters, true);
+
+  return `/api/analytics/export?${encodeQueryParams(params)}`;
 }

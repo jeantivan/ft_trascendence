@@ -1,10 +1,12 @@
 import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
+import { ExportAnalyticsButton } from "@/components/analytics/ExportAnalyticsButton";
 import type { AnalyticsViewerRole } from "@/components/analytics/format";
 import { SessionTypeDistributionChart } from "@/components/analytics/SessionTypeDistributionChart";
 import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
 import { WeeklyPaceRpeChart } from "@/components/analytics/WeeklyPaceRpeChart";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
+import { Card } from "@/components/ui/Card";
 import type { AnalyticsDashboardTarget } from "@/lib/analytics/filters";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 
@@ -67,6 +69,28 @@ export function AnalyticsDashboardBody({
         weeks={evolution.weeks}
         hasHealthConsent={hasHealthConsent}
       />
+      <Card
+        as="section"
+        aria-labelledby="analytics-export-heading"
+        className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <h2
+            id="analytics-export-heading"
+            className="font-heading text-headline-sm text-text-primary"
+          >
+            Exportar métricas
+          </h2>
+          <p className="mt-1 text-body-sm text-text-secondary">
+            Descarga las métricas del periodo y filtros activos en CSV o JSON.
+          </p>
+        </div>
+        <ExportAnalyticsButton
+          orgId={orgId}
+          athleteId={athleteId}
+          filters={filters}
+        />
+      </Card>
     </>
   );
 }
