@@ -8,8 +8,10 @@ import type { WeeklyEvolution, WeeklyEvolutionPoint } from "@/lib/analytics/week
 function makePoint(overrides: Partial<WeeklyEvolutionPoint> = {}): WeeklyEvolutionPoint {
   return {
     weekStart: "2026-11-02",
+    isCurrentWeek: false,
     volumeMeters: 0,
     completedSessionsCount: 0,
+    averagePaceSecondsPerKm: null,
     averageRpe: null,
     ...overrides,
   };
@@ -18,14 +20,18 @@ function makePoint(overrides: Partial<WeeklyEvolutionPoint> = {}): WeeklyEvoluti
 function makeEvolution(overrides: Partial<WeeklyEvolution> = {}): WeeklyEvolution {
   const currentWeek = makePoint({
     weekStart: "2026-11-02",
+    isCurrentWeek: true,
     volumeMeters: 24500,
     completedSessionsCount: 4,
+    averagePaceSecondsPerKm: 290,
     averageRpe: 6.8,
   });
   const previousWeek = makePoint({
     weekStart: "2026-10-26",
+    isCurrentWeek: false,
     volumeMeters: 20000,
     completedSessionsCount: 3,
+    averagePaceSecondsPerKm: 300,
     averageRpe: 6,
   });
 
@@ -46,6 +52,13 @@ function makeEvolution(overrides: Partial<WeeklyEvolution> = {}): WeeklyEvolutio
       deltaPercent: 22.5,
       volumeAlertTriggered: true,
     },
+    summary: {
+      totalVolumeMeters: 44500,
+      totalCompletedSessions: 7,
+      averagePaceSecondsPerKm: 295,
+      averageRpe: 6.4,
+    },
+    bySessionType: [],
     ...overrides,
   };
 }
@@ -76,8 +89,10 @@ describe("VolumeAlertBanner", () => {
     const alert = screen.getByRole("status");
     expect(alert).toHaveClass("border-volume-alert");
     expect(alert).toHaveTextContent("Volume Alert · +10,1% vs. semana anterior");
+    expect(alert).toHaveTextContent("volumen semanal total de kilómetros");
     expect(alert).toHaveTextContent("22 km");
     expect(alert).toHaveTextContent("20 km");
+    expect(alert).toHaveTextContent("la semana pasada");
     expect(alert).toHaveTextContent("progresiva");
   });
 
@@ -100,7 +115,7 @@ describe("VolumeAlertBanner", () => {
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent("Volume Alert · +22,5% vs. semana anterior");
     expect(alert).toHaveTextContent(
-      "El volumen semanal completado de Elena ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de Elena ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 
@@ -116,7 +131,7 @@ describe("VolumeAlertBanner", () => {
 
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent(
-      "El volumen semanal completado de este atleta ha subido a 24,5 km frente a 20 km la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de este atleta ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 });
@@ -134,6 +149,7 @@ describe("AnalyticsKpiGrid", () => {
     expect(screen.getByText("Volumen semanal")).toBeInTheDocument();
     expect(screen.getByText("24,5 km")).toBeInTheDocument();
     expect(screen.getByText("Semana anterior: 20 km")).toBeInTheDocument();
+    expect(screen.getByText("Total periodo: 44,5 km")).toBeInTheDocument();
 
     expect(screen.getByText("Variación semanal")).toBeInTheDocument();
     expect(screen.getByText("+22,5%")).toBeInTheDocument();
@@ -142,7 +158,9 @@ describe("AnalyticsKpiGrid", () => {
 
     expect(screen.getByText("Sesiones completadas")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
-    expect(screen.getByText("Media 6 sem.: 3,5 ses./sem.")).toBeInTheDocument();
+    expect(screen.getByText("Esta semana")).toBeInTheDocument();
+    expect(screen.getByText("Total 6 sem.: 7 sesiones")).toBeInTheDocument();
+    expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
 
     expect(screen.getByText("RPE medio")).toBeInTheDocument();
     const rpeBadge = screen.getByLabelText("RPE 7");
@@ -201,6 +219,7 @@ describe("AnalyticsKpiGrid", () => {
   it("renders em dash when health consent is true and averageRpe is null", () => {
     const currentWeek = makePoint({
       weekStart: "2026-11-02",
+      isCurrentWeek: true,
       volumeMeters: 15000,
       completedSessionsCount: 2,
       averageRpe: null,
@@ -265,5 +284,45 @@ describe("AnalyticsKpiGrid", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Gestionar en Ajustes" })).toBeNull();
+  });
+
+  it("adapts labels for historical custom ranges and 1-week ranges safely", () => {
+    const singleWeek = makePoint({
+      weekStart: "2026-09-07",
+      isCurrentWeek: false,
+      volumeMeters: 14000,
+      completedSessionsCount: 2,
+      averageRpe: null,
+    });
+    const singleEvolution = makeEvolution({
+      weeks: [singleWeek],
+      currentWeek: singleWeek,
+      weeklyFrequency: 2,
+      volumeTrend: {
+        currentWeekMeters: 14000,
+        previousWeekMeters: 0,
+        deltaPercent: null,
+        volumeAlertTriggered: false,
+      },
+      summary: {
+        totalVolumeMeters: 14000,
+        totalCompletedSessions: 2,
+        averagePaceSecondsPerKm: 300,
+        averageRpe: null,
+      },
+    });
+
+    render(<AnalyticsKpiGrid evolution={singleEvolution} hasHealthConsent={true} />);
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Indicadores del periodo seleccionado" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Volumen última semana")).toBeInTheDocument();
+    expect(screen.getByText("Total periodo: 14 km")).toBeInTheDocument();
+    expect(screen.getByText("Rango de 1 semana")).toBeInTheDocument();
+    expect(screen.getByText("En la última semana")).toBeInTheDocument();
+    expect(screen.getByText("Total 1 sem.: 2 sesiones")).toBeInTheDocument();
+    expect(screen.queryByText(/Media \d+ sem\./)).toBeNull();
+    expect(screen.getByText("Sin RPE registrado esa semana")).toBeInTheDocument();
   });
 });

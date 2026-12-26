@@ -1,7 +1,14 @@
 import "server-only";
 import { forbidden, notFound } from "next/navigation";
-import type { MembershipRole, PrismaClient } from "@/generated/prisma/client";
+import type { MembershipRole, PrismaClient, SessionType } from "@/generated/prisma/client";
 import { formatMemberLabel } from "@/components/club/member-label";
+import {
+  type AnalyticsDateRangeFilter,
+  type AnalyticsFilters,
+  extractAnalyticsDateRange,
+  getDefaultAnalyticsFilters,
+  parseDashboardAnalyticsFilters,
+} from "@/lib/analytics/filters";
 import {
   getAthleteWeeklyEvolution as realGetAthleteWeeklyEvolution,
   type WeeklyEvolution,
@@ -66,21 +73,30 @@ export type DashboardPageData =
       status: "athlete";
       clubs: DashboardClubOption[];
       activeClub: DashboardClubOption;
+      filters: AnalyticsFilters;
+      filterError: string | null;
     } & AthleteDashboardMetrics)
   | ({
       status: "manager";
       clubs: DashboardClubOption[];
       activeClub: DashboardClubOption;
+      filters: AnalyticsFilters;
+      filterError: string | null;
     } & ManagerDashboardMetrics);
 
 export type DashboardPageParams = {
   orgId?: string | string[];
   athleteId?: string | string[];
+  weeks?: string | string[];
+  from?: string | string[];
+  to?: string | string[];
+  sessionType?: string | string[];
   referenceDate?: Date;
 };
 
 export type ClubDashboardMetricsOptions = {
   athleteId?: string | string[];
+  filters?: AnalyticsFilters;
   referenceDate?: Date;
 };
 
@@ -129,14 +145,25 @@ function toAthleteOption(user: {
   };
 }
 
+function toEvolutionFilterArgs(filters: AnalyticsFilters): {
+  range: AnalyticsDateRangeFilter;
+  sessionType?: SessionType;
+} {
+  const range = extractAnalyticsDateRange(filters);
+  return filters.sessionType !== undefined
+    ? { range, sessionType: filters.sessionType }
+    : { range };
+}
+
 async function loadAthleteDashboardMetrics(params: {
   orgId: string;
   userId: string;
   athleteIdParam?: string | string[];
+  filters: AnalyticsFilters;
   referenceDate?: Date;
   resolvedDeps: ResolvedDeps;
 }): Promise<AthleteDashboardMetrics> {
-  const { orgId, userId, athleteIdParam, referenceDate, resolvedDeps } = params;
+  const { orgId, userId, athleteIdParam, filters, referenceDate, resolvedDeps } = params;
   const { db, getAthleteWeeklyEvolutionFn } = resolvedDeps;
   const normalizedOrgId = normalizeId(orgId);
   const requestedAthleteId = firstSearchParam(athleteIdParam);
@@ -160,6 +187,7 @@ async function loadAthleteDashboardMetrics(params: {
     orgId: normalizedOrgId,
     referenceDate,
     includeRpe: hasHealthConsent,
+    ...toEvolutionFilterArgs(filters),
     db,
   });
 
@@ -176,10 +204,11 @@ async function loadManagerDashboardMetrics(params: {
   orgId: string;
   managerId: string;
   athleteIdParam?: string | string[];
+  filters: AnalyticsFilters;
   referenceDate?: Date;
   resolvedDeps: ResolvedDeps;
 }): Promise<ManagerDashboardMetrics> {
-  const { orgId, managerId, athleteIdParam, referenceDate, resolvedDeps } = params;
+  const { orgId, managerId, athleteIdParam, filters, referenceDate, resolvedDeps } = params;
   const { db, recordAuditFn, getAthleteWeeklyEvolutionFn } = resolvedDeps;
   const normalizedOrgId = normalizeId(orgId);
   const requestedAthleteId = firstSearchParam(athleteIdParam);
@@ -260,6 +289,7 @@ async function loadManagerDashboardMetrics(params: {
         orgId: normalizedOrgId,
         referenceDate,
         includeRpe: hasHealthConsent,
+        ...toEvolutionFilterArgs(filters),
         db: tx,
       });
 
@@ -302,16 +332,18 @@ async function loadRoleDashboardMetrics(params: {
   userId: string;
   role: OrgRole;
   athleteIdParam?: string | string[];
+  filters: AnalyticsFilters;
   referenceDate?: Date;
   resolvedDeps: ResolvedDeps;
 }): Promise<ClubDashboardMetrics> {
-  const { orgId, userId, role, athleteIdParam, referenceDate, resolvedDeps } = params;
+  const { orgId, userId, role, athleteIdParam, filters, referenceDate, resolvedDeps } = params;
 
   if (role === "athlete") {
     return loadAthleteDashboardMetrics({
       orgId,
       userId,
       athleteIdParam,
+      filters,
       referenceDate,
       resolvedDeps,
     });
@@ -322,6 +354,7 @@ async function loadRoleDashboardMetrics(params: {
       orgId,
       managerId: userId,
       athleteIdParam,
+      filters,
       referenceDate,
       resolvedDeps,
     });
@@ -331,7 +364,7 @@ async function loadRoleDashboardMetrics(params: {
 }
 
 /**
- * Loads `/dashboard` SSR data authorized by real DB role and records Manager RPE reads in AuditLog (#364).
+ * Loads `/dashboard` SSR data authorized by real DB role and records Manager RPE reads in AuditLog (#364, #439).
  */
 export async function getDashboardPageData(
   params?: DashboardPageParams,
@@ -383,11 +416,19 @@ export async function getDashboardPageData(
     notFound();
   }
 
+  const parsedFilters = parseDashboardAnalyticsFilters({
+    weeks: params?.weeks,
+    from: params?.from,
+    to: params?.to,
+    sessionType: params?.sessionType,
+  });
+
   const metrics = await loadRoleDashboardMetrics({
     orgId: activeClub.id,
     userId: checked.user.id,
     role: checked.role,
     athleteIdParam: params?.athleteId,
+    filters: parsedFilters.filters,
     referenceDate: params?.referenceDate,
     resolvedDeps,
   });
@@ -397,6 +438,8 @@ export async function getDashboardPageData(
       status: "athlete",
       clubs,
       activeClub,
+      filters: parsedFilters.filters,
+      filterError: parsedFilters.invalidParamsMessage,
       ...metrics,
     };
   }
@@ -405,12 +448,14 @@ export async function getDashboardPageData(
     status: "manager",
     clubs,
     activeClub,
+    filters: parsedFilters.filters,
+    filterError: parsedFilters.invalidParamsMessage,
     ...metrics,
   };
 }
 
 /**
- * Loads protected club analytics metrics for a specific club (`orgId`) after verifying real DB role (#364).
+ * Loads protected club analytics metrics for a specific club (`orgId`) after verifying real DB role (#364, #439).
  */
 export async function getClubDashboardMetrics(
   orgId: string,
@@ -436,6 +481,7 @@ export async function getClubDashboardMetrics(
     userId: user.id,
     role,
     athleteIdParam: options?.athleteId,
+    filters: options?.filters ?? getDefaultAnalyticsFilters(),
     referenceDate: options?.referenceDate,
     resolvedDeps,
   });

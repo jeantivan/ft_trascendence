@@ -1,11 +1,14 @@
 import { AnalyticsKpiGrid } from "@/components/analytics/AnalyticsKpiGrid";
 import type { AnalyticsViewerRole } from "@/components/analytics/format";
+import { SessionTypeDistributionChart } from "@/components/analytics/SessionTypeDistributionChart";
 import { VolumeAlertBanner } from "@/components/analytics/VolumeAlertBanner";
 import { WeeklyEvolutionTable } from "@/components/analytics/WeeklyEvolutionTable";
+import { WeeklyPaceRpeChart } from "@/components/analytics/WeeklyPaceRpeChart";
 import { WeeklyVolumeChart } from "@/components/analytics/WeeklyVolumeChart";
+import type { AnalyticsDashboardTarget } from "@/lib/analytics/filters";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 
-export interface AnalyticsDashboardBodyProps {
+export interface AnalyticsDashboardBodyProps extends AnalyticsDashboardTarget {
   evolution: WeeklyEvolution;
   hasHealthConsent: boolean;
   viewerRole?: AnalyticsViewerRole;
@@ -13,12 +16,15 @@ export interface AnalyticsDashboardBodyProps {
 }
 
 /**
- * Shared 6-week analytics stack (Volume Alert, KPI grid, bar chart, weekly table)
- * reused across Athlete and Manager `/dashboard` views.
+ * Shared analytics stack (Volume Alert, KPI grid, bar chart, pace/RPE line chart,
+ * SessionType donut chart, and weekly table) reused across Athlete and Manager `/dashboard` views.
  */
 export function AnalyticsDashboardBody({
   evolution,
   hasHealthConsent,
+  orgId,
+  athleteId,
+  filters,
   viewerRole = "athlete",
   athleteLabel,
 }: AnalyticsDashboardBodyProps) {
@@ -34,11 +40,33 @@ export function AnalyticsDashboardBody({
         hasHealthConsent={hasHealthConsent}
         viewerRole={viewerRole}
       />
-      <WeeklyVolumeChart
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7">
+          <WeeklyVolumeChart
+            weeks={evolution.weeks}
+            volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
+            hasHealthConsent={hasHealthConsent}
+            filters={filters}
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-5">
+          <SessionTypeDistributionChart
+            bySessionType={evolution.bySessionType}
+            orgId={orgId}
+            athleteId={athleteId}
+            filters={filters}
+          />
+        </div>
+      </div>
+      <WeeklyPaceRpeChart
         weeks={evolution.weeks}
-        volumeAlertTriggered={evolution.volumeTrend.volumeAlertTriggered}
+        hasHealthConsent={hasHealthConsent}
+        viewerRole={viewerRole}
       />
-      <WeeklyEvolutionTable weeks={evolution.weeks} hasHealthConsent={hasHealthConsent} />
+      <WeeklyEvolutionTable
+        weeks={evolution.weeks}
+        hasHealthConsent={hasHealthConsent}
+      />
     </>
   );
 }

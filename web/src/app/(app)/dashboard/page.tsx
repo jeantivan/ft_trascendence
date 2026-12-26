@@ -10,6 +10,10 @@ interface DashboardPageProps {
   searchParams?: Promise<{
     orgId?: string | string[];
     athleteId?: string | string[];
+    weeks?: string | string[];
+    from?: string | string[];
+    to?: string | string[];
+    sessionType?: string | string[];
   }>;
 }
 
@@ -18,6 +22,10 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const data = await getDashboardPageData({
     orgId: resolvedParams?.orgId,
     athleteId: resolvedParams?.athleteId,
+    weeks: resolvedParams?.weeks,
+    from: resolvedParams?.from,
+    to: resolvedParams?.to,
+    sessionType: resolvedParams?.sessionType,
   });
 
   switch (data.status) {
@@ -32,6 +40,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           activeClub={data.activeClub}
           hasHealthConsent={data.hasHealthConsent}
           evolution={data.evolution}
+          filters={data.filters}
+          filterError={data.filterError}
         />
       );
     case "manager":
@@ -43,6 +53,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           selectedAthlete={data.selectedAthlete}
           hasHealthConsent={data.hasHealthConsent}
           evolution={data.evolution}
+          filters={data.filters}
+          filterError={data.filterError}
         />
       );
   }

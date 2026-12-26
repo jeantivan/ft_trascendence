@@ -5,18 +5,24 @@ import { useRouter } from "next/navigation";
 import { FormField } from "@/components/ui/FormField";
 import { Select } from "@/components/ui/Select";
 import type { DashboardAthleteOption } from "@/lib/analytics/dashboard-queries";
+import { type AnalyticsFilters, buildDashboardHref } from "@/lib/analytics/filters";
 
 export interface AthleteSelectorProps {
   orgId: string;
   athletes: readonly DashboardAthleteOption[];
   selectedAthleteId: string;
+  filters?: AnalyticsFilters;
 }
 
 /**
- * Builds the Manager dashboard URL preserving both the active club and selected athlete.
+ * Builds the Manager dashboard URL preserving the active club, selected athlete, and analytics filters.
  */
-export function buildManagerDashboardHref(orgId: string, athleteId: string): string {
-  return `/dashboard?orgId=${encodeURIComponent(orgId)}&athleteId=${encodeURIComponent(athleteId)}`;
+export function buildManagerDashboardHref(
+  orgId: string,
+  athleteId: string,
+  filters?: AnalyticsFilters,
+): string {
+  return buildDashboardHref({ orgId, athleteId, filters });
 }
 
 /**
@@ -26,6 +32,7 @@ export function AthleteSelector({
   orgId,
   athletes,
   selectedAthleteId,
+  filters,
 }: AthleteSelectorProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -37,7 +44,7 @@ export function AthleteSelector({
     }
 
     startTransition(() => {
-      router.push(buildManagerDashboardHref(orgId, nextAthleteId));
+      router.push(buildManagerDashboardHref(orgId, nextAthleteId, filters));
     });
   }
 

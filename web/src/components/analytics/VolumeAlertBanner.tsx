@@ -17,15 +17,15 @@ const VOLUME_ALERT_COPY: Record<
   }
 > = {
   athlete: {
-    intro: () => "Tu volumen semanal completado ha subido a ",
+    intro: () => "Tu volumen semanal total de kilómetros ha subido a ",
     recommendation:
-      " la semana anterior. Aumenta el kilometraje de forma progresiva para cuidar tu recuperación.",
+      " la semana pasada (más de un 10 % sobre el total semanal). Aumenta el kilometraje de forma progresiva para cuidar tu recuperación.",
   },
   manager: {
     intro: (athleteLabel) =>
-      `El volumen semanal completado ${athleteLabel ? `de ${athleteLabel} ` : "de este atleta "}ha subido a `,
+      `El volumen semanal total de kilómetros ${athleteLabel ? `de ${athleteLabel} ` : "de este atleta "}ha subido a `,
     recommendation:
-      " la semana anterior. Conviene revisar la progresión de carga para cuidar su recuperación.",
+      " la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
   },
 };
 

@@ -1,6 +1,8 @@
+import type { AnalyticsFilters } from "@/lib/analytics/filters";
 import { addCalendarDays, type CalendarDay } from "@/lib/time/club-time";
 import type { WeeklyEvolution } from "@/lib/analytics/weekly-evolution";
 import type { RpeValue } from "@/lib/training/rpe";
+import { formatSecondsPerKmToPace, MAX_PACE_SECONDS } from "@/lib/training/units";
 
 const ES_NUMBER_FORMAT_OPTIONS: Intl.NumberFormatOptions = {
   maximumFractionDigits: 1,
@@ -23,6 +25,18 @@ function parseCalendarDay(isoDate: string): CalendarDay {
 
 function formatCalendarDayShort(day: CalendarDay): string {
   return SHORT_DATE_FORMAT.format(new Date(Date.UTC(day.year, day.month - 1, day.day)));
+}
+
+function calendarDayMonday(day: CalendarDay): CalendarDay {
+  const utcDay = new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay();
+  const daysFromMonday = utcDay === 0 ? 6 : utcDay - 1;
+  return addCalendarDays(day, -daysFromMonday);
+}
+
+function formatAlignedCustomWeekRange(from: string, to: string): string {
+  const startMonday = calendarDayMonday(parseCalendarDay(from));
+  const endSunday = addCalendarDays(calendarDayMonday(parseCalendarDay(to)), 6);
+  return `${formatCalendarDayShort(startMonday)} – ${formatCalendarDayShort(endSunday)}`;
 }
 
 /**
@@ -100,12 +114,59 @@ export function formatWeekRangeLabel(weekStart: string): string {
 }
 
 /**
+ * Formats an average pace in seconds/km as "m:ss /km" or "—" when unavailable.
+ */
+export function formatPaceOrDash(secondsPerKm: number | null): string {
+  if (secondsPerKm === null) return "—";
+  const rounded = Math.round(secondsPerKm);
+  if (!Number.isFinite(rounded) || rounded < 1 || rounded > MAX_PACE_SECONDS) {
+    return "—";
+  }
+  return `${formatSecondsPerKmToPace(rounded)} /km`;
+}
+
+/**
+ * Formats a pace Y-axis tick safely for Recharts auto-generated ticks.
+ */
+export function formatPaceAxisTick(secondsPerKm: number): string {
+  const rounded = Math.round(secondsPerKm);
+  if (!Number.isFinite(rounded) || rounded < 1 || rounded > MAX_PACE_SECONDS) {
+    return "";
+  }
+  return `${formatSecondsPerKmToPace(rounded)} /km`;
+}
+
+/**
+ * Formats the active analytics date range filter as a concise subtitle label.
+ */
+export function formatAnalyticsPeriodLabel(filters: AnalyticsFilters): string {
+  if (filters.mode === "custom") {
+    return formatAlignedCustomWeekRange(filters.from, filters.to);
+  }
+  return `Últimas ${filters.weeks} semanas`;
+}
+
+/**
+ * Formats the WeeklyVolumeChart heading dynamically while preserving the 6-week default.
+ */
+export function formatVolumeChartHeading(
+  weeksCount: number,
+  filters?: AnalyticsFilters,
+): string {
+  if (filters?.mode === "custom") {
+    return `Evolución de volumen (${formatAlignedCustomWeekRange(filters.from, filters.to)})`;
+  }
+  const count = filters?.weeks ?? weeksCount;
+  return `Evolución de volumen (${count} ${count === 1 ? "semana" : "semanas"})`;
+}
+
+/**
  * Viewer role for analytics copy variations inside `/dashboard`.
  */
 export type AnalyticsViewerRole = "athlete" | "manager";
 
 /**
- * Returns true if any week in the 6-week evolution has completed sessions, volume, or RPE.
+ * Returns true if any week in the evolution has completed sessions, volume, or RPE.
  */
 export function hasEvolutionActivity(evolution: WeeklyEvolution): boolean {
   return evolution.weeks.some(
