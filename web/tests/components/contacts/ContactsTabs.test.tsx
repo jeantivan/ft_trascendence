@@ -68,8 +68,28 @@ describe("ContactsTabs online status (#371)", () => {
     expect(within(row("Carla")).queryByText("En línea")).not.toBeInTheDocument();
   });
 
+  // Back button: Next.js shows the page it kept, with an old onlineIds (#466)
+  it("asks the server again on mount", () => {
+    renderWithNotifications(<ContactsTabs {...data([])} />);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  // A change between the server's answer and the opening of the stream reaches nobody (#466)
+  it("asks the server again when the stream first opens", () => {
+    renderWithNotifications(<ContactsTabs {...data([])} />);
+    refresh.mockClear();
+
+    act(() => {
+      FakeEventSource.instances[0].emitOpen();
+    });
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("asks the server again on resync", () => {
     renderWithNotifications(<ContactsTabs {...data([])} />);
+    refresh.mockClear();
 
     act(() => {
       FakeEventSource.instances[0].emit("resync", undefined);

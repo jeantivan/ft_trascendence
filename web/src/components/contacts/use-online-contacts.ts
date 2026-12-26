@@ -11,8 +11,8 @@ type LiveChanges = { base: string[]; online: Map<string, boolean> };
 
 /**
  * Which accepted Contacts are online (#371). Starts with the server's onlineContactIds and follows
- * PRESENCE_CHANNEL on the one SSE stream of the layout (#326). On "resync" it asks the server
- * again, so nothing that happened while the stream was down is missed.
+ * PRESENCE_CHANNEL on the one SSE stream of the layout (#326). It asks the server again on mount,
+ * on "open" and on "resync", so no change made while it was not listening is missed.
  */
 export function useOnlineContacts(initialIds: string[]): (userId: string) => boolean {
   const router = useRouter();
@@ -37,14 +37,23 @@ export function useOnlineContacts(initialIds: string[]): (userId: string) => boo
         // Ignore malformed SSE payloads
       }
     });
-    // Only "resync" (a reconnection), as LiveAttendeesCount: the first "open" comes right after
-    // the server rendered the page, so there is nothing new to ask
-    const stopResync = notifications.subscribe("resync", () => router.refresh());
+    // "open" too, not only "resync" (Rebeca's review on #466): a change made between the server's
+    // answer and the opening of the stream reaches nobody, so ask again once the stream is up
+    const refresh = () => router.refresh();
+    const stopOpen = notifications.subscribe("open", refresh);
+    const stopResync = notifications.subscribe("resync", refresh);
     return () => {
       stopPresence();
+      stopOpen();
       stopResync();
     };
   }, [notifications, initialIds, router]);
+
+  // On mount: coming back with the browser's Back button, Next.js shows the page it kept, with an
+  // old onlineIds, and this component starts without the live changes it had (#466)
+  useEffect(() => {
+    router.refresh();
+  }, [router]);
 
   return useCallback(
     (userId: string) => {
