@@ -84,6 +84,102 @@ export async function listGroupmates(
   return people.sort(compareByNick);
 }
 
+// One DM of userId (#157). other: null if that person deleted their account
+// (their participant row went with it, by cascade)
+export interface DirectMessageItem {
+  conversationId: string;
+  other: ContactListItem | null;
+  // False for a DM nobody has written in yet
+  hasMessages: boolean;
+}
+
+// Every DM userId is a participant of, so may read (dmAccess): those with an
+// accepted Contact and those left read-only. Callers must check the session first
+export async function listDirectMessages(
+  userId: string,
+  db: PrismaClient = prisma,
+): Promise<DirectMessageItem[]> {
+  const me = normalizeId(userId);
+  const rows = await db.conversation.findMany({
+    where: { kind: "dm", participants: { some: { userId: me } } },
+    select: {
+      id: true,
+      participants: { where: { userId: { not: me } }, select: { user: PERSON } },
+      // One row is enough to know whether there is any
+      messages: { select: { id: true }, take: 1 },
+    },
+  });
+  return rows.map((row) => ({
+    conversationId: row.id,
+    other: row.participants.length > 0 ? row.participants[0].user : null,
+    hasMessages: row.messages.length > 0,
+  }));
+}
+
+// The other participant of a DM, for the header of its page (#157); null if they
+// deleted their account. Callers must check access first (dmRepository.listMessages)
+export async function findDmOther(
+  conversationId: string,
+  userId: string,
+  db: PrismaClient = prisma,
+): Promise<ContactListItem | null> {
+  const me = normalizeId(userId);
+  const row = await db.conversationParticipant.findFirst({
+    where: { conversationId, userId: { not: me } },
+    select: { user: PERSON },
+  });
+  return row?.user ?? null;
+}
+
+// An accepted Contact with the id of their DM, for the link to /contacts/[id].
+// null only if the data has no DM for the pair (accepting always opens one)
+export interface AcceptedContact extends ContactListItem {
+  conversationId: string | null;
+}
+
+// A read-only DM: the Contact was deleted, or the other deleted their account (other null)
+export interface PastConversation {
+  conversationId: string;
+  other: ContactListItem | null;
+}
+
+// Joins the two lists of /contacts: each accepted Contact gets their DM, and the
+// DMs with messages of anyone who is no longer one become past conversations.
+// Their image goes as null (the silhouette): /api/files only shows an avatar to
+// Contacts and clubmates (#23), so the photo could come out broken
+export function splitDirectMessages(
+  contacts: ContactListItem[],
+  dms: DirectMessageItem[],
+): { contacts: AcceptedContact[]; past: PastConversation[] } {
+  const dmByOtherId = new Map<string, string>();
+  for (const dm of dms) {
+    if (dm.other !== null) {
+      dmByOtherId.set(dm.other.id, dm.conversationId);
+    }
+  }
+  const contactIds = new Set(contacts.map((contact) => contact.id));
+  const past: PastConversation[] = [];
+  for (const dm of dms) {
+    if (!dm.hasMessages) continue;
+    if (dm.other === null) {
+      past.push({ conversationId: dm.conversationId, other: null });
+    } else if (!contactIds.has(dm.other.id)) {
+      past.push({ conversationId: dm.conversationId, other: { ...dm.other, image: null } });
+    }
+  }
+  return {
+    contacts: contacts.map((contact) => ({ ...contact, conversationId: dmByOtherId.get(contact.id) ?? null })),
+    past: past.sort(comparePast),
+  };
+}
+
+// By nick, as the other lists; a deleted account ("Cuenta eliminada") goes last
+function comparePast(x: PastConversation, y: PastConversation): number {
+  if (x.other === null) return y.other === null ? 0 : 1;
+  if (y.other === null) return -1;
+  return compareByNick(x.other, y.other);
+}
+
 // A pair is one row, so the other person is whichever side is not me
 function otherSide(
   row: { userA: string; a: ContactListItem; b: ContactListItem },

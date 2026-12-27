@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  DM_MESSAGE_CREATED_CHANNEL,
   EVENT_ATTENDEES_CHANNEL,
   EVENT_MESSAGE_CREATED_CHANNEL,
   EVENT_MESSAGE_DELETED_CHANNEL,
@@ -154,6 +155,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       EVENT_MESSAGE_CREATED_CHANNEL,
       EVENT_MESSAGE_DELETED_CHANNEL,
       PRESENCE_CHANNEL,
+      // DmChat (#157) listens to it; without it a DM gets no live messages
+      DM_MESSAGE_CREATED_CHANNEL,
     ]) {
       source.addEventListener(channel, (event) => {
         notifySubscribers(channel, event.data);

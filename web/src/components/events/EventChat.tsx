@@ -47,7 +47,8 @@ type MessagesApiResponse = {
   messages: SerializedChatMessage[];
 };
 
-function mergeMessages(
+// Exported for DmChat (#157): a DM merges its messages the same way
+export function mergeMessages(
   current: SerializedChatMessage[],
   incoming: SerializedChatMessage[],
 ): SerializedChatMessage[] {

@@ -12,6 +12,7 @@ import { getDashboardPageData } from "@/lib/analytics/dashboard-queries";
 import { isRecentAuth } from "@/lib/auth/recent-auth";
 import { getEventPage, getEventsPage } from "@/lib/events/queries";
 import { getActiveExport } from "@/lib/gdpr/export/get-export-status";
+import { getContactsPage, getDmPage } from "@/lib/social/queries";
 import {
   getClubGroups,
   getClubProfileMembers,
@@ -116,6 +117,16 @@ vi.mock("@/lib/org/group-actions", () => ({
   addGroupMemberAction: vi.fn(),
   removeGroupMemberAction: vi.fn(),
 }));
+vi.mock("@/lib/social/queries", () => ({ getContactsPage: vi.fn(), getDmPage: vi.fn() }));
+vi.mock("@/lib/social/actions", () => ({
+  acceptContactAction: vi.fn(),
+  cancelContactAction: vi.fn(),
+  deleteContactAction: vi.fn(),
+  rejectContactAction: vi.fn(),
+  requestContactAction: vi.fn(),
+}));
+vi.mock("@/lib/social/dm-actions", () => ({ postDmMessageAction: vi.fn() }));
+vi.mock("@/lib/social/report-actions", () => ({ reportMessageAction: vi.fn() }));
 vi.mock("@/lib/training/queries", () => ({ getTrainingPageData: vi.fn() }));
 vi.mock("@/lib/training/actions", () => ({
   createTrainingTemplateAction: vi.fn(),
@@ -136,6 +147,8 @@ import AdminReportPage from "@/app/(app)/admin/reports/[messageId]/page";
 import AdminReportsPage from "@/app/(app)/admin/reports/page";
 import MemberClubProfilePage from "@/app/(app)/club/members/[userId]/page";
 import ClubPage from "@/app/(app)/club/page";
+import DmPage from "@/app/(app)/contacts/[id]/page";
+import ContactsPage from "@/app/(app)/contacts/page";
 import DashboardPage from "@/app/(app)/dashboard/page";
 import EventPage from "@/app/(app)/events/[id]/page";
 import EventsPage from "@/app/(app)/events/page";
@@ -749,6 +762,62 @@ describe("SSR (#49): the page is rendered on the server with its data", () => {
     expect(html).toContain("Elena");
     expect(html).toContain("/api/files/elena-avatar");
     expect(html).toContain("Nos vemos en la puerta norte");
+  });
+
+  it("/contacts renders the Contacts with their DM link and the past conversations (#157)", async () => {
+    vi.mocked(getContactsPage).mockResolvedValue({
+      contacts: [{ id: "ath-1", nick: "Elena", image: null, conversationId: "dm-ssr-1" }],
+      incoming: [],
+      outgoing: [],
+      groupmates: [],
+      onlineIds: ["ath-1"],
+      pastConversations: [
+        { conversationId: "dm-ssr-2", other: { id: "ath-2", nick: "Marcos", image: null } },
+        { conversationId: "dm-ssr-3", other: null },
+      ],
+    });
+
+    const html = serverHtml(await ContactsPage());
+
+    expect(html).toContain("Elena");
+    expect(html).toContain("En línea");
+    expect(html).toContain('href="/contacts/dm-ssr-1"');
+    expect(html).toContain("Conversaciones anteriores");
+    expect(html).toContain("Marcos");
+    expect(html).toContain("Cuenta eliminada");
+    expect(html).toContain('href="/contacts/dm-ssr-3"');
+  });
+
+  it("/contacts/[id] renders the other person, their status and the DM history (#157)", async () => {
+    vi.mocked(getDmPage).mockResolvedValue({
+      conversationId: "dm-ssr-1",
+      access: "write",
+      viewerId: "viewer-1",
+      other: { id: "ath-1", nick: "Elena", image: "/api/files/elena-avatar" },
+      onlineIds: ["ath-1"],
+      messages: [
+        {
+          id: "msg-ssr-1",
+          authorId: "ath-1",
+          authorNick: "Elena",
+          authorImage: "/api/files/elena-avatar",
+          body: "¿Rodaje el domingo?",
+          createdAt: "2026-12-19T18:00:00.000Z",
+          createdAtLabel: "sáb 19 dic · 19:00",
+          deleted: false,
+        },
+      ],
+    });
+
+    const html = serverHtml(await DmPage({ params: Promise.resolve({ id: "dm-ssr-1" }) }));
+
+    expect(getDmPage).toHaveBeenCalledWith("dm-ssr-1");
+    expect(html).toContain("Elena");
+    expect(html).toContain("En línea");
+    expect(html).toContain("/api/files/elena-avatar");
+    expect(html).toContain("¿Rodaje el domingo?");
+    expect(html).toContain("sáb 19 dic · 19:00");
+    expect(html).toContain("Escribe un mensaje");
   });
 });
 
