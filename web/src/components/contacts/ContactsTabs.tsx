@@ -11,12 +11,15 @@ import type { ContactListItem } from "@/lib/social/contact-list-queries";
 import { ContactActionButton } from "./ContactActionButton";
 import { DeleteContactButton } from "./DeleteContactButton";
 import { IncomingRequestActions } from "./IncomingRequestActions";
+import { OnlineBadge } from "./OnlineBadge";
+import { useOnlineContacts } from "./use-online-contacts";
 import type { ContactsPageData } from "@/lib/social/queries";
 
 /**
  * /contacts (#157): accepted Contacts, pending requests and groupmates, one tab each.
  */
-export function ContactsTabs({ contacts, incoming, outgoing, groupmates }: ContactsPageData) {
+export function ContactsTabs({ contacts, incoming, outgoing, groupmates, onlineIds }: ContactsPageData) {
+  const isOnline = useOnlineContacts(onlineIds);
   return (
     <Tabs defaultValue="contactos" className="flex flex-col gap-6">
       <TabsList aria-label="Secciones de contactos">
@@ -35,6 +38,8 @@ export function ContactsTabs({ contacts, incoming, outgoing, groupmates }: Conta
           people={contacts}
           emptyTitle="Aún no tienes Contacts"
           emptyDescription="Envía una solicitud a un compañero de tu Group desde la pestaña Compañeros."
+          // Only here: the status is for accepted Contacts, never requests or groupmates (#371)
+          badge={(person) => <OnlineBadge online={isOnline(person.id)} />}
           actions={(person) => <DeleteContactButton contact={person} />}
         />
       </TabsContent>
@@ -92,12 +97,14 @@ interface PersonListProps {
   people: ContactListItem[];
   emptyTitle: string;
   emptyDescription?: string;
+  // Next to the nick (the online status of #371)
+  badge?: (person: ContactListItem) => ReactNode;
   // The buttons of one row (#157 steps 6b and 6c)
   actions?: (person: ContactListItem) => ReactNode;
 }
 
 // One row per person, as in ClubMembersSection: avatar and nick on the left, buttons on the right
-function PersonList({ people, emptyTitle, emptyDescription, actions }: PersonListProps) {
+function PersonList({ people, emptyTitle, emptyDescription, badge, actions }: PersonListProps) {
   if (people.length === 0) {
     return <EmptyState icon="groups" size="sm" title={emptyTitle} description={emptyDescription} />;
   }
@@ -111,6 +118,7 @@ function PersonList({ people, emptyTitle, emptyDescription, actions }: PersonLis
           <div className="flex items-center gap-3">
             <Avatar image={person.image} alt="" size="md" />
             <span className="font-medium text-text-primary">{formatRunnerNick(person.nick)}</span>
+            {badge?.(person)}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions(person)}</div>}
         </li>
