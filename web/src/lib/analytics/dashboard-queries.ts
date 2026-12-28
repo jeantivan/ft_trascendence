@@ -1,21 +1,24 @@
 import "server-only";
 import { forbidden, notFound } from "next/navigation";
-import type { MembershipRole, PrismaClient, SessionType } from "@/generated/prisma/client";
-import { formatMemberLabel } from "@/components/club/member-label";
+import type { MembershipRole, PrismaClient } from "@/generated/prisma/client";
 import {
-  type AnalyticsDateRangeFilter,
   type AnalyticsFilters,
-  extractAnalyticsDateRange,
   getDefaultAnalyticsFilters,
   parseDashboardAnalyticsFilters,
 } from "@/lib/analytics/filters";
+import {
+  AnalyticsForbiddenError,
+  AnalyticsNotFoundError,
+  type DashboardAthleteOption,
+  loadManagerAnalyticsInTransaction,
+  toEvolutionFilterArgs,
+} from "@/lib/analytics/manager-metrics-tx";
 import {
   getAthleteWeeklyEvolution as realGetAthleteWeeklyEvolution,
   type WeeklyEvolution,
 } from "@/lib/analytics/weekly-evolution";
 import { recordAudit as realRecordAudit } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
-import { isDbId } from "@/lib/permissions/is-db-id";
 import { ORG_ROLES } from "@/lib/permissions/org-roles";
 import type { OrgRole } from "@/lib/permissions/org-role";
 import { requireAuth as realRequireAuth } from "@/lib/permissions/require-auth";
@@ -23,19 +26,13 @@ import { requireOrgRole as realRequireOrgRole } from "@/lib/permissions/require-
 import { prisma } from "@/lib/prisma";
 import { firstSearchParam } from "@/lib/search-params";
 
+export type { DashboardAthleteOption };
+
 export type DashboardClubOption = {
   id: string;
   name: string;
   role: MembershipRole;
   timezone: string;
-};
-
-export type DashboardAthleteOption = {
-  id: string;
-  nick: string | null;
-  email: string;
-  label: string;
-  hasHealthConsent: boolean;
 };
 
 export type AthleteDashboardMetrics = {
@@ -108,9 +105,6 @@ export type DashboardQueriesDeps = {
   getAthleteWeeklyEvolution?: typeof realGetAthleteWeeklyEvolution;
 };
 
-class DashboardNotFoundError extends Error {}
-class DashboardForbiddenError extends Error {}
-
 type ResolvedDeps = {
   db: PrismaClient;
   requireAuthFn: typeof realRequireAuth;
@@ -128,31 +122,6 @@ function resolveDeps(deps?: DashboardQueriesDeps): ResolvedDeps {
     getAthleteWeeklyEvolutionFn:
       deps?.getAthleteWeeklyEvolution ?? realGetAthleteWeeklyEvolution,
   };
-}
-
-function toAthleteOption(user: {
-  id: string;
-  nick: string | null;
-  email: string;
-  healthConsentAt: Date | null;
-}): DashboardAthleteOption {
-  return {
-    id: user.id,
-    nick: user.nick,
-    email: user.email,
-    label: formatMemberLabel({ nick: user.nick, email: user.email }),
-    hasHealthConsent: user.healthConsentAt !== null,
-  };
-}
-
-function toEvolutionFilterArgs(filters: AnalyticsFilters): {
-  range: AnalyticsDateRangeFilter;
-  sessionType?: SessionType;
-} {
-  const range = extractAnalyticsDateRange(filters);
-  return filters.sessionType !== undefined
-    ? { range, sessionType: filters.sessionType }
-    : { range };
 }
 
 async function loadAthleteDashboardMetrics(params: {
@@ -213,118 +182,49 @@ async function loadManagerDashboardMetrics(params: {
   const normalizedOrgId = normalizeId(orgId);
   const requestedAthleteId = firstSearchParam(athleteIdParam);
 
-  if (requestedAthleteId !== undefined && !isDbId(requestedAthleteId)) {
-    notFound();
-  }
-
   // Re-verify Manager membership, read Athlete data, and log any RPE read atomically.
   // Sentinel errors are translated outside try/catch so Next.js notFound()/forbidden() are never swallowed.
+  let result;
   try {
-    return await db.$transaction(async (tx) => {
-      const actorMembership = await tx.membership.findUnique({
-        where: {
-          userId_orgId: {
-            userId: managerId,
-            orgId: normalizedOrgId,
-          },
-        },
-        select: { role: true },
-      });
-      if (!actorMembership) {
-        throw new DashboardNotFoundError();
-      }
-      if (actorMembership.role !== "manager") {
-        throw new DashboardForbiddenError();
-      }
-
-      const athleteMemberships = await tx.membership.findMany({
-        where: { orgId: normalizedOrgId, role: "athlete" },
-        orderBy: [
-          { joinedAt: "asc" },
-          { user: { nick: "asc" } },
-          { user: { email: "asc" } },
-          { userId: "asc" },
-        ],
-        select: {
-          user: {
-            select: {
-              id: true,
-              nick: true,
-              email: true,
-              healthConsentAt: true,
-            },
-          },
-        },
-      });
-
-      const athletes = athleteMemberships.map((membership) => toAthleteOption(membership.user));
-
-      let selectedAthlete: DashboardAthleteOption | null;
-      if (requestedAthleteId !== undefined) {
-        const normalizedRequestedAthleteId = normalizeId(requestedAthleteId);
-        selectedAthlete =
-          athletes.find((athlete) => normalizeId(athlete.id) === normalizedRequestedAthleteId) ??
-          null;
-        if (selectedAthlete === null) {
-          throw new DashboardNotFoundError();
-        }
-      } else {
-        selectedAthlete = athletes[0] ?? null;
-      }
-
-      if (selectedAthlete === null) {
-        return {
-          role: "manager",
-          orgId: normalizedOrgId,
-          athletes: [],
-          selectedAthlete: null,
-          hasHealthConsent: false,
-          evolution: null,
-        };
-      }
-
-      const hasHealthConsent = selectedAthlete.hasHealthConsent;
-      const evolution = await getAthleteWeeklyEvolutionFn({
-        athleteId: selectedAthlete.id,
-        orgId: normalizedOrgId,
-        referenceDate,
-        includeRpe: hasHealthConsent,
-        ...toEvolutionFilterArgs(filters),
-        db: tx,
-      });
-
-      const hasRpeLogsInWindow =
-        hasHealthConsent && evolution.weeks.some((week) => week.averageRpe !== null);
-
-      if (hasRpeLogsInWindow) {
-        await recordAuditFn(tx, {
-          actorId: managerId,
-          actorRole: "manager",
-          subjectId: selectedAthlete.id,
-          action: "read",
-          resource: "session_log",
-          resourceId: null,
-        });
-      }
-
-      return {
-        role: "manager",
-        orgId: normalizedOrgId,
-        athletes,
-        selectedAthlete,
-        hasHealthConsent,
-        evolution,
-      };
+    result = await loadManagerAnalyticsInTransaction({
+      orgId: normalizedOrgId,
+      managerId,
+      requestedAthleteId,
+      filters,
+      referenceDate,
+      db,
+      getAthleteWeeklyEvolutionFn,
+      recordAuditFn,
     });
   } catch (error) {
-    if (error instanceof DashboardNotFoundError) {
+    if (error instanceof AnalyticsNotFoundError) {
       notFound();
     }
-    if (error instanceof DashboardForbiddenError) {
+    if (error instanceof AnalyticsForbiddenError) {
       forbidden();
     }
     throw error;
   }
+
+  if (result.selectedAthlete === null) {
+    return {
+      role: "manager",
+      orgId: normalizedOrgId,
+      athletes: [],
+      selectedAthlete: null,
+      hasHealthConsent: false,
+      evolution: null,
+    };
+  }
+
+  return {
+    role: "manager",
+    orgId: normalizedOrgId,
+    athletes: result.athletes,
+    selectedAthlete: result.selectedAthlete,
+    hasHealthConsent: result.hasHealthConsent,
+    evolution: result.evolution,
+  };
 }
 
 async function loadRoleDashboardMetrics(params: {

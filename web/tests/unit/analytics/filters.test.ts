@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SessionType } from "@/generated/prisma/enums";
 import {
+  ANALYTICS_EXPORT_FORMATS,
+  analyticsExportFormatSchema,
+  buildAnalyticsExportHref,
   buildDashboardHref,
   countAlignedWeeks,
   DEFAULT_ANALYTICS_WEEKS,
@@ -438,5 +441,54 @@ describe("validateCustomDateRangeDetailed and filter helpers", () => {
       weeks: 12,
       sessionType: SessionType.fartlek,
     });
+  });
+});
+
+describe("buildAnalyticsExportHref and export format schema", () => {
+  it("validates supported export formats", () => {
+    expect(ANALYTICS_EXPORT_FORMATS).toStrictEqual(["csv", "json"]);
+    expect(analyticsExportFormatSchema.safeParse("csv").success).toBe(true);
+    expect(analyticsExportFormatSchema.safeParse("json").success).toBe(true);
+    expect(analyticsExportFormatSchema.safeParse("pdf").success).toBe(false);
+  });
+
+  it("builds encoded export URLs for preset and custom filters", () => {
+    expect(
+      buildAnalyticsExportHref({
+        orgId: "org 1/a",
+        format: "csv",
+      }),
+    ).toBe("/api/analytics/export?orgId=org%201%2Fa&format=csv");
+
+    expect(
+      buildAnalyticsExportHref({
+        orgId: "org-1",
+        format: "json",
+        athleteId: "ath&2=b",
+        filters: {
+          mode: "preset",
+          weeks: 6,
+          sessionType: SessionType.rodaje,
+        },
+      }),
+    ).toBe(
+      "/api/analytics/export?orgId=org-1&format=json&athleteId=ath%262%3Db&weeks=6&sessionType=rodaje",
+    );
+
+    expect(
+      buildAnalyticsExportHref({
+        orgId: "org-1",
+        format: "csv",
+        athleteId: "ath-1",
+        filters: {
+          mode: "custom",
+          from: "2026-09-01",
+          to: "2026-10-15",
+          sessionType: SessionType.intervalos,
+        },
+      }),
+    ).toBe(
+      "/api/analytics/export?orgId=org-1&format=csv&athleteId=ath-1&from=2026-09-01&to=2026-10-15&sessionType=intervalos",
+    );
   });
 });
