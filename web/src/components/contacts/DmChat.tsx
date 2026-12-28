@@ -48,7 +48,11 @@ export function DmChat({ conversationId, initialMessages, initialAccess, viewerI
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // A router.refresh() brings new props: start again from them, as EventChat
+  // A router.refresh() brings new props: start again from them, as EventChat.
+  // Known limit (#238, Marta's and Rebeca's reviews on #469): useOnlineContacts in the header
+  // refreshes on mount, "open" and "resync". A message that arrives or is sent while that
+  // answer is on its way is not in it, so it leaves the screen until the next message,
+  // resync or reload; it is still in the database. Two independent events at the same instant
   if (initialMessages !== prevInitialMessages) {
     setPrevInitialMessages(initialMessages);
     setMessages(initialMessages);

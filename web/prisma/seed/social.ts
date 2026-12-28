@@ -62,12 +62,17 @@ export async function seedSocial(
 // (openDm in prisma-contact-repository.ts). Returns the messages of the demo DM
 async function seedDemoDm(db: PrismaClient): Promise<number> {
   const pair = orderedPair(ATHLETE_1_ID, ATHLETE_2_ID);
-  // update: {} keeps it as it is if they deleted it in an earlier demo
-  await db.contact.upsert({
+  // Deleting the Contact in a demo deletes its row, so the next run makes it again;
+  // update: {} keeps a pending request one of them sent after that
+  const contact = await db.contact.upsert({
     where: { userA_userB: pair },
     update: {},
     create: { ...pair, status: "accepted", requestedBy: ATHLETE_1_ID },
+    select: { status: true },
   });
+  // As openDm when accepting: an accepted Contact writes in their DM again. Without it,
+  // deleting the Contact left removedAt and the DM stayed read-only (Marta's review on #469)
+  const reopen = contact.status === "accepted" ? { removedAt: null } : {};
   // A pair has one DM: if someone already opened theirs in the app, leave it alone
   const other = await db.conversation.findFirst({
     where: {
@@ -78,13 +83,14 @@ async function seedDemoDm(db: PrismaClient): Promise<number> {
     select: { id: true },
   });
   if (other !== null) {
+    await db.conversationParticipant.updateMany({ where: { conversationId: other.id }, data: reopen });
     return 0;
   }
   await db.conversation.upsert({ where: { id: DM_DEMO_ID }, update: {}, create: { id: DM_DEMO_ID, kind: "dm" } });
   for (const userId of [ATHLETE_1_ID, ATHLETE_2_ID]) {
     await db.conversationParticipant.upsert({
       where: { conversationId_userId: { conversationId: DM_DEMO_ID, userId } },
-      update: {},
+      update: reopen,
       create: { conversationId: DM_DEMO_ID, userId },
     });
   }

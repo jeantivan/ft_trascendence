@@ -48,10 +48,10 @@ export const MESSAGE_4_ID = BigInt(910004);
 // Group (Flow 7 of #238). Next free number after the users (21 to 24)
 export const ATHLETE_3_ID = "00000000-0000-4000-8000-000000000025";
 // Demo DM (#157): Athlete 1 and Athlete 2 are Contacts with a short chat, so the demo
-// opens /contacts/[id] without accepting first. 91: after the DataExport (81).
+// opens /contacts/[id] without accepting first. a1: 91 is the Club Resource (#415).
 // Messages in their own block, 920001 on: real messages of a database seeded
 // before go on from 910005 (setval in message-reports.ts), so this block is free
-export const DM_DEMO_ID = "00000000-0000-4000-8000-000000000091";
+export const DM_DEMO_ID = "00000000-0000-4000-8000-0000000000a1";
 export const DM_MESSAGE_1_ID = BigInt(920001);
 export const DM_MESSAGE_2_ID = BigInt(920002);
 export const DM_MESSAGE_3_ID = BigInt(920003);
