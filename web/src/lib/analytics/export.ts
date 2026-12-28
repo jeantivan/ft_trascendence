@@ -1,5 +1,5 @@
 import "server-only";
-import type { PrismaClient, SessionType } from "@/generated/prisma/client";
+import type { PrismaClient } from "@/generated/prisma/client";
 import {
   buildAnalyticsExportHeaders,
   parseAnalyticsExportParams,
@@ -7,10 +7,11 @@ import {
   serializeAnalyticsJson,
 } from "@/lib/analytics/export-format";
 import {
-  type AnalyticsDateRangeFilter,
-  type AnalyticsFilters,
-  extractAnalyticsDateRange,
-} from "@/lib/analytics/filters";
+  AnalyticsForbiddenError,
+  AnalyticsNotFoundError,
+  loadManagerAnalyticsInTransaction,
+  toEvolutionFilterArgs,
+} from "@/lib/analytics/manager-metrics-tx";
 import {
   getAthleteWeeklyEvolution as realGetAthleteWeeklyEvolution,
   type WeeklyEvolution,
@@ -31,19 +32,6 @@ export type AnalyticsExportDeps = {
   recordAudit?: typeof realRecordAudit;
   now?: () => Date;
 };
-
-class ExportNotFoundError extends Error {}
-class ExportForbiddenError extends Error {}
-
-function toEvolutionFilterArgs(filters: AnalyticsFilters): {
-  range: AnalyticsDateRangeFilter;
-  sessionType?: SessionType;
-} {
-  const range = extractAnalyticsDateRange(filters);
-  return filters.sessionType !== undefined
-    ? { range, sessionType: filters.sessionType }
-    : { range };
-}
 
 type ExportLoadResult = {
   organization: { id: string; timezone: string };
@@ -132,99 +120,37 @@ export async function handleAnalyticsExportRequest(
 
     loaded = { organization, hasHealthConsent, evolution };
   } else if (auth.role === "manager") {
-    if (requestedAthleteId !== undefined && !isDbId(requestedAthleteId)) {
-      return Response.json({ error: "Not Found" }, { status: 404 });
-    }
-
     try {
-      loaded = await db.$transaction(async (tx) => {
-        const actorMembership = await tx.membership.findUnique({
-          where: {
-            userId_orgId: {
-              userId: auth.user.id,
-              orgId,
-            },
-          },
-          select: { role: true },
-        });
-        if (!actorMembership) {
-          throw new ExportNotFoundError();
-        }
-        if (actorMembership.role !== "manager") {
-          throw new ExportForbiddenError();
-        }
-
-        const organization = await tx.organization.findUnique({
-          where: { id: orgId },
-          select: { id: true, timezone: true },
-        });
-        if (!organization) {
-          throw new ExportNotFoundError();
-        }
-
-        const athleteMemberships = await tx.membership.findMany({
-          where: { orgId, role: "athlete" },
-          orderBy: [
-            { joinedAt: "asc" },
-            { user: { nick: "asc" } },
-            { user: { email: "asc" } },
-            { userId: "asc" },
-          ],
-          select: {
-            user: {
-              select: {
-                id: true,
-                healthConsentAt: true,
-              },
-            },
-          },
-        });
-
-        const athletes = athleteMemberships.map((m) => m.user);
-        const selectedAthlete =
-          requestedAthleteId !== undefined
-            ? (athletes.find(
-                (athlete) =>
-                  normalizeId(athlete.id) === normalizeId(requestedAthleteId),
-              ) ?? null)
-            : (athletes[0] ?? null);
-
-        if (selectedAthlete === null) {
-          throw new ExportNotFoundError();
-        }
-
-        const hasHealthConsent = selectedAthlete.healthConsentAt !== null;
-        const evolution = await getAthleteWeeklyEvolutionFn({
-          athleteId: selectedAthlete.id,
-          orgId,
-          referenceDate,
-          includeRpe: hasHealthConsent,
-          ...toEvolutionFilterArgs(filters),
-          db: tx,
-        });
-
-        const hasRpeLogsInWindow =
-          hasHealthConsent &&
-          evolution.weeks.some((week) => week.averageRpe !== null);
-
-        if (hasRpeLogsInWindow) {
-          await recordAuditFn(tx, {
-            actorId: auth.user.id,
-            actorRole: "manager",
-            subjectId: selectedAthlete.id,
-            action: "read",
-            resource: "session_log",
-            resourceId: null,
-          });
-        }
-
-        return { organization, hasHealthConsent, evolution };
+      const result = await loadManagerAnalyticsInTransaction({
+        orgId,
+        managerId: auth.user.id,
+        requestedAthleteId,
+        filters,
+        referenceDate,
+        includeOrganization: true,
+        db,
+        getAthleteWeeklyEvolutionFn,
+        recordAuditFn,
       });
-    } catch (error) {
-      if (error instanceof ExportNotFoundError) {
+
+      if (
+        result.selectedAthlete === null ||
+        result.evolution === null ||
+        result.organization === null
+      ) {
         return Response.json({ error: "Not Found" }, { status: 404 });
       }
-      if (error instanceof ExportForbiddenError) {
+
+      loaded = {
+        organization: result.organization,
+        hasHealthConsent: result.hasHealthConsent,
+        evolution: result.evolution,
+      };
+    } catch (error) {
+      if (error instanceof AnalyticsNotFoundError) {
+        return Response.json({ error: "Not Found" }, { status: 404 });
+      }
+      if (error instanceof AnalyticsForbiddenError) {
         return Response.json({ error: "Forbidden" }, { status: 403 });
       }
       throw error;

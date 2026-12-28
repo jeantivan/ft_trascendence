@@ -58,7 +58,9 @@ describe("ExportAnalyticsButton", () => {
       { method: "GET", credentials: "same-origin" },
     );
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/test-export");
+    await waitFor(() => {
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/test-export");
+    });
     expect(screen.getByRole("button", { name: "Exportar CSV" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeEnabled();
   });
@@ -91,7 +93,9 @@ describe("ExportAnalyticsButton", () => {
       `/api/analytics/export?orgId=${ORG_ID}&format=json&weeks=12`,
       { method: "GET", credentials: "same-origin" },
     );
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/test-export");
+    await waitFor(() => {
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost/test-export");
+    });
   });
 
   it("desactiva ambos botones mientras dura la descarga (regla 1 de #238)", async () => {

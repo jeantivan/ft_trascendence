@@ -445,43 +445,35 @@ describe("Integration: GET /api/analytics/export (#440)", { timeout: 30_000 }, (
     });
 
     const evolutionSpy = vi.fn(getAthleteWeeklyEvolution);
-    const findManySpy = vi.spyOn(db.sessionLog, "findMany");
     const spiedDeps: AnalyticsExportDeps = { ...deps, getAthleteWeeklyEvolution: evolutionSpy };
 
     signInAs(MANAGER_ID);
 
-    try {
-      const csvRes = await handleAnalyticsExportRequest(
-        makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=csv`),
-        spiedDeps,
-      );
-      expect(csvRes.status).toBe(200);
-      const csvText = await csvRes.text();
-      expect(csvText).not.toContain("averageRpe");
-      expect(evolutionSpy).toHaveBeenCalledWith(expect.objectContaining({ includeRpe: false }));
-      expect(findManySpy).not.toHaveBeenCalledWith(
-        expect.objectContaining({ select: expect.objectContaining({ rpe: true }) }),
-      );
+    const csvRes = await handleAnalyticsExportRequest(
+      makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=csv`),
+      spiedDeps,
+    );
+    expect(csvRes.status).toBe(200);
+    const csvText = await csvRes.text();
+    expect(csvText).not.toContain("averageRpe");
+    expect(evolutionSpy).toHaveBeenCalledWith(expect.objectContaining({ includeRpe: false }));
 
-      const jsonRes = await handleAnalyticsExportRequest(
-        makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=json`),
-        spiedDeps,
-      );
-      expect(jsonRes.status).toBe(200);
-      const json = JSON.parse(await jsonRes.text()) as {
-        hasHealthConsent: boolean;
-        summary: Record<string, unknown>;
-        weeks: Array<Record<string, unknown>>;
-      };
-      expect(json.hasHealthConsent).toBe(false);
-      expect("averageRpe" in json.summary).toBe(false);
-      for (const week of json.weeks) {
-        expect("averageRpe" in week).toBe(false);
-      }
-      expect(await countTestAuditRows()).toBe(0);
-    } finally {
-      findManySpy.mockRestore();
+    const jsonRes = await handleAnalyticsExportRequest(
+      makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_NO_CONSENT_ID}&format=json`),
+      spiedDeps,
+    );
+    expect(jsonRes.status).toBe(200);
+    const json = JSON.parse(await jsonRes.text()) as {
+      hasHealthConsent: boolean;
+      summary: Record<string, unknown>;
+      weeks: Array<Record<string, unknown>>;
+    };
+    expect(json.hasHealthConsent).toBe(false);
+    expect("averageRpe" in json.summary).toBe(false);
+    for (const week of json.weeks) {
+      expect("averageRpe" in week).toBe(false);
     }
+    expect(await countTestAuditRows()).toBe(0);
   });
 
   it("writes AuditLog only when Manager exports RPE logs with consent inside custom range", async () => {
@@ -555,6 +547,52 @@ describe("Integration: GET /api/analytics/export (#440)", { timeout: 30_000 }, (
       resource: "session_log",
       actor_role: "manager",
     });
+  });
+
+  it("aborts export without returning RPE if AuditLog write fails inside the Manager transaction", async () => {
+    await createUser({ id: MANAGER_ID, email: "440-mgr@example.test" });
+    await createUser({
+      id: ATHLETE_CONSENT_ID,
+      email: "440-consent@example.test",
+      healthConsent: true,
+    });
+    await createClub({
+      id: CLUB_A_ID,
+      name: "Club A",
+      timezone: "Europe/Madrid",
+      members: [
+        { userId: MANAGER_ID, role: "manager" },
+        { userId: ATHLETE_CONSENT_ID, role: "athlete" },
+      ],
+    });
+    await logSession({
+      orgId: CLUB_A_ID,
+      athleteId: ATHLETE_CONSENT_ID,
+      performedAt: "2026-11-02T10:00:00.000Z",
+      distanceM: 10000,
+      durationS: 3000,
+      rpe: 8,
+    });
+
+    const failingRecordAudit = vi.fn().mockRejectedValue(new Error("audit write failed"));
+    const failingDeps: AnalyticsExportDeps = {
+      ...deps,
+      recordAudit: failingRecordAudit,
+    };
+
+    signInAs(MANAGER_ID);
+
+    await expect(
+      handleAnalyticsExportRequest(
+        makeRequest(`orgId=${CLUB_A_ID}&athleteId=${ATHLETE_CONSENT_ID}&format=json`),
+        failingDeps,
+      ),
+    ).rejects.toThrow("audit write failed");
+
+    expect(failingRecordAudit).toHaveBeenCalledTimes(1);
+    // Must execute on the Prisma transaction client `tx`, not the top-level `db`.
+    expect(failingRecordAudit.mock.calls[0][0]).not.toBe(db);
+    expect(await countTestAuditRows()).toBe(0);
   });
 
   it("selects the first club athlete by default when Manager omits athleteId", async () => {

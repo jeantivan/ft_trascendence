@@ -100,7 +100,9 @@ export function ExportAnalyticsButton({
           document.body.removeChild(link);
         }
       } finally {
-        URL.revokeObjectURL(objectUrl);
+        setTimeout(() => {
+          URL.revokeObjectURL(objectUrl);
+        }, 0);
       }
     } catch {
       setError("No se pudo conectar con el servidor para descargar el archivo.");
