@@ -6,7 +6,7 @@ import {
   useNotifications,
   type NotificationItem,
 } from "@/components/notifications/NotificationsProvider";
-import { PRESENCE_CHANNEL } from "@/lib/realtime/channels";
+import { DM_MESSAGE_CREATED_CHANNEL, PRESENCE_CHANNEL } from "@/lib/realtime/channels";
 import { FakeEventSource } from "../../support/fake-event-source";
 
 // One unread notification as GET /api/notifications returns it
@@ -198,6 +198,26 @@ describe("NotificationsProvider", () => {
     });
 
     expect(listener).toHaveBeenCalledExactlyOnceWith('{"userId":"user-2","online":true}');
+  });
+
+  it("passes the DM notice on to who subscribes, ids only (#157)", () => {
+    const listener = vi.fn();
+    function Subscriber() {
+      const { subscribe } = useNotifications();
+      useEffect(() => subscribe(DM_MESSAGE_CREATED_CHANNEL, listener), [subscribe]);
+      return null;
+    }
+    render(
+      <NotificationsProvider>
+        <Subscriber />
+      </NotificationsProvider>,
+    );
+
+    act(() => {
+      FakeEventSource.instances[0].emit(DM_MESSAGE_CREATED_CHANNEL, { conversationId: "dm-1", messageId: "5" });
+    });
+
+    expect(listener).toHaveBeenCalledExactlyOnceWith('{"conversationId":"dm-1","messageId":"5"}');
   });
 
   it("events that arrive while it is asking bring one more GET at most, not one each (#370)", async () => {
