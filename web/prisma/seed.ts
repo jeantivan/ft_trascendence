@@ -4,7 +4,8 @@
 // 4 Events with their Spot Requests (#347, seed/events.ts), 1 Feedback
 // (#348, seed/feedback.ts), an Event chat with 3 message reports and the
 // Admin's 2 notices of them (#156, seed/message-reports.ts), a third Athlete with a Contact request (#154,
-// seed/social.ts) and manual-test scenarios (no-club, pending requests,
+// seed/social.ts), Athletes 1 and 2 as Contacts with a 3-message DM (#157, seed/social.ts)
+// and manual-test scenarios (no-club, pending requests,
 // blocked user, second club and DataExport; #395, seed/demo-scenarios.ts) and
 // 1 Club Resource, a PDF (#415, seed/club-resources.ts).
 // make dev loads it on every start; in make mode, only when someone runs make
@@ -204,6 +205,7 @@ async function main() {
       `${eventCounts.events} events, ${eventCounts.spotRequests} spot requests, ` +
       `${feedbackCount} feedback, ${reportCounts.reports} message reports, ` +
       `${social.users} more user, ${social.contactRequests} contact request, ` +
+      `${social.contacts} contact, ${social.dmMessages} DM messages, ` +
       `${scenarios.users} scenario users, ${scenarios.clubs} more club, ` +
       `${scenarios.memberships} more memberships, ${scenarios.membershipRequests} membership requests, ` +
       `${scenarios.dataExports} data export ready, ${resourceCount} club resource`,

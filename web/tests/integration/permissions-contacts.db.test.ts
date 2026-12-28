@@ -321,7 +321,9 @@ describe("Permissions: /contacts lists only what is of the session user (#409)",
 
     signInAs(world.otherAthleteA);
     await succeed(acceptContactAction({ userId: world.athleteA.id }));
-    expect(await fieldsSeenBy("athleteA")).toEqual(onePerson);
+    // An accepted Contact also carries the id of their DM, for the link to /contacts/[id] (#157):
+    // the reader is one of its two participants, and it is still no personal data
+    expect(await fieldsSeenBy("athleteA")).toEqual([["conversationId", "id", "image", "nick"]]);
   });
 
   it("signed-out callers and a blocked account are sent out", async () => {

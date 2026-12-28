@@ -22,6 +22,11 @@ export function useOnlineContacts(initialIds: string[]): (userId: string) => boo
 
   useEffect(() => {
     if (!notifications) return;
+    // Known limit (#238, Rebeca's review on #466): if a Contact changes status while a
+    // router.refresh() answer is on its way, that answer was read before the change and is
+    // a new base, so it drops the live change. The status stays wrong until that Contact's
+    // next change or a reload. Not fixed: two independent events at the same instant
+    // (2 of 14 tries looking for that instant on purpose)
     const stopPresence = notifications.subscribe(PRESENCE_CHANNEL, (raw) => {
       try {
         const data = JSON.parse(raw) as { userId?: unknown; online?: unknown };
