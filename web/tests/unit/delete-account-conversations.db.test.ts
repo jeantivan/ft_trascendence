@@ -11,7 +11,7 @@ const USER_A = "77777777-7777-4777-8777-777777777771";
 const USER_B = "77777777-7777-4777-8777-777777777772";
 
 // Conversations and messages after an account is deleted (docs/gdpr/account-deletion-table.md).
-describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, () => {
+describe("account deletion: conversations and messages", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   let conversationId: string;
@@ -69,7 +69,7 @@ describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, ()
     await db.$disconnect();
   });
 
-  it("DM: si A borra su cuenta y B permanece, la conversación sigue, los mensajes de A quedan sin autor y A deja de participar", async () => {
+  it("DM: if A deletes their account and B remains, the conversation stays, A's messages become authorless and A stops participating", async () => {
     await seedConversation("dm");
 
     expect(await deleteWithFreshOtp(USER_A, db)).toEqual({ deleted: true });
@@ -83,7 +83,7 @@ describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, ()
     expect(participants.map((p) => p.userId)).toEqual([USER_B]);
   });
 
-  it("chat de Event: borrar a A no elimina la conversación ni sus mensajes, que quedan sin autor", async () => {
+  it("Event chat: deleting A does not remove the conversation or its messages, which become authorless", async () => {
     await seedConversation("event");
 
     expect(await deleteWithFreshOtp(USER_A, db)).toEqual({ deleted: true });
@@ -95,7 +95,7 @@ describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, ()
     ]);
   });
 
-  it("DM: cuando A y B han borrado sus cuentas, la conversación y sus mensajes desaparecen", async () => {
+  it("DM: when both A and B delete their accounts, the conversation and its messages disappear", async () => {
     await seedConversation("dm");
 
     await deleteWithFreshOtp(USER_A, db);
@@ -105,7 +105,7 @@ describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, ()
     expect(await messages()).toEqual([]);
   });
 
-  it("DM: si A y B borran sus cuentas a la vez, no queda una conversación vacía", async () => {
+  it("DM: if A and B delete their accounts concurrently, no empty conversation is left behind", async () => {
     // Several rounds: the race is only visible when the two transactions overlap
     for (let round = 0; round < 10; round++) {
       if (round > 0) {
@@ -125,7 +125,7 @@ describe("borrado de cuenta: conversaciones y mensajes", { timeout: 30_000 }, ()
     }
   });
 
-  it("DM: un participante con removed_at conserva el historial en solo lectura y la conversación no se borra", async () => {
+  it("DM: a participant with removed_at keeps read-only history and the conversation is not deleted", async () => {
     await seedConversation("dm");
     await db.conversationParticipant.update({
       where: { conversationId_userId: { conversationId, userId: USER_B } },

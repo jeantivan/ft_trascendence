@@ -50,19 +50,19 @@ describe("/settings page", () => {
     vi.clearAllMocks();
   });
 
-  it("abre la pestaña Privacidad cuando la URL trae ?tab=privacidad", async () => {
+  it("opens the Privacidad tab when the URL includes ?tab=privacidad", async () => {
     render(await SettingsPage({ searchParams: Promise.resolve({ tab: "privacidad" }) }));
 
     expect(screen.getByRole("heading", { name: "Visibilidad y Notificaciones" })).toBeInTheDocument();
   });
 
-  it("abre Perfil por defecto cuando falta tab o llega como array", async () => {
+  it("opens Perfil by default when tab is missing or arrives as an array", async () => {
     render(await SettingsPage({ searchParams: Promise.resolve({ tab: ["privacidad", "perfil"] }) }));
 
     expect(screen.getByRole("heading", { name: "Avatar" })).toBeInTheDocument();
   });
 
-  it("muestra la exportación activa cargada por SSR en Privacidad", async () => {
+  it("shows the active export loaded via SSR in Privacidad", async () => {
     vi.mocked(getActiveExport).mockResolvedValueOnce({
       id: "exp-1",
       status: "ready",

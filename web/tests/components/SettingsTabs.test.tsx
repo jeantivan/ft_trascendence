@@ -99,7 +99,7 @@ describe("SettingsTabs (/settings)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("permite cambiar entre las pestañas Perfil y Privacidad", () => {
+  it("allows switching between the Perfil and Privacidad tabs", () => {
     render(<SettingsTabs profile={BASE_PROFILE} recentAuth />);
 
     expect(screen.getByRole("heading", { name: "Avatar" })).toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("SettingsTabs (/settings)", () => {
     expect(screen.getByRole("heading", { name: "Borrar cuenta" })).toBeInTheDocument();
   });
 
-  it("muestra vista previa antes de subir, permite cancelar o confirmar con progreso real y eliminar avatar", async () => {
+  it("shows a preview before uploading, allows cancelling or confirming with real progress and removing the avatar", async () => {
     const instances: MockXHR[] = [];
 
     class MockXHR {
@@ -186,7 +186,7 @@ describe("SettingsTabs (/settings)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("envía formularios de nick, email y contraseña mostrando su estado de resultado", async () => {
+  it("submits nick, email and password forms showing their result state", async () => {
     render(<SettingsTabs profile={BASE_PROFILE} recentAuth />);
 
     fireEvent.change(screen.getByLabelText("Nick de atleta"), {
@@ -226,7 +226,7 @@ describe("SettingsTabs (/settings)", () => {
     });
   });
 
-  it("muestra botón de reautenticación por formulario en cuentas solo-OAuth sin sesión reciente", () => {
+  it("shows a form re-authentication button for OAuth-only accounts without a recent session", () => {
     render(
       <SettingsTabs
         profile={{ ...BASE_PROFILE, hasPassword: false }}
@@ -240,7 +240,7 @@ describe("SettingsTabs (/settings)", () => {
     expect(button.closest("form")).not.toBeNull();
   });
 
-  it("permite alternar switches, gestionar consentimiento de salud y confirmar purga en el Modal", async () => {
+  it("allows toggling switches, managing health consent and confirming purge in the Modal", async () => {
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
       this.setAttribute("open", "");
     });
@@ -283,7 +283,7 @@ describe("SettingsTabs (/settings)", () => {
     });
   });
 
-  it("rechaza en cliente imágenes mayores que MAX_IMAGE_BYTES y traduce errores 413/415 conservando la vista previa", async () => {
+  it("rejects images larger than MAX_IMAGE_BYTES on the client and translates 413/415 errors while keeping the preview", async () => {
     const maxMb = Math.round(MAX_IMAGE_BYTES / (1024 * 1024));
     const instances: MockXHR[] = [];
 
@@ -343,7 +343,7 @@ describe("SettingsTabs (/settings)", () => {
     expect(screen.getByText("Vista previa")).toBeInTheDocument();
   });
 
-  it("sincroniza la URL con pushState, responde a popstate y permite navegar con flechas", () => {
+  it("syncs the URL with pushState, responds to popstate and supports arrow-key navigation", () => {
     render(<SettingsTabs profile={BASE_PROFILE} recentAuth />);
 
     const perfilTab = screen.getByRole("tab", { name: "Perfil" });

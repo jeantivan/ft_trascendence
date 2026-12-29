@@ -16,6 +16,10 @@ Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agent
 
 Review-time conventions live in `CODING_STANDARDS.md`.
 
+### Tests
+
+Los títulos de `describe`, `it` y `test` en `web/tests/` se escriben siempre en inglés (#160).
+
 ## Nombre de la app
 
 El nombre de la app es **StrideSync** (elegido por Jean). Usarlo en la UI, textos y documentación. `ft_transcendence` es solo el nombre del proyecto de 42 y del repositorio.

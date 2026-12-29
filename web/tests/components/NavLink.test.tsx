@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("NavLink", () => {
-  it("marca la página actual con aria-current", () => {
+  it("marks the current page with aria-current", () => {
     mockPathname.mockReturnValue("/club");
     render(<NavLink href="/club" label="Club" />);
     expect(screen.getByRole("link", { name: "Club" })).toHaveAttribute(
@@ -17,7 +17,7 @@ describe("NavLink", () => {
     );
   });
 
-  it("no marca aria-current en otra página", () => {
+  it("does not set aria-current on another page", () => {
     mockPathname.mockReturnValue("/events");
     render(<NavLink href="/club" label="Club" />);
     expect(screen.getByRole("link", { name: "Club" })).not.toHaveAttribute(
@@ -25,7 +25,7 @@ describe("NavLink", () => {
     );
   });
 
-  it("no marca una ruta con prefijo parecido", () => {
+  it("does not mark a route with a similar prefix", () => {
     mockPathname.mockReturnValue("/events-old");
     render(<NavLink href="/events" label="Eventos" />);
     expect(screen.getByRole("link", { name: "Eventos" })).not.toHaveAttribute(
@@ -33,7 +33,7 @@ describe("NavLink", () => {
     );
   });
 
-  it("marca como activa una subruta", () => {
+  it("marks a subroute as active", () => {
     mockPathname.mockReturnValue("/events/12");
     render(<NavLink href="/events" label="Eventos" />);
     expect(screen.getByRole("link", { name: "Eventos" })).toHaveAttribute(
@@ -42,7 +42,7 @@ describe("NavLink", () => {
     );
   });
 
-  it("renderiza el icono decorativo cuando se pasa icon", () => {
+  it("renders the decorative icon when icon is passed", () => {
     mockPathname.mockReturnValue("/events");
     render(<NavLink href="/events" label="Eventos" icon="calendar" />);
     const link = screen.getByRole("link", { name: "Eventos" });

@@ -3,26 +3,26 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { getSidebarUser, resolveSidebarRole } from "@/lib/navigation/sidebar-user";
 
 describe("resolveSidebarRole", () => {
-  it("devuelve Admin si roleGlobal es admin", () => {
+  it("returns Admin when roleGlobal is admin", () => {
     expect(resolveSidebarRole("admin", [])).toBe("Admin");
     expect(resolveSidebarRole("admin", ["athlete"])).toBe("Admin");
   });
 
-  it("prioriza Manager sobre Athlete si tiene ambos roles", () => {
+  it("prioritizes Manager over Athlete when both roles are present", () => {
     expect(resolveSidebarRole("user", ["athlete", "manager"])).toBe("Manager");
   });
 
-  it("devuelve Athlete cuando solo tiene membresías de atleta", () => {
+  it("returns Athlete when the user only has athlete memberships", () => {
     expect(resolveSidebarRole("user", ["athlete"])).toBe("Athlete");
   });
 
-  it("devuelve Sin club cuando no tiene membresías", () => {
+  it("returns Sin club when the user has no memberships", () => {
     expect(resolveSidebarRole("user", [])).toBe("Sin club");
   });
 });
 
 describe("getSidebarUser", () => {
-  it("consulta solo image y roles de memberships y devuelve SidebarUser", async () => {
+  it("queries only image and membership roles and returns SidebarUser", async () => {
     const findUnique = vi.fn().mockResolvedValueOnce({
       image: "/api/files/avatar-1",
       memberships: [{ role: "manager" }],
@@ -45,7 +45,7 @@ describe("getSidebarUser", () => {
     });
   });
 
-  it("usa Usuario como fallback cuando el nick está vacío", async () => {
+  it("falls back to Usuario when nick is empty", async () => {
     const findUnique = vi.fn().mockResolvedValueOnce({ image: null, memberships: [] });
     const db = { user: { findUnique } } as unknown as PrismaClient;
 

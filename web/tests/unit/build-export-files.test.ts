@@ -93,7 +93,7 @@ async function dataJsonOf(
 }
 
 describe("buildExportFiles", () => {
-  it("data.json lleva el perfil del usuario con fechas ISO en UTC", async () => {
+  it("data.json includes the user's profile with ISO timestamps in UTC", async () => {
     expect(await dataJsonOf(athlete)).toEqual({
       exported_at: "2026-10-06T11:28:00Z",
       profile: {
@@ -119,17 +119,17 @@ describe("buildExportFiles", () => {
   });
 
   it.each([
-    ["solo contraseña", { hasPassword: true, providers: [] }, ["password"]],
-    ["solo Google", { hasPassword: false, providers: ["google"] }, ["google"]],
-    ["contraseña y Google", { hasPassword: true, providers: ["google"] }, ["password", "google"]],
-    ["sin ningún método", { hasPassword: false, providers: [] }, []],
+    ["password only", { hasPassword: true, providers: [] }, ["password"]],
+    ["Google only", { hasPassword: false, providers: ["google"] }, ["google"]],
+    ["password and Google", { hasPassword: true, providers: ["google"] }, ["password", "google"]],
+    ["no methods", { hasPassword: false, providers: [] }, []],
   ])("login_methods: %s", async (_name, methods, expected) => {
     const data = await dataJsonOf({ ...athlete, ...methods });
 
     expect(data.profile.login_methods).toEqual(expected);
   });
 
-  it("ningún fichero contiene secretos aunque la fuente los traiga de más", async () => {
+  it("no file contains secrets even if the source includes extra fields", async () => {
     const leaky = {
       ...athlete,
       passwordHash: "$2b$10$secret-hash",
@@ -148,7 +148,7 @@ describe("buildExportFiles", () => {
     }
   });
 
-  it("access_log lleva solo fecha sin milisegundos, acción, recurso y rol, sin quién actuó", async () => {
+  it("access_log includes only timestamp without milliseconds, action, resource and role, without who acted", async () => {
     const entry: AccessLogEntry = {
       created_at: "2026-10-05T09:10:00.123Z",
       action: "block",
@@ -162,7 +162,7 @@ describe("buildExportFiles", () => {
     expect(Object.keys(data.access_log[0]).sort()).toEqual(["action", "actor_role", "created_at", "resource"]);
   });
 
-  it("incluye un README.txt que dice qué contiene el ZIP y qué no", async () => {
+  it("includes a README.txt explaining what the ZIP contains and what it excludes", async () => {
     const files = await buildExportFiles(athlete.id, repositoryWith(athlete), NOW);
 
     expect(files!.map((file) => file.name)).toEqual(["data.json", "sessions.csv", "messages.csv", "session_logs.csv", "README.txt"]);
@@ -193,7 +193,7 @@ describe("buildExportFiles", () => {
     expect(readme).toContain("Datos que escribiste como Manager sobre otras personas");
   });
 
-  it("sessions.csv lleva la cabecera de la spec y una fila por sesión, con celdas vacías para lo ausente", async () => {
+  it("sessions.csv has the spec header and one row per session, with empty cells for missing values", async () => {
     const free: ExportSessionSource = {
       ...session,
       id: "55555555-5555-4555-8555-555555555555",
@@ -216,13 +216,13 @@ describe("buildExportFiles", () => {
     );
   });
 
-  it("sessions.csv lleva solo la cabecera si el usuario no tiene sesiones", async () => {
+  it("sessions.csv has only the header if the user has no sessions", async () => {
     expect(await sessionsCsvOf([])).toBe(
       "session_id,org_id,origin,session_type,target_distance_m,target_pace_s_per_km,target_duration_s,scheduled_at,group_id,customizes_session_id\r\n",
     );
   });
 
-  it("messages.csv lleva la cabecera de la spec, el id como texto y deleted_at vacío si no se borró", async () => {
+  it("messages.csv has the spec header, id as text and empty deleted_at when not deleted", async () => {
     const dm: ExportMessageSource = {
       id: BigInt("9007199254740993"),
       conversationId: "66666666-6666-4666-8666-666666666666",
@@ -250,7 +250,7 @@ describe("buildExportFiles", () => {
     );
   });
 
-  it("messages.csv incluye los mensajes borrados con su fecha de borrado", async () => {
+  it("messages.csv includes deleted messages with their deletion timestamp", async () => {
     const deleted: ExportMessageSource = {
       id: BigInt(7),
       conversationId: "66666666-6666-4666-8666-666666666666",
@@ -265,7 +265,7 @@ describe("buildExportFiles", () => {
     );
   });
 
-  it("messages.csv entrecomilla el texto con comas y saltos de línea, y neutraliza fórmulas en el cuerpo", async () => {
+  it("messages.csv quotes text with commas and newlines, and neutralizes formulas in the body", async () => {
     const base: ExportMessageSource = {
       id: BigInt(1),
       conversationId: "66666666-6666-4666-8666-666666666666",
@@ -284,7 +284,7 @@ describe("buildExportFiles", () => {
     expect(csv).toContain(`2,${base.conversationId},event,"hola, ""mundo""\nadiós",`);
   });
 
-  it("messages.csv lleva solo la cabecera si el usuario no ha escrito mensajes", async () => {
+  it("messages.csv has only the header if the user has written no messages", async () => {
     expect(await messagesCsvOf([])).toBe("message_id,conversation_id,kind,body,created_at,deleted_at\r\n");
   });
 
@@ -298,7 +298,7 @@ describe("buildExportFiles", () => {
     extra: { avg_heart_rate_bpm: 148, max_heart_rate_bpm: 175 },
   };
 
-  it("session_logs.csv lleva la cabecera de la spec y una fila por registro, con la fecha sin milisegundos", async () => {
+  it("session_logs.csv has the spec header and one row per log, with timestamp without milliseconds", async () => {
     const incomplete: ExportSessionLogSource = {
       ...log,
       sessionId: "99999999-9999-4999-8999-999999999999",
@@ -320,30 +320,30 @@ describe("buildExportFiles", () => {
     );
   });
 
-  it("session_logs.csv deja vacías rpe y las frecuencias tras la purga, y el resto de columnas igual", async () => {
+  it("session_logs.csv leaves rpe and heart rates empty after purge, keeping the remaining columns unchanged", async () => {
     const purged: ExportSessionLogSource = { ...log, rpe: null, extra: null };
 
     expect(await sessionLogsCsvOf([purged])).toContain(`${log.sessionId},true,,10200,3600,2026-10-01T07:30:00Z,,,\r\n`);
   });
 
-  it("session_logs.csv deja vacías las tres columnas de extra si extra no cumple el esquema", async () => {
+  it("session_logs.csv leaves the three extra columns empty when extra does not match the schema", async () => {
     const wrong: ExportSessionLogSource = { ...log, extra: { incompletion_reason: "otra cosa", notes: "texto libre" } };
 
     expect(await sessionLogsCsvOf([wrong])).toContain(`${log.sessionId},true,7,10200,3600,2026-10-01T07:30:00Z,,,\r\n`);
   });
 
-  it("session_logs.csv lleva solo la cabecera si el usuario no tiene registros", async () => {
+  it("session_logs.csv has only the header if the user has no logs", async () => {
     expect(await sessionLogsCsvOf([])).toBe(
       "session_id,completed,rpe,distance_m,duration_s,performed_at,incompletion_reason,avg_heart_rate_bpm,max_heart_rate_bpm\r\n",
     );
   });
 
-  it("devuelve null si el usuario no existe", async () => {
+  it("returns null if the user does not exist", async () => {
     expect(await buildExportFiles(athlete.id, repositoryWith(null), NOW)).toBeNull();
     expect(await buildExportFiles(athlete.id, repositoryWith(athlete, [], null), NOW)).toBeNull();
   });
 
-  it("settings y consents salen con los nombres de la spec; la versión es un entero", async () => {
+  it("settings and consents use the spec field names; version is an integer", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       settings: { statsPublic: true, notificationsEnabled: false, showOnline: false },
@@ -354,7 +354,7 @@ describe("buildExportFiles", () => {
     expect(data.consents).toEqual({ health_consent_at: "2026-02-01T10:00:00Z", health_consent_version: 1 });
   });
 
-  it("memberships lleva org_id, org_name, role y joined_at en UTC", async () => {
+  it("memberships includes org_id, org_name, role and joined_at in UTC", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       memberships: [{ orgId: "org-1", orgName: "Club Running Madrid", role: "athlete", joinedAt: new Date("2026-01-15T00:00:00.000Z") }],
@@ -365,7 +365,7 @@ describe("buildExportFiles", () => {
     ]);
   });
 
-  it("groups lleva group_id, org_id, name, level y objective, con null para lo ausente", async () => {
+  it("groups includes group_id, org_id, name, level and objective, with null for missing values", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       groups: [{ groupId: "group-1", orgId: "org-1", name: "Grupo maratón", level: null, objective: "maratón" }],
@@ -376,7 +376,7 @@ describe("buildExportFiles", () => {
     ]);
   });
 
-  it("events lleva el estado de su petición y las fechas en UTC", async () => {
+  it("events includes the spot request status and timestamps in UTC", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       events: [
@@ -405,7 +405,7 @@ describe("buildExportFiles", () => {
     ]);
   });
 
-  it("feedback_received no lleva manager y admite un Event borrado (event_id null)", async () => {
+  it("feedback_received omits manager and allows a deleted Event (event_id null)", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       feedbackReceived: [
@@ -421,7 +421,7 @@ describe("buildExportFiles", () => {
     expect(JSON.stringify(data)).not.toContain("manager");
   });
 
-  it("contacts lleva solo estado, quién lo pidió y fecha", async () => {
+  it("contacts includes only status, requester and timestamp", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       contacts: [
@@ -436,7 +436,7 @@ describe("buildExportFiles", () => {
     ]);
   });
 
-  it("notifications serializa el id bigint como string y no lleva payload", async () => {
+  it("notifications serializes bigint id as string and omits payload", async () => {
     const data = await dataJsonOf(athlete, {
       ...emptyAccount,
       notifications: [

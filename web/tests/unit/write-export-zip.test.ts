@@ -17,7 +17,7 @@ describe("writeExportZip", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("escribe un ZIP con los ficheros dados, también con acentos", async () => {
+  it("writes a ZIP with the given files, including accented characters", async () => {
     const destination = path.join(dir, "export.zip");
 
     await writeExportZip(
@@ -34,7 +34,7 @@ describe("writeExportZip", () => {
     });
   });
 
-  it("crea la carpeta de destino y no deja ficheros temporales", async () => {
+  it("creates the destination folder and leaves no temporary files", async () => {
     const destination = path.join(dir, "exports", "abc.zip");
 
     await writeExportZip([{ name: "a.txt", content: "a" }], destination);
@@ -42,7 +42,7 @@ describe("writeExportZip", () => {
     expect(await readdir(path.join(dir, "exports"))).toEqual(["abc.zip"]);
   });
 
-  it("si falla, rechaza y no deja ni el ZIP final ni el temporal", async () => {
+  it("rejects on failure and leaves neither the final ZIP nor the temporary file", async () => {
     // The parent of the destination is a regular file, so the folder cannot be created
     const blocker = path.join(dir, "blocker");
     await writeFile(blocker, "not a folder");
@@ -54,7 +54,7 @@ describe("writeExportZip", () => {
     expect(await readdir(dir)).toEqual(["blocker"]);
   });
 
-  it("si falla la escritura del ZIP, borra el temporal y no crea el final", async () => {
+  it("deletes the temporary file and does not create the final ZIP if writing fails", async () => {
     // An empty entry name makes archiver throw while the file is already open
     const destination = path.join(dir, "abc.zip");
 

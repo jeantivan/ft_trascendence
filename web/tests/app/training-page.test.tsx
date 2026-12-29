@@ -39,7 +39,7 @@ describe("/training page", () => {
     vi.clearAllMocks();
   });
 
-  it("muestra estado vacío con enlace a /club cuando el usuario no pertenece a ningún club", async () => {
+  it("shows an empty state with a link to /club when the user belongs to no club", async () => {
     vi.mocked(getTrainingPageData).mockResolvedValue({ status: "no-club" });
 
     render(await TrainingPage({ searchParams: Promise.resolve({}) }));
@@ -50,7 +50,7 @@ describe("/training page", () => {
     expect(screen.getByRole("link", { name: /explorar clubes/i })).toHaveAttribute("href", "/club");
   });
 
-  it("muestra la agenda del atleta con selector de club y controles de sesión libre sin controles de manager", async () => {
+  it("shows the athlete's schedule with club selector and free-session controls without manager controls", async () => {
     vi.mocked(getTrainingPageData).mockResolvedValue({
       status: "ready",
       clubs: [CLUB_1, CLUB_2],

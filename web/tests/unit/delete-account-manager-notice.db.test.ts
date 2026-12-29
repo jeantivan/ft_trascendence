@@ -19,7 +19,7 @@ const USER_IDS = [ADMIN_1, ADMIN_2, MANAGER_A, MANAGER_B];
 const ORG_IDS = [ORG_1, ORG_2];
 
 // Real password hashing on every OTP: with other test files running in parallel the 5 s default is too tight
-describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000 }, () => {
+describe("deleteAccount: Admin notice for club without Manager", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   async function createUser(id: string, roleGlobal: "admin" | "user") {
@@ -64,7 +64,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     await db.$disconnect();
   });
 
-  it("avisa al Admin cuando se borra al último Manager de un club", async () => {
+  it("notifies the Admin when the last Manager of a club is deleted", async () => {
     await createClub(ORG_1, [MANAGER_A]);
 
     await deleteWithFreshOtp(MANAGER_A, db);
@@ -72,7 +72,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     expect(await notices()).toEqual([[ADMIN_1, ORG_1]]);
   });
 
-  it("no avisa si queda otro Manager en el club", async () => {
+  it("does not notify if another Manager remains in the club", async () => {
     await createClub(ORG_1, [MANAGER_A, MANAGER_B]);
 
     await deleteWithFreshOtp(MANAGER_A, db);
@@ -80,7 +80,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     expect(await notices()).toEqual([]);
   });
 
-  it("avisa si el único otro Manager del club está bloqueado", async () => {
+  it("notifies if the only other Manager of the club is blocked", async () => {
     await createClub(ORG_1, [MANAGER_A, MANAGER_B]);
     await db.user.update({ where: { id: MANAGER_B }, data: { blockedAt: new Date() } });
 
@@ -89,7 +89,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     expect(await notices()).toEqual([[ADMIN_1, ORG_1]]);
   });
 
-  it("con varios clubes avisa solo por los que quedan sin Manager", async () => {
+  it("with multiple clubs, notifies only for those left without a Manager", async () => {
     await createClub(ORG_1, [MANAGER_A]);
     await createClub(ORG_2, [MANAGER_A, MANAGER_B]);
 
@@ -98,7 +98,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     expect(await notices()).toEqual([[ADMIN_1, ORG_1]]);
   });
 
-  it("con varios Admins, cada uno recibe su propia notificación", async () => {
+  it("with multiple Admins, each receives their own notification", async () => {
     await createUser(ADMIN_2, "admin");
     await createClub(ORG_1, [MANAGER_A]);
     await createClub(ORG_2, [MANAGER_A]);
@@ -113,7 +113,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     ]);
   });
 
-  it("si el que se borra es Admin y último Manager, solo avisa a los otros Admins", async () => {
+  it("if the deleted user is an Admin and last Manager, notifies only the other Admins", async () => {
     await createUser(ADMIN_2, "admin");
     await db.user.update({ where: { id: MANAGER_A }, data: { roleGlobal: "admin" } });
     await createClub(ORG_1, [MANAGER_A]);
@@ -126,7 +126,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
     ]);
   });
 
-  it("si falla crear las notificaciones, el borrado también se revierte", async () => {
+  it("if creating notifications fails, the deletion also rolls back", async () => {
     await createClub(ORG_1, [MANAGER_A]);
     const { injected, failing } = failNotifications(db);
 
@@ -150,7 +150,7 @@ describe("deleteAccount: aviso al Admin por club sin Manager", { timeout: 30_000
   // Without serialization both transactions see the other Manager and nobody warns the Admin.
   // The race is timing dependent, so it is repeated: it protects against regressions
   // more than it proves the lock is correct.
-  it("dos Managers que se borran a la vez no dejan el club sin Manager y sin aviso", async () => {
+  it("two Managers deleting simultaneously do not leave the club without a Manager and without a notice", async () => {
     for (let round = 0; round < 10; round++) {
       await createClub(ORG_1, [MANAGER_A, MANAGER_B]);
 

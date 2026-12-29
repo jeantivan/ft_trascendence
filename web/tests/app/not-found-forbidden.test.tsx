@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe("not-found (404)", () => {
-  it("muestra el 404 y enlaza al Dashboard y a los Events", () => {
+  it("shows 404 and links to Dashboard and Events", () => {
     render(<NotFound />);
     expect(screen.getByRole("heading", { level: 1, name: "404" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver al Dashboard" })).toHaveAttribute(
@@ -24,7 +24,7 @@ describe("not-found (404)", () => {
 });
 
 describe("forbidden (403)", () => {
-  it("muestra el 403 y enlaza al Dashboard", () => {
+  it("shows 403 and links to Dashboard", () => {
     render(<Forbidden />);
     expect(screen.getByRole("heading", { level: 1, name: "403" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Volver al Dashboard" })).toHaveAttribute(
@@ -33,14 +33,14 @@ describe("forbidden (403)", () => {
     );
   });
 
-  it("no revela qué rol da acceso", () => {
+  it("does not reveal which role grants access", () => {
     render(<Forbidden />);
     expect(screen.queryByText(/manager|admin|athlete/i)).toBeNull();
   });
 });
 
 describe("ErrorNavButton", () => {
-  it("fuerza navegación completa cuando ya estamos en el mismo pathname con otros query params", () => {
+  it("forces a full navigation when already on the same pathname with different query params", () => {
     window.history.replaceState(null, "", "/dashboard?athleteId=00000000-0000-4000-8000-000000000004");
     const onHardNavigate = vi.fn();
 
@@ -56,7 +56,7 @@ describe("ErrorNavButton", () => {
     expect(onHardNavigate).toHaveBeenCalledWith(`${window.location.origin}/dashboard`);
   });
 
-  it("deja navegación normal de Next.js cuando el pathname es distinto", () => {
+  it("keeps standard Next.js navigation when the pathname differs", () => {
     window.history.replaceState(null, "", "/events/inexistente");
     const onHardNavigate = vi.fn();
     let preventedByButton: boolean | undefined;

@@ -102,7 +102,7 @@ describe("user settings server actions", () => {
     authMock.mockResolvedValue({ authTime: Math.floor(Date.now() / 1000) });
   });
 
-  it("updateNickAction actualiza el nick y revalida /settings", async () => {
+  it("updateNickAction updates the nick and revalidates /settings", async () => {
     updateNickMock.mockResolvedValue({});
     const res = await updateNickAction(null, makeFormData({ nick: "nuevo_nick" }));
     expect(requireAuthMock).toHaveBeenCalledOnce();
@@ -111,7 +111,7 @@ describe("user settings server actions", () => {
     expect(res).toEqual({ success: true, message: "Nick actualizado correctamente" });
   });
 
-  it("updatePasswordAction rechaza si las contraseñas nuevas no coinciden", async () => {
+  it("updatePasswordAction rejects when new passwords do not match", async () => {
     const res = await updatePasswordAction(
       null,
       makeFormData({
@@ -124,7 +124,7 @@ describe("user settings server actions", () => {
     expect(updatePasswordMock).not.toHaveBeenCalled();
   });
 
-  it("updatePasswordAction pasa recentAuth al servicio y devuelve requiresReauth si lanza RecentAuthRequiredError", async () => {
+  it("updatePasswordAction passes recentAuth to the service and returns requiresReauth on RecentAuthRequiredError", async () => {
     getProfileMock.mockResolvedValueOnce({ hasPassword: false });
     authMock.mockResolvedValueOnce({ authTime: Math.floor(Date.now() / 1000) - 600 });
     updatePasswordMock.mockRejectedValueOnce(new RecentAuthRequiredError());
@@ -146,12 +146,12 @@ describe("user settings server actions", () => {
     expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 
-  it("reauthenticateAction cierra sesión y redirige a /login con callbackUrl=/settings", async () => {
+  it("reauthenticateAction signs out and redirects to /login with callbackUrl=/settings", async () => {
     await reauthenticateAction();
     expect(signOutMock).toHaveBeenCalledWith({ redirectTo: "/login?callbackUrl=/settings" });
   });
 
-  it("updateEmailAction traduce InvalidCurrentPasswordError, EmailChangeNotAllowedForOAuthError y UserAlreadyExistsError", async () => {
+  it("updateEmailAction translates InvalidCurrentPasswordError, EmailChangeNotAllowedForOAuthError and UserAlreadyExistsError", async () => {
     updateEmailMock.mockRejectedValueOnce(new InvalidCurrentPasswordError("Contraseña incorrecta"));
     expect(
       await updateEmailAction(null, makeFormData({ email: "nuevo@b.com", currentPassword: "wrong" }))
@@ -172,7 +172,7 @@ describe("user settings server actions", () => {
     });
   });
 
-  it("updatePrivacyAction, consentimiento y purga llaman al servicio y revalidan", async () => {
+  it("updatePrivacyAction, health consent and purge call the service and revalidate", async () => {
     updatePrivacyMock.mockResolvedValue({});
     giveHealthConsentMock.mockResolvedValue({});
     withdrawHealthConsentMock.mockResolvedValue({});

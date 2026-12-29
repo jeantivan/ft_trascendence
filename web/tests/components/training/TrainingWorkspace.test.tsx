@@ -89,7 +89,7 @@ describe("TrainingWorkspace", () => {
     vi.clearAllMocks();
   });
 
-  it("navega a /training?orgId=... al cambiar el club activo", () => {
+  it("navigates to /training?orgId=... when switching the active club", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A, CLUB_B]}
@@ -108,7 +108,7 @@ describe("TrainingWorkspace", () => {
     expect(push).toHaveBeenCalledWith(`/training?orgId=${CLUB_B.id}`);
   });
 
-  it("muestra controles de Manager y permite crear una plantilla añadiendo y reordenando sesiones", async () => {
+  it("shows Manager controls and allows creating a template by adding and reordering sessions", async () => {
     vi.mocked(createTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: SAMPLE_TEMPLATE,
@@ -179,7 +179,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("permite editar una plantilla existente precargando sus datos", async () => {
+  it("allows editing an existing template with its data preloaded", async () => {
     vi.mocked(updateTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: { ...SAMPLE_TEMPLATE, name: "Preparación 10K Editada" },
@@ -232,7 +232,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("recalcula la duración al editar la distancia de una sesión existente con métricas coherentes", async () => {
+  it("recomputes duration when editing the distance of an existing session with coherent metrics", async () => {
     vi.mocked(updateTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: SAMPLE_TEMPLATE,
@@ -283,7 +283,7 @@ describe("TrainingWorkspace", () => {
     );
   });
 
-  it("pide confirmación antes de eliminar una plantilla y ejecuta deleteTrainingTemplateAction", async () => {
+  it("asks for confirmation before deleting a template and runs deleteTrainingTemplateAction", async () => {
     vi.mocked(deleteTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: undefined,
@@ -318,7 +318,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("permite asignar una plantilla a un grupo y fecha de inicio", async () => {
+  it("allows assigning a template to a group and start date", async () => {
     vi.mocked(assignTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: [],
@@ -364,7 +364,7 @@ describe("TrainingWorkspace", () => {
     );
   });
 
-  it("muestra EmptyState adecuado sin plantillas para Manager y para Atleta", () => {
+  it("shows the appropriate EmptyState without templates for Manager and Athlete", () => {
     const { rerender } = render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -399,7 +399,7 @@ describe("TrainingWorkspace", () => {
     expect(screen.queryByRole("button", { name: /nueva plantilla/i })).toBeNull();
   });
 
-  it("muestra aviso en AssignTemplateModal cuando el club no tiene grupos", () => {
+  it("shows a notice in AssignTemplateModal when the club has no groups", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -419,7 +419,7 @@ describe("TrainingWorkspace", () => {
     expect(within(dialog).queryByRole("button", { name: /confirmar asignación/i })).toBeNull();
   });
 
-  it("permite eliminar una sesión añadida dentro del formulario de plantilla", async () => {
+  it("allows removing an added session inside the template form", async () => {
     vi.mocked(createTrainingTemplateAction).mockResolvedValue({
       success: true,
       data: SAMPLE_TEMPLATE,
@@ -474,7 +474,7 @@ describe("TrainingWorkspace", () => {
     });
   });
 
-  it("autocompleta la tercera métrica en el formulario al rellenar dos campos", () => {
+  it("auto-fills the third metric in the form when two fields are filled", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -509,7 +509,7 @@ describe("TrainingWorkspace", () => {
     expect(durationInput.value).toBe("45:00");
   });
 
-  it("deshabilita el envío y evita doble llamada mientras una asignación está en curso (#238)", async () => {
+  it("disables submission and prevents duplicate calls while an assignment is in progress (#238)", async () => {
     let resolveAssign: ((value: { success: true; data: never[] }) => void) | undefined;
     vi.mocked(assignTrainingTemplateAction).mockImplementation(
       () =>
@@ -554,7 +554,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("muestra el error del servidor sin cerrar el modal cuando una acción devuelve success: false", async () => {
+  it("shows the server error without closing the modal when an action returns success: false", async () => {
     vi.mocked(assignTrainingTemplateAction).mockResolvedValue({
       success: false,
       error: "Esta plantilla ya estaba asignada a este grupo en esa fecha",
@@ -584,7 +584,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("captura rechazos de Server Actions (404/red) y muestra alerta en el modal", async () => {
+  it("catches Server Action rejections (404/network) and shows an alert in the modal", async () => {
     const notFoundError = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), {
       digest: "NEXT_HTTP_ERROR_FALLBACK;404",
     });
@@ -614,7 +614,7 @@ describe("TrainingWorkspace", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("valida nombre, día y métricas en cliente antes de llamar a createTrainingTemplateAction", async () => {
+  it("validates name, day and metrics on the client before calling createTrainingTemplateAction", async () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -651,7 +651,7 @@ describe("TrainingWorkspace", () => {
     expect(createTrainingTemplateAction).not.toHaveBeenCalled();
   });
 
-  it("marca solo los inputs de la sesión con error en cliente o servidor", async () => {
+  it("highlights only the session inputs with client or server errors", async () => {
     vi.mocked(createTrainingTemplateAction).mockResolvedValue({
       success: false,
       error: "La distancia, el ritmo y la duración no son coherentes entre sí",
@@ -866,12 +866,12 @@ const MANAGER_CLUB_SESSIONS: ScheduleSessionItem[] = [
   },
 ];
 
-describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
+describe("TrainingWorkspace · Session schedule (#140)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("muestra la agenda cronológica del atleta y solo muestra Editar/Eliminar en Free Sessions", () => {
+  it("shows the athlete's chronological schedule and shows Edit/Delete only on Free Sessions", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -933,7 +933,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(incompleteBadge.querySelector("svg")).toBeNull();
   });
 
-  it("permite al atleta crear, editar y eliminar sus propias Free Sessions con cálculo en vivo", async () => {
+  it("allows the athlete to create, edit and delete their own Free Sessions with live calculation", async () => {
     vi.mocked(createFreeSessionAction).mockResolvedValue({
       success: true,
       data: {} as never,
@@ -1032,7 +1032,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(deleteFreeSessionAction).toHaveBeenCalledWith(CLUB_A.id, "sess-free-1");
   });
 
-  it("permite al Manager filtrar sesiones y muestra Free Sessions en solo lectura y bloqueos claros", () => {
+  it("allows the Manager to filter sessions and shows Free Sessions read-only with clear locks", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -1073,7 +1073,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(screen.getByText(/4 sesiones/i)).toBeInTheDocument();
   });
 
-  it("permite al Manager adaptar una sesión de grupo precargando objetivos y filtrando atletas elegibles", async () => {
+  it("allows the Manager to adapt a group session preloading targets and filtering eligible athletes", async () => {
     vi.mocked(createCustomizedSessionAction).mockResolvedValue({
       success: true,
       data: {} as never,
@@ -1142,7 +1142,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     ).toBeDisabled();
   });
 
-  it("permite al Manager crear una Customized Session directa, editar y borrar sesiones de grupo no bloqueadas", async () => {
+  it("allows the Manager to create a direct Customized Session and edit/delete unlocked group sessions", async () => {
     vi.mocked(createCustomizedSessionAction).mockResolvedValue({
       success: true,
       data: {} as never,
@@ -1238,7 +1238,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     );
   });
 
-  it("muestra error 409 dentro del modal sin cerrarlo cuando el servidor rechaza el borrado", async () => {
+  it("shows a 409 error inside the modal without closing it when the server rejects deletion", async () => {
     vi.mocked(deleteManagerSessionAction).mockResolvedValue({
       success: false,
       error: "No se puede modificar ni eliminar una sesión que ya tiene registros",
@@ -1275,7 +1275,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("permite al Manager editar y eliminar una Customized Session sin registros", async () => {
+  it("allows the Manager to edit and delete a Customized Session without logs", async () => {
     vi.mocked(updateManagerSessionAction).mockResolvedValue({
       success: true,
       data: {} as never,
@@ -1343,7 +1343,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     );
   });
 
-  it("deshabilita Adaptar a atleta en grupos sin miembros y mantiene sesiones logueadas al filtrar por ex-miembro", () => {
+  it("disables Adaptar a atleta for groups without members and keeps logged sessions when filtering by former member", () => {
     const emptyGroupSession: ScheduleSessionItem = {
       ...MANAGER_CLUB_SESSIONS[0],
       id: "mgr-empty-group",
@@ -1381,7 +1381,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(screen.getByText(/Grupo · Grupo Vacío/)).toBeInTheDocument();
   });
 
-  it("bloquea el doble envío en el mismo frame mediante ref síncrono antes del re-render", async () => {
+  it("blocks double submission in the same frame via a synchronous ref before re-render", async () => {
     let resolveCreate!: (value: { success: true; data: never }) => void;
     vi.mocked(createFreeSessionAction).mockImplementation(
       () =>
@@ -1420,7 +1420,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("permite al Athlete registrar sesión libre en un paso, editar/eliminar logs, otorgar consentimiento in-situ y ver Volume Alert", async () => {
+  it("allows the Athlete to log a free session in one step, edit/delete logs, grant consent inline and see Volume Alert", async () => {
     vi.mocked(createFreeSessionWithLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -1584,7 +1584,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(refresh).toHaveBeenCalledTimes(4);
   });
 
-  it("no muestra acciones de registro de métricas ni sesión libre en un paso al Manager", () => {
+  it("does not show log-metrics or one-step free-session actions to the Manager", () => {
     render(
       <TrainingWorkspace
         clubs={[CLUB_A]}
@@ -1603,7 +1603,7 @@ describe("TrainingWorkspace · Agenda de sesiones (#140)", () => {
     expect(screen.queryByRole("button", { name: /editar registro/i })).toBeNull();
   });
 
-  it("formatea Volume Alert entre 10.01% y 10.49% sin redondear a +10%, limpia estado al cambiar de club y resetea consentimiento revocado", async () => {
+  it("formats Volume Alert between 10.01% and 10.49% without rounding to +10%, clears state on club change and resets revoked consent", async () => {
     vi.mocked(createFreeSessionWithLogAction).mockResolvedValueOnce({
       success: true,
       data: {

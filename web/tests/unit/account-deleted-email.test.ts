@@ -31,7 +31,7 @@ describe("sendAccountDeletedEmail (#446)", () => {
     vi.restoreAllMocks();
   });
 
-  it("envía el email de confirmación al destinatario indicado sin avisos", async () => {
+  it("sends the confirmation email to the given recipient without warnings", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const send = vi.fn().mockResolvedValue(undefined);
 
@@ -46,7 +46,7 @@ describe("sendAccountDeletedEmail (#446)", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("si el envío SMTP falla, no lanza excepción y el aviso no incluye el email ni detalles técnicos", async () => {
+  it("does not throw if SMTP delivery fails and logs no email or technical details", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const send = vi.fn().mockRejectedValue(new Error("ECONNREFUSED for delete-account-1@example.test"));
 
@@ -57,7 +57,7 @@ describe("sendAccountDeletedEmail (#446)", () => {
     expect(warn).toHaveBeenCalledWith("Account deleted, but confirmation email failed (Error)");
   });
 
-  it("si falla la configuración del mailer, no lanza excepción y registra aviso sin PII", async () => {
+  it("does not throw if mailer configuration fails and logs a warning without PII", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const createMailer = vi.fn(() => {
       throw new Error("SMTP_HOST, SMTP_PORT and MAIL_FROM must be set to send email");

@@ -13,7 +13,7 @@ const EMPTY_STATE: SessionMetricsState = {
 };
 
 describe("recomputeSessionMetrics", () => {
-  it("calcula duración automáticamente cuando se rellenan distancia y ritmo", () => {
+  it("calculates duration automatically when distance and pace are filled", () => {
     const step1 = recomputeSessionMetrics(EMPTY_STATE, "distanceKm", "10");
     expect(step1).toEqual({
       distanceKm: "10",
@@ -31,7 +31,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("recalcula el campo automático si cambia otro campo mientras sigue marcado como automático", () => {
+  it("recomputes the auto field when another field changes while still marked automatic", () => {
     const initial: SessionMetricsState = {
       distanceKm: "10",
       pace: "4:30",
@@ -48,7 +48,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("calcula ritmo automáticamente cuando se rellenan distancia y duración", () => {
+  it("calculates pace automatically when distance and duration are filled", () => {
     const step1 = recomputeSessionMetrics(EMPTY_STATE, "distanceKm", "10");
     const step2 = recomputeSessionMetrics(step1, "duration", "45:00");
 
@@ -60,7 +60,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("calcula distancia automáticamente cuando se rellenan duración y ritmo", () => {
+  it("calculates distance automatically when duration and pace are filled", () => {
     const step1 = recomputeSessionMetrics(EMPTY_STATE, "duration", "47:15");
     const step2 = recomputeSessionMetrics(step1, "pace", "4:30");
 
@@ -72,7 +72,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("recalcula el campo emparejado cuando los tres campos tienen valor", () => {
+  it("recomputes the paired field when all three fields have values", () => {
     const loadedSession: SessionMetricsState = {
       distanceKm: "10",
       pace: "6:00",
@@ -121,7 +121,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("permite vaciar un campo con los tres rellenos sin volver a rellenarlo al instante", () => {
+  it("allows clearing a field when all three are filled without immediately refilling it", () => {
     const autoDuration: SessionMetricsState = {
       distanceKm: "10",
       pace: "4:30",
@@ -138,7 +138,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("ignora entradas parciales o inválidas sin romper el estado ni sobrescribir", () => {
+  it("ignores partial or invalid inputs without breaking state or overwriting", () => {
     const step1: SessionMetricsState = {
       distanceKm: "10",
       pace: "4:",
@@ -155,7 +155,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("limpia el campo automático anterior si se borra uno de los campos de entrada", () => {
+  it("clears the previous auto field if one of the input fields is cleared", () => {
     const autoDuration: SessionMetricsState = {
       distanceKm: "10",
       pace: "4:30",
@@ -172,7 +172,7 @@ describe("recomputeSessionMetrics", () => {
     });
   });
 
-  it("limpia un campo automático obsoleto si el recálculo se sale de rango, sin tocar valores manuales", () => {
+  it("clears a stale auto field if recomputation falls out of range without touching manual values", () => {
     const autoDuration: SessionMetricsState = {
       distanceKm: "10",
       pace: "4:30",
@@ -206,16 +206,16 @@ describe("recomputeSessionMetrics", () => {
 });
 
 describe("inferInitialAutoField", () => {
-  it("marca duration cuando las tres métricas cuadran de forma exacta", () => {
+  it("marks duration when all three metrics match exactly", () => {
     expect(inferInitialAutoField(10000, 300, 3000)).toBe("duration");
   });
 
-  it("marca duration cuando el ritmo guardado tiene redondeo respecto a distancia y duración", () => {
+  it("marks duration when the saved pace has rounding relative to distance and duration", () => {
     // 10 km en 47:23 (2843 s) -> ritmo promedio 284 s/km (4:44)
     expect(inferInitialAutoField(10000, 284, 2843)).toBe("duration");
   });
 
-  it("devuelve null cuando falta alguna métrica o no son coherentes entre sí", () => {
+  it("returns null when any metric is missing or inconsistent", () => {
     expect(inferInitialAutoField(10000, 300, null)).toBeNull();
     expect(inferInitialAutoField(10000, 300, undefined)).toBeNull();
     expect(inferInitialAutoField(10000, 300, 2400)).toBeNull();

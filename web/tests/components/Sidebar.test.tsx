@@ -22,7 +22,7 @@ describe("Sidebar", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renderiza un enlace por cada ruta con su destino", () => {
+  it("renders a link for each route with its destination", () => {
     renderWithNotifications(<Sidebar />);
     const nav = screen.getByRole("navigation", { name: "Principal" });
     for (const { href, label } of NAV_ITEMS) {
@@ -33,38 +33,38 @@ describe("Sidebar", () => {
     }
   });
 
-  it("marca solo la ruta actual", () => {
+  it("marks only the current route", () => {
     renderWithNotifications(<Sidebar />);
     const current = screen.getAllByRole("link", { current: "page" });
     expect(current).toHaveLength(1);
     expect(current[0]).toHaveTextContent("Dashboard");
   });
 
-  it("renderiza el botón de cerrar sesión", () => {
+  it("renders the logout button", () => {
     renderWithNotifications(<Sidebar />);
     expect(
       screen.getByRole("button", { name: /cerrar sesión/i })
     ).toBeInTheDocument();
   });
 
-  it("sin ser administrador no enseña el enlace al panel", () => {
+  it("does not show the admin panel link to non-admins", () => {
     renderWithNotifications(<Sidebar />);
     expect(screen.queryByRole("link", { name: "Administración" })).not.toBeInTheDocument();
   });
 
-  it("al administrador le enseña el enlace al panel (#102)", () => {
+  it("shows the admin panel link to an admin (#102)", () => {
     renderWithNotifications(<Sidebar isAdmin />);
     const nav = screen.getByRole("navigation", { name: "Principal" });
     expect(within(nav).getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/admin/accounts");
   });
 
-  it("fija la altura al viewport y mantiene visible el pie al hacer scroll", () => {
+  it("fixes height to the viewport and keeps the footer visible while scrolling", () => {
     renderWithNotifications(<Sidebar />);
     const aside = screen.getByRole("complementary");
     expect(aside).toHaveClass("md:sticky", "md:top-0", "md:h-screen", "md:overflow-y-auto");
   });
 
-  it("muestra el usuario actual (nombre, rol y avatar) sin ser botón ni enlace", () => {
+  it("shows the current user (name, role and avatar) without being a button or link", () => {
     renderWithNotifications(
       <Sidebar
         user={{ nick: "Corredora42", image: "/api/files/a1", role: "Athlete" }}

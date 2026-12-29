@@ -22,14 +22,14 @@ describe("MobileNav", () => {
     vi.unstubAllGlobals();
   });
 
-  it("empieza cerrado", () => {
+  it("starts closed", () => {
     renderWithNotifications(<MobileNav />);
     const button = screen.getByRole("button", { name: "Menú" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  it("abre y cierra con el botón", () => {
+  it("opens and closes with the button", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const button = screen.getByRole("button", { name: "Cerrar" });
@@ -40,7 +40,7 @@ describe("MobileNav", () => {
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  it("aria-controls apunta al panel abierto", () => {
+  it("points aria-controls to the open panel", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const id = screen
@@ -49,14 +49,14 @@ describe("MobileNav", () => {
     expect(screen.getByRole("navigation")).toHaveAttribute("id", id);
   });
 
-  it("cierra con Escape", () => {
+  it("closes on Escape", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  it("cierra al pulsar un enlace", () => {
+  it("closes when clicking a link", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const link = screen.getByRole("link", { name: "Club" });
@@ -66,7 +66,7 @@ describe("MobileNav", () => {
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  it("muestra el botón de cerrar sesión solo con el menú abierto", () => {
+  it("shows the logout button only while the menu is open", () => {
     renderWithNotifications(<MobileNav />);
     expect(
       screen.queryByRole("button", { name: /cerrar sesión/i }),
@@ -78,14 +78,14 @@ describe("MobileNav", () => {
     ).toBeInTheDocument();
   });
 
-  it("pulsar cerrar sesión envía el formulario aunque el menú se cierre", async () => {
+  it("clicking logout submits the form even if the menu closes", async () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     fireEvent.click(screen.getByRole("button", { name: /cerrar sesión/i }));
     await waitFor(() => expect(logoutAction).toHaveBeenCalled());
   });
 
-  it("pulsar cerrar sesión no desmonta el formulario antes de enviarlo", () => {
+  it("clicking logout does not unmount the form before submission", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     const logout = screen.getByRole("button", { name: /cerrar sesión/i });
@@ -94,19 +94,19 @@ describe("MobileNav", () => {
     expect(logout).toBeInTheDocument();
   });
 
-  it("sin ser administrador no enseña el enlace al panel", () => {
+  it("does not show the admin panel link to non-admins", () => {
     renderWithNotifications(<MobileNav />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     expect(screen.queryByRole("link", { name: "Administración" })).not.toBeInTheDocument();
   });
 
-  it("al administrador le enseña el enlace al panel (#102)", () => {
+  it("shows the admin panel link to an admin (#102)", () => {
     renderWithNotifications(<MobileNav isAdmin />);
     fireEvent.click(screen.getByRole("button", { name: "Menú" }));
     expect(screen.getByRole("link", { name: "Administración" })).toHaveAttribute("href", "/admin/accounts");
   });
 
-  it("muestra el usuario actual al abrir el menú sin cerrarlo al pulsarlo", () => {
+  it("shows the current user when opening the menu without closing on click", () => {
     renderWithNotifications(
       <MobileNav
         user={{ nick: "Coach42", image: null, role: "Manager" }}

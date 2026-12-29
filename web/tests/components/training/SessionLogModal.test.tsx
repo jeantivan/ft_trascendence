@@ -67,7 +67,7 @@ describe("SessionLogModal (#144)", () => {
     vi.clearAllMocks();
   });
 
-  it("precarga objetivos, calcula ritmo medio en vivo, muestra descriptores RPE y crea SessionLog completo con métricas de reloj", async () => {
+  it("preloads targets, computes live average pace, shows RPE descriptors and creates a full SessionLog with watch metrics", async () => {
     vi.mocked(createSessionLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -165,7 +165,7 @@ describe("SessionLogModal (#144)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("valida en cliente fecha, distancia, duración y rangos de frecuencia cardíaca", async () => {
+  it("validates date, distance, duration and heart-rate ranges on the client", async () => {
     render(
       <SessionLogModal
         open
@@ -220,7 +220,7 @@ describe("SessionLogModal (#144)", () => {
     expect(within(dialog).getByText(/entero entre 30 y 250 ppm/i)).toBeInTheDocument();
   });
 
-  it("habilita el motivo de no finalización y limpia RPE al marcar la sesión como No completada", async () => {
+  it("enables the non-completion reason and clears RPE when marking the session as not completed", async () => {
     vi.mocked(createSessionLogAction).mockResolvedValue({
       success: true,
       data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
@@ -264,7 +264,7 @@ describe("SessionLogModal (#144)", () => {
     });
   });
 
-  it("permite guardar sin RPE cuando no hay consentimiento y también otorgarlo in-situ con Switch", async () => {
+  it("allows saving without RPE when there is no consent and granting consent inline via Switch", async () => {
     vi.mocked(createSessionLogAction).mockResolvedValue({
       success: true,
       data: { log: {} as never, volumeTrend: null, volumeAlertCrossed: false },
@@ -362,7 +362,7 @@ describe("SessionLogModal (#144)", () => {
     expect(onHealthConsentGranted).toHaveBeenCalledTimes(1);
   });
 
-  it("hidrata el registro existente en edición, envía solo campos modificados (diff mínimo) y limpia opcionales con null", async () => {
+  it("hydrates the existing log in edit mode, sends only modified fields (minimal diff) and clears optional fields with null", async () => {
     vi.mocked(getSessionLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -447,7 +447,7 @@ describe("SessionLogModal (#144)", () => {
     );
   });
 
-  it("al editar solo el RPE omite completed/distanceM/performedAt para no reemitir VOLUME_ALERT ni truncar horas, y si no hay cambios cierra sin llamar al servidor", async () => {
+  it("omits completed/distanceM/performedAt when editing only RPE to avoid re-emitting VOLUME_ALERT or truncating time, and closes without calling the server if nothing changed", async () => {
     vi.mocked(getSessionLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -521,7 +521,7 @@ describe("SessionLogModal (#144)", () => {
     });
   });
 
-  it("bloquea el formulario si falla la carga en edición (evitando sobrescribir con nulls) y permite reintentar", async () => {
+  it("locks the form if loading in edit mode fails (avoiding overwriting with nulls) and allows retrying", async () => {
     vi.mocked(getSessionLogAction)
       .mockRejectedValueOnce(new Error("Network error"))
       .mockResolvedValueOnce({
@@ -584,7 +584,7 @@ describe("SessionLogModal (#144)", () => {
     ).not.toBeDisabled();
   });
 
-  it("permite actualizar distancia/estado sin consentimiento y preserva métricas cardíacas históricas sin borrarlas silenciosamente", async () => {
+  it("allows updating distance/status without consent and preserves historical cardiac metrics without silently deleting them", async () => {
     vi.mocked(getSessionLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -694,7 +694,7 @@ describe("SessionLogModal (#144)", () => {
     });
   });
 
-  it("permite eliminar un registro existente con confirmación, bloquea doble clic y muestra errores de borrado/edición", async () => {
+  it("allows deleting an existing log with confirmation, blocks double clicks and displays delete/edit errors", async () => {
     vi.mocked(getSessionLogAction).mockResolvedValue({
       success: true,
       data: {
@@ -782,7 +782,7 @@ describe("SessionLogModal (#144)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("maneja conflictos de concurrencia, revocación de consentimiento en otra pestaña y registro eliminado", async () => {
+  it("handles concurrency conflicts, consent revocation in another tab and deleted logs", async () => {
     vi.mocked(createSessionLogAction)
       .mockResolvedValueOnce({
         success: false,
@@ -897,7 +897,7 @@ describe("SessionLogModal (#144)", () => {
     expect(onRefreshNeeded).toHaveBeenCalledTimes(3);
   });
 
-  it("bloquea el doble envío en el mismo frame en createFreeSessionWithLog, createSessionLog y updateSessionLog", async () => {
+  it("blocks double submission in the same frame in createFreeSessionWithLog, createSessionLog and updateSessionLog", async () => {
     let resolveFree!: (value: {
       success: true;
       data: { session: never; log: never; volumeTrend: null; volumeAlertCrossed: false };

@@ -33,7 +33,7 @@ describe("verifyOtp", () => {
     vi.mocked(verifyPassword).mockClear();
   });
 
-  it("acepta un código con el propósito correcto", async () => {
+  it("accepts a code with the right purpose", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
 
     const result = await verifyOtp(USER_ID, "delete_account", code, repo);
@@ -41,7 +41,7 @@ describe("verifyOtp", () => {
     expect(result).toEqual({ success: true });
   });
 
-  it("rechaza un código emitido para otro propósito", async () => {
+  it("rejects a code issued for another purpose", async () => {
     const code = await issueCode(USER_ID, "export_data", repo);
 
     const result = await verifyOtp(USER_ID, "delete_account", code, repo);
@@ -52,7 +52,7 @@ describe("verifyOtp", () => {
     expect(record?.consumedAt).toBeNull();
   });
 
-  it("rechaza un código pasados 10 minutos", async () => {
+  it("rejects a code after 10 minutes", async () => {
     const issuedAt = new Date("2026-10-30T12:00:00Z");
     const code = await issueCode(USER_ID, "delete_account", repo, issuedAt);
 
@@ -65,7 +65,7 @@ describe("verifyOtp", () => {
     expect(record?.consumedAt).toBeNull();
   });
 
-  it("rechaza un código ya usado", async () => {
+  it("rejects an already used code", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
 
     const first = await verifyOtp(USER_ID, "delete_account", code, repo);
@@ -81,7 +81,7 @@ describe("verifyOtp", () => {
     expect(afterSecond?.attempts).toBe(1);
   });
 
-  it("rechaza un código válido si el repositorio no consigue consumirlo", async () => {
+  it("rejects a valid code if the repository fails to consume it", async () => {
     // Simula la carrera: otra petición consumió el código entre la lectura y el consumo
     class LostRaceRepository extends InMemoryOtpRepository {
       async consumeIfUnused(): Promise<boolean> {
@@ -99,7 +99,7 @@ describe("verifyOtp", () => {
     expect(record?.consumedAt).toBeNull();
   });
 
-  it("rechaza el código correcto tras cinco intentos fallidos", async () => {
+  it("rejects the right code after five failed attempts", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
     const wrongCode = code === "000000" ? "000001" : "000000";
 
@@ -115,7 +115,7 @@ describe("verifyOtp", () => {
     expect(record?.consumedAt).toBeNull();
   });
 
-  it("acepta el código correcto tras cuatro intentos fallidos", async () => {
+  it("accepts the right code after four failed attempts", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
     const wrongCode = code === "000000" ? "000001" : "000000";
 
@@ -127,7 +127,7 @@ describe("verifyOtp", () => {
     expect(result).toEqual({ success: true });
   });
 
-  it("no sigue sumando intentos una vez bloqueado el código", async () => {
+  it("stops counting attempts once the code is locked", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
     const wrongCode = code === "000000" ? "000001" : "000000";
 
@@ -141,7 +141,7 @@ describe("verifyOtp", () => {
     expect(record?.attempts).toBe(5);
   });
 
-  it("no cuenta intentos fallidos sobre un código expirado", async () => {
+  it("does not count failed attempts on an expired code", async () => {
     const issuedAt = new Date("2026-10-30T12:00:00Z");
     const code = await issueCode(USER_ID, "delete_account", repo, issuedAt);
     const wrongCode = code === "000000" ? "000001" : "000000";
@@ -155,7 +155,7 @@ describe("verifyOtp", () => {
     expect(record?.consumedAt).toBeNull();
   });
 
-  it("no cuenta intentos fallidos sobre un código ya consumido", async () => {
+  it("does not count failed attempts on an already consumed code", async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
     const wrongCode = code === "000000" ? "000001" : "000000";
 
@@ -171,7 +171,7 @@ describe("verifyOtp", () => {
     expect(record?.attempts).toBe(1);
   });
 
-  it("acepta un código un milisegundo antes de expirar", async () => {
+  it("accepts a code one millisecond before expiration", async () => {
     const issuedAt = new Date("2026-10-30T12:00:00Z");
     const code = await issueCode(USER_ID, "delete_account", repo, issuedAt);
 
@@ -181,7 +181,7 @@ describe("verifyOtp", () => {
     expect(result).toEqual({ success: true });
   });
 
-  it("rechaza un código exactamente en el instante de expirar", async () => {
+  it("rejects a code at the exact expiration timestamp", async () => {
     const issuedAt = new Date("2026-10-30T12:00:00Z");
     const code = await issueCode(USER_ID, "delete_account", repo, issuedAt);
 
@@ -195,7 +195,7 @@ describe("verifyOtp", () => {
   });
 
   // 20 real hash checks at once: with other test files running in parallel the 5 s default is too tight
-  it("no comprueba más de cinco intentos aunque lleguen a la vez", { timeout: 30_000 }, async () => {
+  it("checks at most five attempts even under concurrency", { timeout: 30_000 }, async () => {
     const code = await issueCode(USER_ID, "delete_account", repo);
     const wrongCode = code === "000000" ? "000001" : "000000";
     const { codeHash } = (await repo.findLatest(USER_ID, "delete_account"))!;
@@ -210,7 +210,7 @@ describe("verifyOtp", () => {
     expect(realChecks).toHaveLength(OTP_MAX_ATTEMPTS);
   });
 
-  describe("coste uniforme de los rechazos", () => {
+  describe("uniform rejection cost", () => {
     // Every rejection must pay for one hash check, so the response time does not
     // tell whether a usable code exists
     async function hashChecksDuring(action: () => Promise<unknown>): Promise<number> {
@@ -219,13 +219,13 @@ describe("verifyOtp", () => {
       return vi.mocked(verifyPassword).mock.calls.length;
     }
 
-    it("cuando el usuario no tiene código", async () => {
+    it("when the user has no code", async () => {
       const checks = await hashChecksDuring(() => verifyOtp(USER_ID, "delete_account", "123456", repo));
 
       expect(checks).toBe(1);
     });
 
-    it("cuando el código ha caducado", async () => {
+    it("when the code has expired", async () => {
       const issuedAt = new Date("2026-10-30T12:00:00Z");
       const code = await issueCode(USER_ID, "delete_account", repo, issuedAt);
       const expiredAt = new Date(issuedAt.getTime() + 10 * 60 * 1000);
@@ -235,7 +235,7 @@ describe("verifyOtp", () => {
       expect(checks).toBe(1);
     });
 
-    it("cuando el código ya se usó", async () => {
+    it("when the code was already used", async () => {
       const code = await issueCode(USER_ID, "delete_account", repo);
       await verifyOtp(USER_ID, "delete_account", code, repo);
 
@@ -244,7 +244,7 @@ describe("verifyOtp", () => {
       expect(checks).toBe(1);
     });
 
-    it("cuando el código está bloqueado por intentos", async () => {
+    it("when the code is locked by attempts", async () => {
       const code = await issueCode(USER_ID, "delete_account", repo);
       const wrongCode = code === "000000" ? "000001" : "000000";
       for (let i = 0; i < OTP_MAX_ATTEMPTS; i++) {
@@ -258,7 +258,7 @@ describe("verifyOtp", () => {
   });
 });
 
-describe("issueOtp: enfriamiento entre emisiones", () => {
+describe("issueOtp: cooldown between issuances", () => {
   const issuedAt = new Date("2026-11-01T12:00:00Z");
   const after = (seconds: number) => new Date(issuedAt.getTime() + seconds * 1000);
   let repo: InMemoryOtpRepository;
@@ -267,7 +267,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     repo = new InMemoryOtpRepository();
   });
 
-  it("rechaza emitir otro código antes de 60 s e indica cuánto falta", async () => {
+  it("rejects issuing another code before 60 s and reports remaining wait time", async () => {
     const first = await issueOtp(USER_ID, "delete_account", repo, issuedAt);
     const second = await issueOtp(USER_ID, "delete_account", repo, after(59));
 
@@ -275,7 +275,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(second).toEqual({ issued: false, retryAfterSeconds: 1 });
   });
 
-  it("emite otro código a los 60 s", async () => {
+  it("issues another code after 60 s", async () => {
     await issueOtp(USER_ID, "delete_account", repo, issuedAt);
 
     const second = await issueOtp(USER_ID, "delete_account", repo, after(60));
@@ -283,7 +283,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(second).toMatchObject({ issued: true });
   });
 
-  it("tras emitir un segundo código, el primero se rechaza y el nuevo sigue siendo válido", async () => {
+  it("after issuing a second code, the first is rejected and the new one stays valid", async () => {
     // Two known, different codes: this tests which one verifyOtp accepts, not the generator
     vi.mocked(randomInt).mockImplementationOnce(() => 111111).mockImplementationOnce(() => 222222);
     const first = await issueCode(USER_ID, "delete_account", repo, issuedAt);
@@ -298,7 +298,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(await verifyOtp(USER_ID, "delete_account", second, repo, after(61))).toEqual({ success: true });
   });
 
-  it("no mezcla propósitos ni usuarios", async () => {
+  it("does not mix purposes or users", async () => {
     await issueOtp(USER_ID, "delete_account", repo, issuedAt);
 
     const otherPurpose = await issueOtp(USER_ID, "export_data", repo, after(1));
@@ -308,7 +308,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(otherUser).toMatchObject({ issued: true });
   });
 
-  it("rechaza el undécimo código dentro de la misma hora e indica cuánto falta para que salga el primero", async () => {
+  it("rejects the eleventh code within the same hour and reports wait time until the first expires", async () => {
     for (let i = 0; i < OTP_MAX_PER_HOUR; i++) {
       expect(await issueOtp(USER_ID, "delete_account", repo, after(i * 60))).toMatchObject({ issued: true });
     }
@@ -319,7 +319,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(eleventh).toEqual({ issued: false, retryAfterSeconds: 50 * 60 });
   });
 
-  it("vuelve a emitir exactamente al cumplirse una hora desde el primero de los diez", async () => {
+  it("issues again exactly one hour after the first of the ten codes", async () => {
     for (let i = 0; i < OTP_MAX_PER_HOUR; i++) {
       await issueOtp(USER_ID, "delete_account", repo, after(i * 60));
     }
@@ -331,7 +331,7 @@ describe("issueOtp: enfriamiento entre emisiones", () => {
     expect(await issueOtp(USER_ID, "delete_account", repo, after(3600))).toMatchObject({ issued: true });
   });
 
-  it("el tope por hora no mezcla propósitos ni usuarios", async () => {
+  it("hourly cap does not mix purposes or users", async () => {
     for (let i = 0; i < OTP_MAX_PER_HOUR; i++) {
       await issueOtp(USER_ID, "delete_account", repo, after(i * 60));
     }

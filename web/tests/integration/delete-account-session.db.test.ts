@@ -73,7 +73,7 @@ function formWithCode(code: string): FormData {
   return form;
 }
 
-describe("borrado de cuenta: cierre real de sesión (Auth.js + Postgres)", { timeout: 30_000 }, () => {
+describe("account deletion: real session sign-out (Auth.js + Postgres)", { timeout: 30_000 }, () => {
   beforeEach(async () => {
     jar.clear();
     mail.sent.length = 0;
@@ -95,7 +95,7 @@ describe("borrado de cuenta: cierre real de sesión (Auth.js + Postgres)", { tim
     await prisma.$disconnect();
   });
 
-  it("tras borrar la cuenta con deleteAccountAction, signOut limpia la sesión y redirige a /account-deleted", async () => {
+  it("after deleting the account via deleteAccountAction, signOut clears the session and redirects to /account-deleted", async () => {
     expect((await auth())?.user?.id).toBe(USER_ID);
     const cookieBeforeDelete = new Map(jar);
     const code = await issueDeleteCode(prisma, USER_ID);
@@ -119,7 +119,7 @@ describe("borrado de cuenta: cierre real de sesión (Auth.js + Postgres)", { tim
     await expect(requireAuth()).rejects.toMatchObject({ url: "/auth/signed-out" });
   });
 
-  it("si el código es incorrecto, la cuenta no se borra y la sesión sigue activa", async () => {
+  it("when the code is wrong, the account is not deleted and the session remains active", async () => {
     const result = await deleteAccountAction(null, formWithCode("000000"));
 
     expect(result).toEqual({ success: false, error: "Código no válido o caducado" });
