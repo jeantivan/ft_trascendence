@@ -563,20 +563,19 @@ export function SessionLogModal({
       onClose={handleSafeClose}
       title={copy.title}
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <div>
-            {isEditMode && !confirmingDelete && !logMissing && !loadFailed && (
-              <Button
-                variant="destructive"
-                onClick={() => setConfirmingDelete(true)}
-                disabled={inputsDisabled}
-              >
-                Eliminar registro
-              </Button>
-            )}
-          </div>
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          {isEditMode && !confirmingDelete && !logMissing && !loadFailed && (
+            <Button
+              variant="destructive"
+              className="w-full sm:w-auto"
+              onClick={() => setConfirmingDelete(true)}
+              disabled={inputsDisabled}
+            >
+              Eliminar registro
+            </Button>
+          )}
 
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row sm:items-center sm:justify-end sm:gap-3">
             <Button variant="ghost" onClick={handleSafeClose} disabled={isBusy}>
               Cancelar
             </Button>
@@ -906,7 +905,7 @@ export function SessionLogModal({
             aria-expanded={watchMetricsOpen}
             aria-controls={watchMetricsId}
             onClick={() => setWatchMetricsOpen((prev) => !prev)}
-            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left font-heading text-body-sm font-semibold text-text-primary hover:text-volt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
+            className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-3 text-left font-heading text-body-sm font-semibold text-text-primary hover:text-volt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
           >
             <span className="flex items-center gap-2">
               <Icon name="clock" size={16} className="text-text-secondary" />

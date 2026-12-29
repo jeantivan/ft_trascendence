@@ -9,7 +9,7 @@ import { formatDate } from "./request-status";
 export function ClubHeader({ club, membership }: { club: OrganizationDetail; membership: UserClub }) {
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-heading text-headline-lg-mobile font-semibold md:text-headline-lg">
@@ -22,7 +22,13 @@ export function ClubHeader({ club, membership }: { club: OrganizationDetail; mem
           {club.description && <p className="text-text-secondary">{club.description}</p>}
           <p className="text-body-sm text-text-secondary">Zona horaria: {club.timezone}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className={
+            membership.role === "manager"
+              ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+              : "flex w-full flex-col sm:w-auto sm:flex-row sm:items-center"
+          }
+        >
           {membership.role === "manager" && (
             <EditClubButton
               key={`edit-${club.id}`}

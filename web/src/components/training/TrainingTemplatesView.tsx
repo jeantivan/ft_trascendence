@@ -102,25 +102,26 @@ export function TrainingTemplatesView({
             </div>
 
             {isManager && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-4">
+              <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
-                  className="px-4"
+                  size="sm"
+                  className="w-full sm:w-auto"
                   onClick={() => onAssignTemplate(template)}
                 >
                   Asignar a grupo
                 </Button>
-                <div className="flex items-center gap-2">
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
                   <Button
                     variant="ghost"
-                    className="px-4"
+                    size="sm"
                     onClick={() => onEditTemplate(template)}
                   >
                     Editar
                   </Button>
                   <Button
                     variant="destructive"
-                    className="px-4"
+                    size="sm"
                     onClick={() => onDeleteTemplate(template)}
                   >
                     Eliminar

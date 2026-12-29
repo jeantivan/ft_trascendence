@@ -228,7 +228,7 @@ function GroupMembersModal({
           <p className="text-sm text-text-secondary">No quedan Athletes del club por añadir.</p>
         ) : (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <FormField label="Añadir Athlete" htmlFor="group-add-member">
                 <Select
                   id="group-add-member"
@@ -239,7 +239,11 @@ function GroupMembersModal({
                 />
               </FormField>
             </div>
-            <Button disabled={pending || selected === ""} onClick={() => change(addGroupMemberAction, selected, () => setSelected(""))}>
+            <Button
+              className="w-full sm:w-auto"
+              disabled={pending || selected === ""}
+              onClick={() => change(addGroupMemberAction, selected, () => setSelected(""))}
+            >
               Añadir
             </Button>
           </div>
@@ -294,17 +298,22 @@ export function ClubGroupsManagerSection({ orgId, groups, membersByGroup, athlet
 
   return (
     <Card as="section" aria-labelledby="club-groups-heading" className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <h2 id="club-groups-heading" className="font-heading text-xl font-semibold text-text-primary">
+          <h2 id="club-groups-heading" className="font-heading text-headline-md text-text-primary">
             Grupos
           </h2>
           <Badge variant="neutral">{groups.length}</Badge>
         </div>
-        <Button onClick={() => {
+        <Button
+          className="w-full sm:w-auto"
+          onClick={() => {
             setNotice(null);
             setDialog({ kind: "create" });
-          }}>Crear grupo</Button>
+          }}
+        >
+          Crear grupo
+        </Button>
       </div>
 
       {notice && <Alert variant="error">{notice}</Alert>}
@@ -316,29 +325,37 @@ export function ClubGroupsManagerSection({ orgId, groups, membersByGroup, athlet
           {groups.map((group) => (
             <li
               key={group.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+              className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
             >
-              <div className="flex flex-col gap-1">
-                <h3 className="font-heading text-lg font-semibold text-text-primary">{group.name}</h3>
+              <div className="flex min-w-0 flex-col gap-1">
+                <h3 className="font-heading text-headline-sm text-text-primary">{group.name}</h3>
                 {group.level && <p className="text-sm text-text-secondary">Nivel: {group.level}</p>}
                 {group.objective && <p className="text-sm text-text-secondary">Objetivo: {group.objective}</p>}
                 <p className="text-sm text-text-secondary">
                   {group.memberCount} {group.memberCount === 1 ? "Athlete" : "Athletes"}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
                 <Button
                   variant="ghost"
+                  size="sm"
                   aria-label={`Athletes de ${group.name}`}
                   onClick={() => setDialog({ kind: "members", groupId: group.id })}
                 >
                   Athletes
                 </Button>
-                <Button variant="ghost" aria-label={`Editar ${group.name}`} onClick={() => setDialog({ kind: "edit", group })}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Editar ${group.name}`}
+                  onClick={() => setDialog({ kind: "edit", group })}
+                >
                   Editar
                 </Button>
                 <Button
                   variant="destructive"
+                  size="sm"
+                  className="col-span-2 sm:col-span-1"
                   aria-label={`Eliminar ${group.name}`}
                   onClick={() => setDialog({ kind: "delete", group })}
                 >

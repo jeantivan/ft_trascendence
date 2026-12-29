@@ -74,7 +74,7 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
         </time>
         {failed && <Alert variant="error">No se ha podido marcar como leída. Inténtalo de nuevo.</Alert>}
         {notification.readAt === null && (
-          <Button variant="ghost" disabled={sending} onClick={handleMarkRead}>
+          <Button variant="ghost" size="sm" className="w-full sm:w-auto" disabled={sending} onClick={handleMarkRead}>
             Marcar como leída
           </Button>
         )}

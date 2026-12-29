@@ -34,13 +34,13 @@ function ReviewRequestButtons({ orgId, requestId }: { orgId: string; requestId: 
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
       {error && <Alert variant="error">{error}</Alert>}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={pending} onClick={() => submitDecision("approve")}>
+      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+        <Button size="sm" disabled={pending} onClick={() => submitDecision("approve")}>
           Aprobar
         </Button>
-        <Button variant="ghost" disabled={pending} onClick={() => submitDecision("reject")}>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => submitDecision("reject")}>
           Rechazar
         </Button>
       </div>
@@ -60,7 +60,7 @@ export function ClubRequestsSection({ orgId, pendingRequests }: ClubRequestsSect
   return (
     <Card as="section" aria-labelledby="club-requests-heading" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="club-requests-heading" className="font-heading text-xl font-semibold text-text-primary">
+        <h2 id="club-requests-heading" className="font-heading text-headline-md text-text-primary">
           Solicitudes pendientes
         </h2>
         <Badge variant="neutral">{pendingRequests.length}</Badge>
@@ -73,10 +73,10 @@ export function ClubRequestsSection({ orgId, pendingRequests }: ClubRequestsSect
           {pendingRequests.map((request) => (
             <li
               key={request.requestId}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+              className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
             >
-              <div className="flex flex-col gap-1">
-                <p className="font-medium text-text-primary">{formatMemberLabel(request)}</p>
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="font-medium wrap-anywhere text-text-primary">{formatMemberLabel(request)}</p>
                 <p className="text-sm text-text-secondary">
                   Solicitado el {formatDate(request.createdAt)}
                 </p>

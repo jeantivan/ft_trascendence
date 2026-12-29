@@ -68,7 +68,7 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
 
   return (
     <Card as="section" aria-labelledby="club-resources-heading" className="flex flex-col gap-4">
-      <h2 id="club-resources-heading" className="font-heading text-headline-sm font-semibold text-text-primary">
+      <h2 id="club-resources-heading" className="font-heading text-headline-md text-text-primary">
         Recursos del club
       </h2>
 
@@ -94,7 +94,7 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
             return (
               <li
                 key={resource.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+                className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
               >
                 <div className="flex min-w-0 flex-col gap-1">
                   {/* A name of 200 characters may have no spaces: break it anywhere */}
@@ -106,15 +106,20 @@ export function ClubResourcesSection({ orgId, resources, canManage }: ClubResour
 
                 {/* Files, not pages: target and download leave the click to the browser, and
                     without prefetch Next does not ask for every PDF of the list in advance */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="ghost" href={fileHref} target="_blank" prefetch={false}>
+                <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+                  <Button variant="ghost" size="sm" href={fileHref} target="_blank" prefetch={false}>
                     Ver
                   </Button>
-                  <Button variant="ghost" href={`${fileHref}?download=1`} download prefetch={false}>
+                  <Button variant="ghost" size="sm" href={`${fileHref}?download=1`} download prefetch={false}>
                     Descargar
                   </Button>
                   {canManage && (
-                    <Button variant="destructive" onClick={() => openConfirm(resource)}>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      className="col-span-2 sm:col-span-1"
+                      onClick={() => openConfirm(resource)}
+                    >
                       Borrar
                     </Button>
                   )}

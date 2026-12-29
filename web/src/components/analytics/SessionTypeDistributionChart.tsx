@@ -287,7 +287,7 @@ export function SessionTypeDistributionChart({
                       onMouseLeave={() => setInspectedType(null)}
                       onClick={() => handleToggleSessionType(item.sessionType)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-body-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt disabled:opacity-50",
+                        "flex min-h-11 w-full items-center justify-between gap-2 rounded border px-3 py-2 text-left text-body-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt disabled:opacity-50 sm:min-h-0",
                         isSelected
                           ? "border-volt bg-volt/10 text-text-primary"
                           : "border-border-subtle bg-surface-overlay/50 text-text-secondary hover:border-border-strong hover:text-text-primary",

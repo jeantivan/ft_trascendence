@@ -38,9 +38,9 @@ function RevokeInvitationButton({ orgId, requestId }: { orgId: string; requestId
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
       {error && <Alert variant="error">{error}</Alert>}
-      <Button variant="ghost" disabled={pending} onClick={handleRevoke}>
+      <Button variant="ghost" size="sm" disabled={pending} onClick={handleRevoke} className="w-full sm:w-auto">
         {pending ? "Revocando..." : "Revocar"}
       </Button>
     </div>
@@ -91,7 +91,7 @@ export function ClubInvitationsSection({
   return (
     <Card as="section" aria-labelledby="club-invitations-heading" className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="club-invitations-heading" className="font-heading text-xl font-semibold text-text-primary">
+        <h2 id="club-invitations-heading" className="font-heading text-headline-md text-text-primary">
           Invitar al club
         </h2>
         <Badge variant="neutral">{pendingInvitations.length}</Badge>
@@ -110,7 +110,7 @@ export function ClubInvitationsSection({
       )}
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <FormField label="Correo electrónico" htmlFor="club-invite-email">
             <Input
               id="club-invite-email"
@@ -123,7 +123,7 @@ export function ClubInvitationsSection({
             />
           </FormField>
         </div>
-        <Button type="submit" disabled={pending || deletionScheduled}>
+        <Button type="submit" disabled={pending || deletionScheduled} className="w-full sm:w-auto">
           {pending ? "Enviando..." : "Enviar invitación"}
         </Button>
       </form>
@@ -139,10 +139,10 @@ export function ClubInvitationsSection({
             {pendingInvitations.map((invitation) => (
               <li
                 key={invitation.requestId}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+                className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
               >
-                <div className="flex flex-col gap-1">
-                  <p className="font-medium text-text-primary">{invitation.email}</p>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="font-medium wrap-anywhere text-text-primary">{invitation.email}</p>
                   <p className="text-sm text-text-secondary">
                     Invitado el {formatDate(invitation.createdAt)}
                   </p>

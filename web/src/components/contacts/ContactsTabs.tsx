@@ -144,14 +144,14 @@ function PersonList<T extends ContactListItem>({
       {people.map((person) => (
         <li
           key={person.id}
-          className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+          className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <Avatar image={person.image} alt="" size="md" />
             <span className="font-medium text-text-primary">{formatRunnerNick(person.nick)}</span>
             {badge?.(person)}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions(person)}</div>}
+          {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{actions(person)}</div>}
         </li>
       ))}
     </ul>
@@ -170,16 +170,16 @@ function PastConversationList({ conversations }: { conversations: PastConversati
         {conversations.map(({ conversationId, other }) => (
           <li
             key={conversationId}
-            className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+            className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <Avatar image={null} alt="" size="md" />
               <span className="font-medium text-text-primary">
                 {other === null ? "Cuenta eliminada" : formatRunnerNick(other.nick)}
               </span>
               <Badge variant="neutral">Solo lectura</Badge>
             </div>
-            <Button variant="ghost" href={dmHref(conversationId)}>
+            <Button variant="ghost" size="sm" href={dmHref(conversationId)} className="w-full sm:w-auto">
               Ver historial
             </Button>
           </li>

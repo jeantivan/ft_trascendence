@@ -88,7 +88,7 @@ export function ClubResourceUpload({ orgId, onErrorChange }: ClubResourceUploadP
         aria-label="Archivo PDF"
         className="hidden"
       />
-      <Button disabled={uploading} onClick={() => inputRef.current?.click()}>
+      <Button disabled={uploading} onClick={() => inputRef.current?.click()} className="w-full sm:w-auto">
         {uploading ? `Subiendo... ${progress} %` : "Subir PDF"}
       </Button>
 
