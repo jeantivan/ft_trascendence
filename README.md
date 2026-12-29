@@ -402,7 +402,6 @@ erDiagram
 - **JSON only where the shape changes**: `notifications.payload` depends on the type of notification, and `session_logs.extra` holds optional metrics. Everything else has its own column.
 - **Reserved, not used yet**: `accounts` (sign-in with Google, GitHub or 42), `recovery_codes` and the `totp_*` and `email_2fa_enabled` columns of `users` (two-factor login) were created with the first schema. The app does not offer those features, so they stay empty (or `false`).
 
-
 ## Features List
 
 | Area | Implemented Features | Team Member(s) |

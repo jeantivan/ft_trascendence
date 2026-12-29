@@ -38,6 +38,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         <AthleteDashboardView
           clubs={data.clubs}
           activeClub={data.activeClub}
+          athleteId={data.athleteId}
           hasHealthConsent={data.hasHealthConsent}
           evolution={data.evolution}
           filters={data.filters}

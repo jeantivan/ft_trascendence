@@ -1,6 +1,7 @@
 import { AnalyticsDashboardBody } from "@/components/analytics/AnalyticsDashboardBody";
 import { AnalyticsFiltersBar } from "@/components/analytics/AnalyticsFiltersBar";
 import { AthleteSelector } from "@/components/analytics/AthleteSelector";
+import { DashboardLiveUpdater } from "@/components/analytics/DashboardLiveUpdater";
 import { buildClubScopedHref, DashboardShell } from "@/components/analytics/DashboardShell";
 import {
   formatAnalyticsPeriodLabel,
@@ -75,6 +76,9 @@ export function ManagerDashboardView({
   return (
     <DashboardShell
       subtitle={`${activeClub.name} · Panel de Manager · ${formatAnalyticsPeriodLabel(filters)}`}
+      liveStatus={
+        <DashboardLiveUpdater orgId={activeClub.id} athleteId={selectedAthlete.id} />
+      }
       clubs={clubs}
       activeClub={activeClub}
       actions={
