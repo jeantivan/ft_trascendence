@@ -16,7 +16,7 @@ describe("Select", () => {
     expect(select).toHaveAttribute("id", "session-type");
     expect(select).toHaveAttribute("name", "sessionType");
     expect(select).toBeRequired();
-    expect(select).toHaveClass("h-12", "w-full", "appearance-none", "pl-6");
+    expect(select).toHaveClass("min-h-12", "w-full", "appearance-none", "pl-6");
     expect(select).not.toHaveClass("pl-3");
 
     fireEvent.change(select, { target: { value: "intervalos" } });

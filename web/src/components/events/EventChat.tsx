@@ -267,7 +267,7 @@ export function EventChat({
                     {canModerate && !message.deleted && (
                       <Button
                         variant="ghost"
-                        className="h-auto px-2 py-1 text-body-sm text-rpe-max"
+                        className="h-auto min-h-0 px-2 py-1 text-body-sm text-rpe-max sm:px-2"
                         disabled={deletingId === message.id}
                         onClick={() => void handleDelete(message.id)}
                       >

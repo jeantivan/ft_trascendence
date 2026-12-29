@@ -55,7 +55,7 @@ export function Modal({ open, onClose, title, closeLabel = "Cerrar", footer, chi
       }}
     >
       <div className="h-1 w-full shrink-0 bg-gradient-to-r from-session-cuestas via-session-fartlek to-session-rodaje" />
-      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border-subtle px-6 py-4">
+      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border-subtle px-4 py-4 sm:px-6">
         <h2 id={titleId} className="font-heading text-headline-md">
           {title}
         </h2>
@@ -63,13 +63,17 @@ export function Modal({ open, onClose, title, closeLabel = "Cerrar", footer, chi
           type="button"
           aria-label={closeLabel}
           onClick={onClose}
-          className="rounded-sm p-2 text-text-secondary hover:text-text-primary"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-sm text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt"
         >
           <Icon name="close" size={20} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">{children}</div>
-      {footer && <div className="flex shrink-0 justify-end gap-3 border-t border-border-subtle px-6 py-4">{footer}</div>}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">{children}</div>
+      {footer && (
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border-subtle px-4 py-4 sm:flex-row sm:justify-end sm:gap-3 sm:px-6">
+          {footer}
+        </div>
+      )}
     </dialog>
   );
 }

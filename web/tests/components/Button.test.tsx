@@ -19,11 +19,26 @@ describe("Button", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("lets className override the variant", () => {
-    render(<Button className="bg-surface-overlay px-margin">Save</Button>);
+  it("lets className override the variant and size", () => {
+    render(<Button className="bg-surface-overlay px-margin sm:px-margin">Save</Button>);
     const button = screen.getByRole("button", { name: "Save" });
-    expect(button).toHaveClass("bg-surface-overlay", "px-margin");
-    expect(button).not.toHaveClass("bg-volt", "px-6");
+    expect(button).toHaveClass("bg-surface-overlay", "px-margin", "sm:px-margin");
+    expect(button).not.toHaveClass("bg-volt", "px-4", "sm:px-6");
+  });
+
+  it("uses flexible height by default (md) and compact size with 44px mobile touch target (sm)", () => {
+    render(
+      <>
+        <Button>Default</Button>
+        <Button size="sm">Compact</Button>
+      </>,
+    );
+    const medium = screen.getByRole("button", { name: "Default" });
+    expect(medium).toHaveClass("min-h-12", "px-4", "py-2", "sm:px-6");
+    expect(medium).not.toHaveClass("h-12");
+
+    const small = screen.getByRole("button", { name: "Compact" });
+    expect(small).toHaveClass("min-h-11", "px-3", "py-1.5", "text-body-sm", "sm:min-h-9");
   });
 
   it("focuses in volt, and in red for destructive", () => {

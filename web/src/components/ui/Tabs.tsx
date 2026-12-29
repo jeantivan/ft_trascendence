@@ -89,7 +89,7 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 const triggerBase =
-  "inline-flex items-center gap-2 whitespace-nowrap font-heading text-label-caps uppercase transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt disabled:pointer-events-none disabled:opacity-50";
+  "inline-flex min-h-11 items-center gap-2 whitespace-nowrap font-heading text-label-caps uppercase transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-volt disabled:pointer-events-none disabled:opacity-50 sm:min-h-0";
 
 const triggerVariants: Record<TabsVariant, { active: string; inactive: string }> = {
   segmented: {

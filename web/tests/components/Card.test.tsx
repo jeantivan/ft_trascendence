@@ -11,10 +11,15 @@ describe("Card", () => {
   });
 
   it("keeps its base style and lets className override it", () => {
-    render(<Card data-testid="card" className="p-4 flex" />);
+    render(<Card data-testid="card" className="p-0 sm:p-0 flex" />);
     const card = screen.getByTestId("card");
-    expect(card).toHaveClass("rounded-lg", "border-border-subtle", "bg-surface-elevated", "p-4", "flex");
-    expect(card).not.toHaveClass("p-6");
+    expect(card).toHaveClass("rounded-lg", "border-border-subtle", "bg-surface-elevated", "p-0", "sm:p-0", "flex");
+    expect(card).not.toHaveClass("p-4", "sm:p-6");
+  });
+
+  it("uses responsive padding p-4 sm:p-6 by default", () => {
+    render(<Card data-testid="card" />);
+    expect(screen.getByTestId("card")).toHaveClass("p-4", "sm:p-6");
   });
 
   it("renders a labelled section with as=\"section\"", () => {

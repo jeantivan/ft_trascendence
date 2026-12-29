@@ -386,7 +386,7 @@ export function TemplateFormModal({
                 >
                   <Card
                     accent={row.sessionType}
-                    className="flex flex-col gap-3 rounded p-4"
+                    className="flex flex-col gap-3 rounded p-4 sm:p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-heading text-label-badge text-text-primary">
@@ -395,7 +395,7 @@ export function TemplateFormModal({
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           variant="ghost"
-                          className="px-3 text-body-sm"
+                          size="sm"
                           disabled={submitting || index === 0}
                           onClick={() => moveSession(index, -1)}
                         >
@@ -403,7 +403,7 @@ export function TemplateFormModal({
                         </Button>
                         <Button
                           variant="ghost"
-                          className="px-3 text-body-sm"
+                          size="sm"
                           disabled={submitting || index === sessions.length - 1}
                           onClick={() => moveSession(index, 1)}
                         >
@@ -411,7 +411,7 @@ export function TemplateFormModal({
                         </Button>
                         <Button
                           variant="destructive"
-                          className="px-3 text-body-sm"
+                          size="sm"
                           disabled={submitting || sessions.length <= 1}
                           onClick={() => removeSession(index)}
                         >

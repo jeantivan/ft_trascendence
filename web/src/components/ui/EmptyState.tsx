@@ -19,8 +19,8 @@ function isIconName(value: IconName | ReactNode): value is IconName {
 }
 
 const layoutBySize = {
-  sm: "px-6 py-6 gap-2",
-  md: "px-6 py-10 gap-4",
+  sm: "px-4 py-6 sm:px-6 sm:py-6 gap-2",
+  md: "px-4 py-8 sm:px-6 sm:py-10 gap-4",
 };
 
 export function EmptyState({

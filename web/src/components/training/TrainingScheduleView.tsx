@@ -203,7 +203,7 @@ export function TrainingScheduleView({
       </div>
 
       {isManager && (
-        <Card className="flex flex-col gap-4 p-4">
+        <Card className="flex flex-col gap-4 p-4 sm:p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label="Origen" htmlFor="schedule-filter-origin">
               <Select

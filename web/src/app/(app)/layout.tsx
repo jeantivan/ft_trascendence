@@ -18,8 +18,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar isAdmin={isAdmin} user={sidebarUser} />
         <div className="flex min-w-0 flex-1 flex-col">
           <MobileNav isAdmin={isAdmin} user={sidebarUser} />
-          <main className="flex-1 p-4 md:p-8">{children}</main>
-          <footer className="flex gap-4 border-t border-border-subtle px-4 py-4 text-sm text-text-secondary md:px-8">
+          <main className="mx-auto w-full max-w-content flex-1 p-4 md:p-8">{children}</main>
+          <footer className="flex flex-wrap gap-4 border-t border-border-subtle px-4 py-4 text-sm text-text-secondary md:px-8">
             <LegalLinks />
             {/* Hueco: aviso legal (art. 10 LSSI), contenido por decidir */}
           </footer>

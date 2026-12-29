@@ -83,7 +83,7 @@ export function TrainingTemplatesView({
                   <Card
                     key={`${template.id}-${session.position}`}
                     accent={session.sessionType}
-                    className="flex flex-col gap-1 rounded bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4"
+                    className="flex flex-col gap-1 rounded bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-heading text-label-badge tabular-nums text-text-secondary">

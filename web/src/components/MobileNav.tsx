@@ -27,7 +27,7 @@ export function MobileNav({
   }, [open]);
 
   return (
-    <header className="border-b border-border-subtle bg-surface-elevated md:hidden">
+    <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface-elevated md:hidden">
       <div className="flex items-center justify-between p-4">
         <Logo className="h-8 w-auto" />
         <button
@@ -35,7 +35,7 @@ export function MobileNav({
           aria-expanded={open}
           aria-controls="mobile-menu"
           onClick={() => setOpen(!open)}
-          className="rounded border border-border-strong px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-volt"
+          className="min-h-11 rounded border border-border-strong px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-volt"
         >
           {open ? "Cerrar" : "Menú"}
         </button>
@@ -49,7 +49,7 @@ export function MobileNav({
             // botón de cerrar sesión, el formulario se desmonta antes de enviarse
             if ((e.target as HTMLElement).closest("a")) setOpen(false);
           }}
-          className="flex flex-col gap-1 px-4 pb-4"
+          className="flex max-h-[calc(100dvh-5rem)] flex-col gap-1 overflow-y-auto px-4 pb-4"
         >
           {navItemsFor(isAdmin).map((item) => (
             <NavLink

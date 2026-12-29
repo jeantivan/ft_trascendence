@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/cn";
 
 const base =
-  "h-12 rounded border bg-surface-overlay px-3 text-text-primary focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50";
+  "min-h-12 min-w-0 rounded border bg-surface-overlay px-3 py-2 text-text-primary focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50";
 
 const normal = "border-border-subtle focus:border-volt focus-visible:outline-volt";
 // DESIGN.md no define el foco con error: se propone rojo, como el Button destructive.
