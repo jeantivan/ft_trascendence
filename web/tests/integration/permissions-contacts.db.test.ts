@@ -9,15 +9,18 @@ import { isOnline } from "@/lib/realtime/presence";
 import { publish } from "@/lib/realtime/publish";
 import { acceptContactAction, deleteContactAction, requestContactAction } from "@/lib/social/actions";
 import type { ContactListItem } from "@/lib/social/contact-list-queries";
+import { postDmMessageAction } from "@/lib/social/dm-actions";
 import { onlineContactIds } from "@/lib/social/online-contacts";
-import { getContactsPage } from "@/lib/social/queries";
+import { getContactsPage, getDmPage } from "@/lib/social/queries";
+import { reportMessageAction } from "@/lib/social/report-actions";
 import { updatePrivacyAction } from "@/lib/user/actions";
 import { createWorld, destroyWorld, signInAs, type PermissionWorld } from "../support/permission-world";
 
-// Permission battery for the online status and the lists of /contacts (#409, matrix #2).
+// Permission battery for the online status, the lists of /contacts and the DM page
+// /contacts/[id] (#409, matrix #2).
 // The real stream, actions, guards and database: only the session is faked. How tabs are
 // counted and the 5 s delay are in the presence tests of #370; requesting, answering and
-// deleting a Contact, in permissions-social.db.test.ts
+// deleting a Contact, and the DM route and action, in permissions-social.db.test.ts
 vi.mock("@/auth", async () => (await import("../support/permission-world")).authMock);
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -331,5 +334,151 @@ describe("Permissions: /contacts lists only what is of the session user (#409)",
     await expect(getContactsPage()).rejects.toThrow(/^redirect \/auth\/signed-out$/);
     signInAs(world.blockedAthleteA);
     await expect(getContactsPage()).rejects.toThrow("redirect /auth/signed-out?reason=blocked");
+  });
+});
+
+// Accepted Contacts with an avatar, and one message in their DM
+async function chatWithOneMessage(): Promise<string> {
+  await becomeContacts();
+  await prisma.user.updateMany({
+    where: { id: { in: [world.athleteA.id, world.otherAthleteA.id] } },
+    data: { image: "avatar.png" },
+  });
+  const { id } = await prisma.conversation.findFirstOrThrow({
+    where: { kind: "dm", participants: { some: { userId: world.athleteA.id } } },
+    select: { id: true },
+  });
+  signInAs(world.athleteA);
+  await succeed(postDmMessageAction({ conversationId: id, body: "Texto privado" }));
+  return id;
+}
+
+// All that a DM page or /contacts may say about the other person
+const publicPersonOf = (who: Persona) =>
+  prisma.user.findUniqueOrThrow({ where: { id: world[who].id }, select: { id: true, nick: true, image: true } });
+
+const BOTH_SIDES: [Persona, Persona][] = [
+  ["athleteA", "otherAthleteA"],
+  ["otherAthleteA", "athleteA"],
+];
+
+describe("Permissions: the DM page is for its two participants (#409)", () => {
+  const open = async (who: Persona, conversationId: string) => {
+    signInAs(world[who]);
+    return getDmPage(conversationId);
+  };
+
+  it.each(BOTH_SIDES)("%s opens it, with the messages and the status of %s", async (who, other) => {
+    const dmId = await chatWithOneMessage();
+    await openTab(other);
+
+    const page = await open(who, dmId);
+
+    expect(page).toMatchObject({ access: "write", messages: [{ body: "Texto privado" }] });
+    expect(page.other).toEqual(await publicPersonOf(other));
+    expect(page.onlineIds).toEqual([world[other].id]);
+  });
+
+  it("says nothing of the status of who hides it, with a tab open", async () => {
+    const dmId = await chatWithOneMessage();
+    await openTab("otherAthleteA");
+    signInAs(world.otherAthleteA);
+    await succeed(updatePrivacyAction({ showOnline: false }));
+
+    expect(await open("athleteA", dmId)).toMatchObject({ access: "write", onlineIds: [] });
+  });
+
+  // A report opens the DM to the Admin in /admin/reports only (matrix #2)
+  it("is still a 404 for the Admin once one of its messages is reported", async () => {
+    const dmId = await chatWithOneMessage();
+    const { id } = await prisma.message.findFirstOrThrow({ where: { conversationId: dmId }, select: { id: true } });
+    signInAs(world.otherAthleteA);
+    await succeed(reportMessageAction({ messageId: id.toString(), reason: "spam" }));
+
+    await expect(open("admin", dmId)).rejects.toThrow(/^404$/);
+  });
+
+  it("signed-out callers and a blocked account cannot report one of its messages", async () => {
+    const dmId = await chatWithOneMessage();
+    const { id } = await prisma.message.findFirstOrThrow({ where: { conversationId: dmId }, select: { id: true } });
+    const report = () => reportMessageAction({ messageId: id.toString(), reason: "spam" });
+
+    signInAs(null);
+    await expect(report()).rejects.toThrow(/^redirect \/auth\/signed-out$/);
+    await prisma.user.update({ where: { id: world.otherAthleteA.id }, data: { blockedAt: new Date() } });
+    signInAs(world.otherAthleteA);
+    await expect(report()).rejects.toThrow("redirect /auth/signed-out?reason=blocked");
+    expect(await prisma.messageReport.count({ where: { messageId: id } })).toBe(0);
+  });
+
+  it.each<Persona>(OUTSIDERS)("%s gets the same 404 as for a DM that does not exist", async (who) => {
+    const dmId = await chatWithOneMessage();
+
+    for (const id of [dmId, "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60", "not-a-uuid"]) {
+      await expect(open(who, id)).rejects.toThrow(/^404$/);
+    }
+  });
+
+  it("signed-out callers and a blocked account are sent out", async () => {
+    const dmId = await chatWithOneMessage();
+
+    signInAs(null);
+    await expect(getDmPage(dmId)).rejects.toThrow(/^redirect \/auth\/signed-out$/);
+    await prisma.user.update({ where: { id: world.athleteA.id }, data: { blockedAt: new Date() } });
+    await expect(open("athleteA", dmId)).rejects.toThrow("redirect /auth/signed-out?reason=blocked");
+  });
+
+  it("once the Contact is deleted it is read only, without the avatar nor the online status", async () => {
+    const dmId = await chatWithOneMessage();
+    await openTab("athleteA");
+    await openTab("otherAthleteA");
+    signInAs(world.athleteA);
+    await succeed(deleteContactAction({ userId: world.otherAthleteA.id }));
+
+    for (const [who, other] of BOTH_SIDES) {
+      const page = await open(who, dmId);
+      expect(page).toMatchObject({ access: "read", messages: [{ body: "Texto privado" }], onlineIds: [] });
+      expect(page.other).toEqual({ ...(await publicPersonOf(other)), image: null });
+    }
+  });
+
+  it("once the other deletes their account, the history stays with nobody in the header", async () => {
+    const dmId = await chatWithOneMessage();
+    await prisma.user.delete({ where: { id: world.otherAthleteA.id } });
+
+    const page = await open("athleteA", dmId);
+
+    expect(page).toMatchObject({ access: "read", other: null, onlineIds: [] });
+    expect(page.messages).toMatchObject([{ body: "Texto privado" }]);
+  });
+});
+
+describe("Permissions: the past conversations of /contacts are only one's own (#409)", () => {
+  const pastOf = async (who: Persona) => {
+    signInAs(world[who]);
+    return (await getContactsPage()).pastConversations;
+  };
+
+  it("a deleted Contact leaves it to its two people, without the avatar, and to nobody else", async () => {
+    const dmId = await chatWithOneMessage();
+    signInAs(world.athleteA);
+    await succeed(deleteContactAction({ userId: world.otherAthleteA.id }));
+
+    for (const [who, other] of BOTH_SIDES) {
+      expect(await pastOf(who)).toEqual([{ conversationId: dmId, other: { ...(await publicPersonOf(other)), image: null } }]);
+    }
+    for (const who of OUTSIDERS) {
+      expect(await pastOf(who)).toEqual([]);
+    }
+  });
+
+  it("a deleted account leaves it to the other one only", async () => {
+    const dmId = await chatWithOneMessage();
+    await prisma.user.delete({ where: { id: world.otherAthleteA.id } });
+
+    expect(await pastOf("athleteA")).toEqual([{ conversationId: dmId, other: null }]);
+    for (const who of OUTSIDERS) {
+      expect(await pastOf(who)).toEqual([]);
+    }
   });
 });
