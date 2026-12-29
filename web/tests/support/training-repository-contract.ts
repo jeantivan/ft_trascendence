@@ -3011,5 +3011,167 @@ export function runTrainingRepositoryContract(
       ]);
       expect(await getSessionLog(logged.session.id, athleteId)).toBeNull();
     });
+
+    it("invokes updateFreeSession afterLoggedUpdate only when sessionType changes on a logged Free Session and rolls back on failure", async () => {
+      const { repo, orgId, athleteId } = getFixture();
+
+      const unlogged = await repo.createFreeSession({
+        orgId,
+        athleteId,
+        sessionType: "rodaje",
+        scheduledAt: "2026-08-12",
+        targetDistanceM: 5000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+      });
+      const updateCallbacks: Array<{ sessionLogId: string; sessionId: string }> =
+        [];
+      await repo.updateFreeSession(
+        orgId,
+        athleteId,
+        unlogged.id,
+        { sessionType: "intervalos" },
+        async (updated) => {
+          updateCallbacks.push(updated);
+        }
+      );
+      expect(updateCallbacks).toHaveLength(0);
+
+      const logged = await repo.createFreeSessionWithLog({
+        orgId,
+        athleteId,
+        session: {
+          sessionType: "rodaje",
+          scheduledAt: "2026-08-13",
+          targetDistanceM: 6000,
+          targetDurationS: null,
+          targetPaceSPerKm: null,
+        },
+        log: {
+          completed: true,
+          rpe: null,
+          distanceM: 6000,
+          durationS: 1800,
+          extra: null,
+        },
+      });
+
+      // Unchanged sessionType does not invoke callback
+      await repo.updateFreeSession(
+        orgId,
+        athleteId,
+        logged.session.id,
+        { targetDistanceM: 7000 },
+        async (updated) => {
+          updateCallbacks.push(updated);
+        }
+      );
+      expect(updateCallbacks).toHaveLength(0);
+
+      // Failure in afterLoggedUpdate rolls back the sessionType update
+      await expect(
+        repo.updateFreeSession(
+          orgId,
+          athleteId,
+          logged.session.id,
+          { sessionType: "fartlek" },
+          async () => {
+            throw new Error("updateFreeSession callback failed");
+          }
+        )
+      ).rejects.toThrow("updateFreeSession callback failed");
+      const scheduleAfterRollback = await repo.getAthleteSchedule(orgId, athleteId);
+      expect(
+        scheduleAfterRollback.find((s) => s.id === logged.session.id)?.sessionType
+      ).toBe("rodaje");
+
+      // Changing sessionType on a logged Free Session invokes afterLoggedUpdate
+      const updated = await repo.updateFreeSession(
+        orgId,
+        athleteId,
+        logged.session.id,
+        { sessionType: "fartlek" },
+        async (info) => {
+          updateCallbacks.push(info);
+        }
+      );
+      expect(updated.sessionType).toBe("fartlek");
+      expect(updateCallbacks).toEqual([
+        { sessionLogId: logged.log.id, sessionId: logged.session.id },
+      ]);
+    });
+
+    it("passes healthConsentGranted metadata to SessionLog afterWrite only when consent transitions", async () => {
+      const { repo, orgId, athleteId } = getFixture();
+
+      const free1 = await repo.createFreeSession({
+        orgId,
+        athleteId,
+        sessionType: "rodaje",
+        scheduledAt: "2026-08-14",
+        targetDistanceM: 5000,
+        targetDurationS: null,
+        targetPaceSPerKm: null,
+      });
+
+      let firstGrantMeta: boolean | undefined;
+      await repo.createSessionLog(
+        {
+          orgId,
+          sessionId: free1.id,
+          athleteId,
+          completed: true,
+          rpe: 6,
+          distanceM: 5000,
+          durationS: 1500,
+          extra: null,
+          grantHealthConsent: true,
+        },
+        async (_log, _tx, meta) => {
+          firstGrantMeta = meta?.healthConsentGranted;
+        }
+      );
+      expect(firstGrantMeta).toBe(true);
+
+      // Repeating grantHealthConsent when already consented reports healthConsentGranted: false
+      let repeatUpdateMeta: boolean | undefined;
+      await repo.updateSessionLog(
+        orgId,
+        athleteId,
+        free1.id,
+        { rpe: 7, grantHealthConsent: true },
+        async (_log, _tx, _previous, meta) => {
+          repeatUpdateMeta = meta?.healthConsentGranted;
+        }
+      );
+      expect(repeatUpdateMeta).toBe(false);
+
+      let repeatFreeWithLogMeta: boolean | undefined;
+      await repo.createFreeSessionWithLog(
+        {
+          orgId,
+          athleteId,
+          session: {
+            sessionType: "intervalos",
+            scheduledAt: "2026-08-15",
+            targetDistanceM: 4000,
+            targetDurationS: null,
+            targetPaceSPerKm: null,
+          },
+          log: {
+            completed: true,
+            rpe: 8,
+            distanceM: 4000,
+            durationS: 1200,
+            extra: null,
+            grantHealthConsent: true,
+          },
+        },
+        async (_log, _tx, meta) => {
+          repeatFreeWithLogMeta = meta?.healthConsentGranted;
+        }
+      );
+      expect(repeatFreeWithLogMeta).toBe(false);
+    });
   });
 }

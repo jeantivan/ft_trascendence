@@ -48,7 +48,10 @@ import {
   VOLUME_ALERT,
 } from "@/lib/training/types";
 import { notify } from "@/lib/notifications/notify";
-import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import {
+  ANALYTICS_UPDATED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
+} from "@/lib/realtime/channels";
 import { publish } from "@/lib/realtime/publish";
 import { InMemoryTrainingRepository } from "../../support/in-memory-training-repository";
 
@@ -913,6 +916,7 @@ describe("Training Server Actions", () => {
       const deleted = await deleteFreeSessionAction(ORG_A, created.data.id);
       expect(deleted.success).toBe(true);
       expect(notify).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
     });
 
     it("returns { success: false, error } on validation or merged metric coherence errors", async () => {
@@ -1084,6 +1088,13 @@ describe("Training Server Actions", () => {
           sessionId: groupSession.id,
         }
       );
+      expect(publish).toHaveBeenCalledWith(
+        expect.anything(),
+        HEALTH_CONSENT_UPDATED_CHANNEL,
+        {
+          athleteId: ATHLETE_USER.id,
+        }
+      );
 
       // Duplicate create -> { success: false, code: SESSION_LOG_ALREADY_EXISTS }
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
@@ -1106,6 +1117,7 @@ describe("Training Server Actions", () => {
         volumeAlertTriggered: true,
       });
       vi.mocked(notify).mockClear();
+      vi.mocked(publish).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1154,6 +1166,16 @@ describe("Training Server Actions", () => {
           athleteId: ATHLETE_USER.id,
         },
       });
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publish).toHaveBeenCalledWith(
+        expect.anything(),
+        ANALYTICS_UPDATED_CHANNEL,
+        {
+          orgId: ORG_A,
+          athleteId: ATHLETE_USER.id,
+          sessionId: groupSession.id,
+        }
+      );
 
       // Validation error on update (incomplete without clearing RPE) -> { success: false, error }
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
@@ -1167,6 +1189,7 @@ describe("Training Server Actions", () => {
 
       // Delete action validates role, deletes log, and notifies Manager
       vi.mocked(notify).mockClear();
+      vi.mocked(publish).mockClear();
       vi.mocked(requireOrgRole).mockResolvedValueOnce({
         user: ATHLETE_USER,
         role: "athlete",
@@ -1187,6 +1210,16 @@ describe("Training Server Actions", () => {
           athleteId: ATHLETE_USER.id,
         },
       });
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publish).toHaveBeenCalledWith(
+        expect.anything(),
+        ANALYTICS_UPDATED_CHANNEL,
+        {
+          orgId: ORG_A,
+          athleteId: ATHLETE_USER.id,
+          sessionId: groupSession.id,
+        }
+      );
     });
 
     it("supports createFreeSessionWithLogAction and translates health consent and validation errors", async () => {
@@ -1219,6 +1252,7 @@ describe("Training Server Actions", () => {
       expect(invalidRpe.success).toBe(false);
 
       vi.mocked(notify).mockClear();
+      vi.mocked(publish).mockClear();
       vi.mocked(calculateVolumeTrend).mockResolvedValueOnce({
         currentWeekMeters: 16200,
         previousWeekMeters: 10000,
@@ -1265,6 +1299,67 @@ describe("Training Server Actions", () => {
           type: VOLUME_ALERT,
           payload: expectedPayload,
         });
+        expect(publish).toHaveBeenCalledWith(
+          expect.anything(),
+          ANALYTICS_UPDATED_CHANNEL,
+          {
+            orgId: ORG_A,
+            athleteId: ATHLETE_USER.id,
+            sessionId: created.data.session.id,
+          }
+        );
+        expect(publish).toHaveBeenCalledWith(
+          expect.anything(),
+          HEALTH_CONSENT_UPDATED_CHANNEL,
+          {
+            athleteId: ATHLETE_USER.id,
+          }
+        );
+
+        // Editing sessionType on logged Free Session publishes analytics_updated
+        vi.mocked(publish).mockClear();
+        vi.mocked(requireOrgRole).mockResolvedValueOnce({
+          user: ATHLETE_USER,
+          role: "athlete",
+        });
+        const updatedFree = await updateFreeSessionAction(
+          ORG_A,
+          created.data.session.id,
+          { sessionType: "intervalos" }
+        );
+        expect(updatedFree.success).toBe(true);
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledWith(
+          expect.anything(),
+          ANALYTICS_UPDATED_CHANNEL,
+          {
+            orgId: ORG_A,
+            athleteId: ATHLETE_USER.id,
+            sessionId: created.data.session.id,
+          }
+        );
+
+        // Deleting logged Free Session cascades log removal and publishes analytics_updated
+        vi.mocked(publish).mockClear();
+        vi.mocked(requireOrgRole).mockResolvedValueOnce({
+          user: ATHLETE_USER,
+          role: "athlete",
+        });
+        const deletedFree = await deleteFreeSessionAction(
+          ORG_A,
+          created.data.session.id
+        );
+        expect(deletedFree).toEqual({ success: true, data: undefined });
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledWith(
+          expect.anything(),
+          ANALYTICS_UPDATED_CHANNEL,
+          {
+            orgId: ORG_A,
+            athleteId: ATHLETE_USER.id,
+            sessionId: created.data.session.id,
+          }
+        );
       }
     });
 
