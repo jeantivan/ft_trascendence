@@ -110,4 +110,11 @@ body {
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+
+  /* Keep keyboard-focused elements clear of the sticky MobileNav (< md, #471) */
+  @media (max-width: 767px) {
+    html {
+      scroll-padding-top: 5rem;
+    }
+  }
 }
