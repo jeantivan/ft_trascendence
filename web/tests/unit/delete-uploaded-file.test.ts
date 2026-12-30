@@ -30,10 +30,10 @@ describe("deleteUploadedFile", () => {
 
   // Each case builds a path that points at a file outside uploadsDir
   it.each([
-    ["with ../", (outside: string) => `../${path.basename(outside)}`],
-    ["with ../ in the middle", (outside: string) => `sub/../../${path.basename(outside)}`],
-    ["absolute", (outside: string) => outside],
-  ])("rejects a path %s and does not touch the outside file", async (_name, buildPath) => {
+    ["a path with ../", (outside: string) => `../${path.basename(outside)}`],
+    ["a path with ../ in the middle", (outside: string) => `sub/../../${path.basename(outside)}`],
+    ["an absolute path", (outside: string) => outside],
+  ])("rejects %s and does not touch the outside file", async (_name, buildPath) => {
     const outside = path.join(path.dirname(uploadsDir), `${path.basename(uploadsDir)}-outside.txt`);
     await writeFile(outside, "keep me");
 
@@ -68,7 +68,7 @@ describe("deleteUploadedFile", () => {
     expect(await readFile(inside, "utf8")).toBe("keep me");
   });
 
-  it.each([["empty", ""], ["'.'", "."]])("rejects an %s path", async (_name, emptyPath) => {
+  it.each([["empty", ""], ["'.'", "."]])("rejects the path: %s", async (_name, emptyPath) => {
     await expect(deleteUploadedFile(emptyPath, uploadsDir)).rejects.toThrow();
   });
 

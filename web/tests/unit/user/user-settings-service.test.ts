@@ -46,7 +46,7 @@ describe("UserSettingsService", () => {
       expect(profile).not.toHaveProperty("passwordHash");
     });
 
-    it("returns profile with hasPassword: false for solo-OAuth accounts", async () => {
+    it("returns profile with hasPassword: false for OAuth-only accounts", async () => {
       const user = await repo.createUser({
         email: "oauth@42.com",
         passwordHash: null,
@@ -108,7 +108,7 @@ describe("UserSettingsService", () => {
   });
 
   describe("updateEmail", () => {
-    it("rejects email change for solo-OAuth accounts with EmailChangeNotAllowedForOAuthError", async () => {
+    it("rejects email change for OAuth-only accounts with EmailChangeNotAllowedForOAuthError", async () => {
       const user = await repo.createUser({
         email: "oauth@42.com",
         passwordHash: null,
@@ -192,7 +192,7 @@ describe("UserSettingsService", () => {
   });
 
   describe("updatePassword", () => {
-    it("sets first password for solo-OAuth accounts when recentAuth is true", async () => {
+    it("sets first password for OAuth-only accounts when recentAuth is true", async () => {
       const user = await repo.createUser({
         email: "oauth@42.com",
         passwordHash: null,
@@ -209,7 +209,7 @@ describe("UserSettingsService", () => {
       expect(found?.passwordHash).not.toBe("nuevaPasswordSegura123"); // must be hashed
     });
 
-    it("throws RecentAuthRequiredError for solo-OAuth accounts when recentAuth is false", async () => {
+    it("throws RecentAuthRequiredError for OAuth-only accounts when recentAuth is false", async () => {
       const user = await repo.createUser({
         email: "oauth@42.com",
         passwordHash: null,

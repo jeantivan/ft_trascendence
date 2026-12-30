@@ -7,7 +7,7 @@ describe("LegalPage", () => {
     ["privacy-policy.md", "Política de Privacidad"],
     ["terms-of-service.md", "Términos de Servicio"],
     ["cookie-policy.md", "Política de Cookies"],
-  ])("renderiza %s sin bandera de entorno, sin aviso de borrador ni huecos [CORCHETES]", async (file, title) => {
+  ])("renders %s with no environment flag, draft notice or [BRACKET] placeholders", async (file, title) => {
     const { container, unmount } = render(await LegalPage({ file }));
 
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
