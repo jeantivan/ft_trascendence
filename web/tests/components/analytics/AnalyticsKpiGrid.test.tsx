@@ -92,7 +92,7 @@ describe("VolumeAlertBanner", () => {
     expect(alert).toHaveTextContent("volumen semanal total de kilómetros");
     expect(alert).toHaveTextContent("22 km");
     expect(alert).toHaveTextContent("20 km");
-    expect(alert).toHaveTextContent("la semana pasada");
+    expect(alert).toHaveTextContent("la semana anterior");
     expect(alert).toHaveTextContent("progresiva");
   });
 
@@ -115,7 +115,7 @@ describe("VolumeAlertBanner", () => {
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent("Volume Alert · +22,5% vs. semana anterior");
     expect(alert).toHaveTextContent(
-      "El volumen semanal total de kilómetros de Elena ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de Elena ha subido a 24,5 km frente a 20 km la semana anterior (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 
@@ -131,7 +131,7 @@ describe("VolumeAlertBanner", () => {
 
     const alert = screen.getByRole("status");
     expect(alert).toHaveTextContent(
-      "El volumen semanal total de kilómetros de este atleta ha subido a 24,5 km frente a 20 km la semana pasada (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
+      "El volumen semanal total de kilómetros de este atleta ha subido a 24,5 km frente a 20 km la semana anterior (más de un 10 % sobre el total semanal). Conviene revisar la progresión de carga para cuidar su recuperación.",
     );
   });
 });

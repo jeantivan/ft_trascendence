@@ -118,6 +118,7 @@ describe("SessionTypeDistributionChart", () => {
     fireEvent.click(updatedSectors[1]);
     expect(push).toHaveBeenCalledWith(
       "/dashboard?orgId=org-1&sessionType=intervalos",
+      { scroll: false },
     );
   });
 
@@ -134,6 +135,7 @@ describe("SessionTypeDistributionChart", () => {
     fireEvent.click(screen.getByRole("button", { name: /Intervalos/i }));
     expect(push).toHaveBeenCalledWith(
       "/dashboard?orgId=org-1&athleteId=ath-2&weeks=12&sessionType=intervalos",
+      { scroll: false },
     );
 
     rerender(
@@ -152,6 +154,7 @@ describe("SessionTypeDistributionChart", () => {
     fireEvent.click(intervalosBtn);
     expect(push).toHaveBeenLastCalledWith(
       "/dashboard?orgId=org-1&athleteId=ath-2&weeks=12",
+      { scroll: false },
     );
   });
 
