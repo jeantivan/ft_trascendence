@@ -322,7 +322,10 @@ export function TrainingScheduleView({
                             <Badge variant={session.sessionType}>
                               {SESSION_TYPE_LABELS[session.sessionType]}
                             </Badge>
-                            <Badge variant={originBadge.variant}>
+                            <Badge
+                              variant={originBadge.variant}
+                              className="max-w-full whitespace-normal wrap-anywhere"
+                            >
                               {originBadge.label}
                             </Badge>
                             {statusMeta && (

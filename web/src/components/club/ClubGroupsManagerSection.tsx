@@ -258,9 +258,13 @@ function GroupMembersModal({
                 key={member.userId}
                 className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
               >
-                <span className="font-medium text-text-primary">{personLabel(member)}</span>
+                <span className="min-w-0 font-medium wrap-anywhere text-text-primary">
+                  {personLabel(member)}
+                </span>
                 <Button
                   variant="ghost"
+                  size="sm"
+                  className="shrink-0"
                   disabled={pending}
                   aria-label={`Quitar a ${personLabel(member)} del grupo`}
                   onClick={() => change(removeGroupMemberAction, member.userId)}
@@ -328,14 +332,22 @@ export function ClubGroupsManagerSection({ orgId, groups, membersByGroup, athlet
               className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
             >
               <div className="flex min-w-0 flex-col gap-1">
-                <h3 className="font-heading text-headline-sm text-text-primary">{group.name}</h3>
-                {group.level && <p className="text-sm text-text-secondary">Nivel: {group.level}</p>}
-                {group.objective && <p className="text-sm text-text-secondary">Objetivo: {group.objective}</p>}
+                <h3 className="font-heading text-headline-sm wrap-anywhere text-text-primary">
+                  {group.name}
+                </h3>
+                {group.level && (
+                  <p className="text-sm wrap-anywhere text-text-secondary">Nivel: {group.level}</p>
+                )}
+                {group.objective && (
+                  <p className="text-sm wrap-anywhere text-text-secondary">
+                    Objetivo: {group.objective}
+                  </p>
+                )}
                 <p className="text-sm text-text-secondary">
                   {group.memberCount} {group.memberCount === 1 ? "Athlete" : "Athletes"}
                 </p>
               </div>
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0">
                 <Button
                   variant="ghost"
                   size="sm"

@@ -12,7 +12,7 @@ import type { ContactListItem } from "@/lib/social/contact-list-queries";
  * Deletes an accepted Contact after a Modal confirmation (#157), as the expel of ClubMembersSection.
  * The DM stays readable for both (#34): the ticket's "se cortarán los DM" means no new messages.
  */
-export function DeleteContactButton({ contact }: { contact: ContactListItem }) {
+export function DeleteContactButton({ contact, className }: { contact: ContactListItem; className?: string }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -43,7 +43,7 @@ export function DeleteContactButton({ contact }: { contact: ContactListItem }) {
 
   return (
     <>
-      <Button variant="destructive" onClick={() => setOpen(true)}>
+      <Button variant="destructive" size="sm" className={className} onClick={() => setOpen(true)}>
         Borrar
       </Button>
       <Modal
@@ -63,7 +63,7 @@ export function DeleteContactButton({ contact }: { contact: ContactListItem }) {
       >
         <div className="flex flex-col gap-4">
           {error && <Alert variant="error">{error}</Alert>}
-          <p className="text-text-primary">
+          <p className="wrap-anywhere text-text-primary">
             ¿Seguro que quieres borrar a <strong>{formatRunnerNick(contact.nick)}</strong> de tus contactos?
           </p>
           <p className="text-body-sm text-text-secondary">Ya no podréis escribiros; el historial seguirá visible para los dos.</p>

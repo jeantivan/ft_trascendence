@@ -58,7 +58,7 @@ export function TrainingTemplatesView({
         >
           {isManager ? "Plantillas de entrenamiento" : "Plantillas asignadas"}
         </h2>
-        <span className="font-heading text-label-caps uppercase tabular-nums text-text-secondary">
+        <span className="font-heading text-label-caps uppercase tabular-nums wrap-anywhere text-text-secondary">
           {templates.length} {templates.length === 1 ? "plantilla" : "plantillas"} en{" "}
           {clubName}
         </span>
@@ -69,7 +69,7 @@ export function TrainingTemplatesView({
           <Card key={template.id} className="flex flex-col justify-between gap-6">
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-4">
-                <h3 className="font-heading text-headline-sm text-text-primary">
+                <h3 className="min-w-0 font-heading text-headline-sm wrap-anywhere text-text-primary">
                   {template.name}
                 </h3>
                 <Badge variant="neutral">

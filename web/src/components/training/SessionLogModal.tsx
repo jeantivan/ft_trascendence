@@ -657,7 +657,7 @@ export function SessionLogModal({
               <Badge variant={targetSession.sessionType}>
                 {SESSION_TYPE_LABELS[targetSession.sessionType]}
               </Badge>
-              <Badge variant="neutral">
+              <Badge variant="neutral" className="max-w-full whitespace-normal wrap-anywhere">
                 {targetSession.origin === "template" && targetSession.groupName
                   ? `Grupo · ${targetSession.groupName}`
                   : SESSION_ORIGIN_LABELS[targetSession.origin]}

@@ -82,7 +82,7 @@ export function ClubMembersSection({ orgId, currentUserId, members }: ClubMember
               >
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-text-primary">{label}</span>
+                    <span className="font-medium wrap-anywhere text-text-primary">{label}</span>
                     <Badge variant={roleMeta.variant}>{roleMeta.label}</Badge>
                   </div>
                   <p className="text-sm text-text-secondary">Miembro desde el {formatDate(member.joinedAt)}</p>
@@ -91,8 +91,8 @@ export function ClubMembersSection({ orgId, currentUserId, members }: ClubMember
                 <div
                   className={
                     isSelf
-                      ? "flex w-full sm:w-auto"
-                      : "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+                      ? "flex w-full sm:w-auto sm:shrink-0"
+                      : "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center"
                   }
                 >
                   <Button
@@ -132,7 +132,7 @@ export function ClubMembersSection({ orgId, currentUserId, members }: ClubMember
       >
         <div className="flex flex-col gap-4">
           {error && <Alert variant="error">{error}</Alert>}
-          <p className="text-text-primary">
+          <p className="wrap-anywhere text-text-primary">
             ¿Seguro que quieres expulsar a{" "}
             <strong>{targetMember ? formatMemberLabel(targetMember) : ""}</strong> del club?
           </p>
