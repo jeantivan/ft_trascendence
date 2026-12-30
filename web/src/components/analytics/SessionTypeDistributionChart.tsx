@@ -136,6 +136,7 @@ export function SessionTypeDistributionChart({
           athleteId,
           filters: withAnalyticsSessionType(filters, nextSessionType),
         }),
+        { scroll: false },
       );
     });
   }

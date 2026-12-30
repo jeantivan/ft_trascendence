@@ -205,4 +205,57 @@ describe("AnalyticsFiltersBar", () => {
     expect(screen.getByLabelText("Periodo")).toHaveValue("6");
     expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
   });
+
+  it("preserves a pending period change when sessionType is changed before the server responds", () => {
+    render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Periodo"), {
+      target: { value: "12" },
+    });
+    fireEvent.change(screen.getByLabelText("Tipo de sesión"), {
+      target: { value: "rodaje" },
+    });
+
+    expect(push).toHaveBeenNthCalledWith(
+      1,
+      "/dashboard?orgId=org-1&weeks=12",
+      { scroll: false },
+    );
+    expect(push).toHaveBeenNthCalledWith(
+      2,
+      "/dashboard?orgId=org-1&weeks=12&sessionType=rodaje",
+      { scroll: false },
+    );
+  });
+
+  it("resets an unapplied custom period selection when filters return to defaults from outside", () => {
+    const { rerender } = render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6, sessionType: "rodaje" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Periodo"), {
+      target: { value: "custom" },
+    });
+    expect(screen.getByLabelText("Periodo")).toHaveValue("custom");
+    expect(screen.getByLabelText("Desde")).toBeInTheDocument();
+
+    // Simulates clicking EmptyState's "Restablecer filtros" link (same preset-6 range, no active filters).
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveValue("6");
+    expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
+  });
 });
