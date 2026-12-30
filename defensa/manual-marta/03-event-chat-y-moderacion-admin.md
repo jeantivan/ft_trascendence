@@ -134,7 +134,7 @@ export async function openReportedConversation(
   });
 }
 ```
-> **Por qué una fila por cada `authorId` de la conversación:** al abrir el hilo completo para tener contexto, el Admin lee mensajes del denunciado, del denunciante y de otros participantes. Por transparencia RGPD (Art. 15), el día que cualquiera de ellos descargue su exportación ZIP verá en su `access_log` que un Admin consultó esa conversación por una denuncia — **solo con IDs y fecha, nunca el texto del mensaje**.
+> **Por qué una fila por cada `authorId` de la conversación:** al abrir el hilo completo para tener contexto, el Admin lee mensajes del denunciado, del denunciante y de otros participantes. Por transparencia RGPD (Art. 15), el día que cualquiera de ellos descargue su exportación ZIP verá en el apartado `access_log` de `data.json` que un Admin consultó esa conversación por una denuncia — **solo con IDs y fecha, nunca el texto del mensaje**.
 
 #### 3) Decisión transaccional + notificaciones + retirada en vivo (`decideMessageReports`, líneas 66–105)
 ```ts

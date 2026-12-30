@@ -13,7 +13,7 @@ El **RGPD** (Reglamento General de Protección de Datos europeo) no es solo un t
 |---|---|---|
 | **Art. 6 (Licitud y transparencia)** | Decir claramente qué datos guardas y para qué | `/privacy` y `/terms` definitivos (Cap. 01) + retención documentada |
 | **Art. 9 (Datos de salud)** | Los datos de salud requieren **consentimiento explícito y revocable aparte** | **RPE** y **Feedback** son datos de salud (`users.health_consent_at` + `version`). Sin consentimiento no se guardan ni se muestran; si se revoca, se purgan. Nunca van a logs ni a payloads SSE |
-| **Art. 15 y 20 (Acceso y portabilidad)** | El usuario tiene derecho a saber quién miró sus datos y a llevárselos en formato abierto | **Exportación ZIP con OTP**: `data.json`, CSVs, `access_log` y `README.txt` |
+| **Art. 15 y 20 (Acceso y portabilidad)** | El usuario tiene derecho a saber quién miró sus datos y a llevárselos en formato abierto | **Exportación ZIP con OTP**: `data.json` (incluye `access_log`), CSVs y `README.txt` |
 | **Art. 17 (Derecho de supresión)** | El usuario puede borrar su cuenta definitivamente sin quedar «atrapado» | **Borrado permanente con OTP** + tabla `Cascade`/`SetNull` + borrado de archivos en disco + email de confirmación |
 
 ---
@@ -40,7 +40,7 @@ sequenceDiagram
     API->>Mail: 2. Envía código OTP de 6 dígitos (solo hash en BD)
     User->>API: 3. Introduce OTP → solicita exportación
     API->>Gen: 4. Valida y consume OTP + crea fila DataExport (pending)
-    Gen->>Disk: 5. Construye ZIP (.tmp → rename atómico) con:<br/>data.json · sessions.csv · session_logs.csv<br/>messages.csv · access_log · README.txt
+    Gen->>Disk: 5. Construye ZIP (.tmp → rename atómico) con:<br/>data.json (incluye access_log) · sessions.csv<br/>session_logs.csv · messages.csv · README.txt
     Gen->>Mail: 6. Envía email con enlace privado ?token=... (sin datos!)
     User->>Down: 7. Abre enlace de descarga (con sesión activa)
     Note over Down: Comprueba: requireApiAuth() +<br/>dueño === session.user.id +<br/>hash(token) + no caducado (7 días)
@@ -135,7 +135,7 @@ flowchart LR
 Tres preguntas que casi siempre caen sobre `audit_log`:
 1. **¿Por qué NO tiene Foreign Key a `users`?** Porque si tuviera `ON DELETE CASCADE`, borrar la cuenta borraría las pruebas de quién accedió a sus datos; y si tuviera `SetNull`, perdería los IDs. Al ser columnas `uuid` sin FK, el registro **sobrevive 12 meses** tras el borrado (y luego lo limpia el job `purgeOldAuditRows`, `audit.ts:47-51`).
 2. **¿Cómo garantizamos que nunca guarda RPE, Feedback ni texto de mensajes?** La tabla directamente **no tiene columna de texto/payload**, solo `(actor_id, subject_id, actor_role, action, resource, resource_id, created_at)` — y además TypeScript valida en compilación (`AuditEntry`, `audit.ts:19-28`) qué acciones puede registrar cada rol.
-3. **¿Cómo ve el usuario sus accesos?** En el ZIP de exportación (`listAccessesToUser`, `audit.ts:69-92`), el archivo `access_log` lista los accesos hechos por terceros (`actorRole !== null`, p. ej. Manager leyendo RPE o Admin abriendo denuncia), **ocultando `actor_id`** para no exponer IDs internos de terceros y mostrando solo fecha, acción, recurso y rol.
+3. **¿Cómo ve el usuario sus accesos?** En el ZIP de exportación (`listAccessesToUser`, `audit.ts:69-92`), el campo `access_log` dentro de `data.json` lista los accesos hechos por terceros (`actorRole !== null`, p. ej. Manager leyendo RPE o Admin abriendo denuncia), **ocultando `actor_id`** para no exponer IDs internos de terceros y mostrando solo fecha, acción, recurso y rol.
 
 ---
 
@@ -187,7 +187,7 @@ flowchart LR
    - Si dos Admins se intentan borrar a la vez, ambos piden las filas en el mismo orden de `id`: uno gana, el segundo espera al `COMMIT`, relee las filas reales y ve `isLastAdmin === true` → **nunca se queda la plataforma sin Admin y jamás hay deadlock**.
 2. **Jerarquía fija entre tablas (`users → organizations → conversations`):**
    Tanto `delete-account.ts` como `club-locks.ts` (`lockUserThenClub`) bloquean **siempre `users` primero y `organizations` después**. Incluso afinamos el tipo de bloqueo (`FOR NO KEY UPDATE` en `users` para que no choque con `KEY SHARE` de las foreign keys de `notifications`, `club-locks.ts:34-43`).
-3. **Verificado de forma determinista con `LockHarness`:** en vez de cruzar los dedos con `Promise.all` y esperar que «por casualidad» coincidan dos peticiones, construimos un arnés de tests de integración (`LockHarness`, `docs/lock-harness.local.md`) que pausa la Transacción 1 justo después de tomar el primer bloqueo, lanza la Transacción 2, verifica en `pg_stat_activity` que espera limpiamente en cola y confirma **0 deadlocks `40P01`** contra PostgreSQL 18 real.
+3. **Verificado de forma determinista con `LockHarness`:** en vez de cruzar los dedos con `Promise.all` y esperar que «por casualidad» coincidan dos peticiones, construimos un arnés de tests de integración (`LockHarness`, `web/tests/support/lock-harness.ts`) que pausa la Transacción 1 justo después de tomar el primer bloqueo, lanza la Transacción 2, verifica en `pg_stat_activity` que espera limpiamente en cola y confirma **0 deadlocks `40P01`** contra PostgreSQL 18 real.
 
 ---
 

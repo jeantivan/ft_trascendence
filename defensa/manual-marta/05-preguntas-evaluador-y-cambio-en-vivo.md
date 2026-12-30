@@ -93,7 +93,7 @@ flowchart LR
 | Un color, tamaño de texto o borde del Design System | `web/src/app/globals.css` |
 | Un botón, tarjeta, badge o modal | `web/src/components/ui/Button.tsx` · `Card.tsx` · `Modal.tsx` |
 | Un texto legal (`/privacy` o `/terms`) | `web/content/legal/privacy-policy.md` · `terms-of-service.md` |
-| Los enlaces del footer o la barra lateral | `web/src/components/ui/LegalLinks.tsx` · `Sidebar.tsx` · `MobileNav.tsx` |
+| Los enlaces del footer o la barra lateral | `web/src/components/ui/LegalLinks.tsx` · `web/src/components/Sidebar.tsx` · `web/src/components/MobileNav.tsx` |
 | La página de `403`, `404` o `500` | `web/src/app/forbidden.tsx` · `not-found.tsx` · `error.tsx` |
 | Algo de la vista `/club` o `/club/members/[userId]` | `web/src/app/(app)/club/page.tsx` · `web/src/components/club/` |
 | Una regla de negocio de clubes (p. ej. días de borrado) | `web/src/lib/org/organization-repository.ts` · `organization-service.ts` |

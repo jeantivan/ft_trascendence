@@ -64,7 +64,7 @@ Propuesta de cómo encarar y dividir la defensa de **StrideSync** (`ft_transcend
 - **Qué demuestra:**
   - **Flujo 1:** registro con validación front y back (Zod en servidor), login, señalar el **avatar por defecto** de la cuenta nueva (requisito explícito de User Management), `/settings` (nick, email, contraseña, privacidad y consentimiento explícito de salud Art. 9).
   - **Flujo 4:** Manager crea una `Training Template` y la asigna a un `Group`; el Athlete ve sus sesiones en `/training` (explicar los 3 orígenes: `template`, `customized`, `free`).
-  - **Flujo 5 (Analytics Dashboard):** Athlete completa una sesión con RPE, distancia y tiempo → `/dashboard` con evolución a 6 semanas, gráficos interactivos, filtros/rangos de fecha, exportación CSV/PDF, actualización SSE en vivo, **Volume Alert >10%**, vista de Manager con selector de Athlete (`AuditLog` al leer RPE) y prueba con `athlete3@demo.local` (RPE oculto sin consentimiento).
+  - **Flujo 5 (Analytics Dashboard):** Athlete completa una sesión con RPE, distancia y tiempo → `/dashboard` con evolución a 6 semanas, gráficos interactivos, filtros/rangos de fecha, exportación CSV/JSON, actualización SSE en vivo, **Volume Alert >10%**, vista de Manager con selector de Athlete (`AuditLog` al leer RPE) y prueba con `athlete3@demo.local` (RPE oculto sin consentimiento).
 - **Preguntas técnicas a preparar:**
   - Por qué las plantillas se copian por valor al asignarse a un grupo (editar la plantilla no altera sesiones ya asignadas).
   - Qué ocurre cuando un Athlete revoca su consentimiento de salud (purga de datos de salud y RPE oculto).
@@ -79,7 +79,7 @@ Propuesta de cómo encarar y dividir la defensa de **StrideSync** (`ft_transcend
   - **Flujo 8 (club):** expulsión de un Athlete del club y comprobación de `403` cuando un Athlete intenta una acción de Manager.
   - **Custom Design System + Responsive:** vista rápida de tokens en `web/src/app/globals.css`, los 19 componentes propios en `web/src/components/ui/` (mínimo 10, sin librerías UI externas) y vista móvil en DevTools en 2–3 pantallas clave (Cap. III.3).
   - **Bloque 5 — `/admin/reports`:** notificación obligatoria al Admin tras la denuncia del chat, lectura del hilo completo (auditada en `audit_log`), retirada de mensaje o desestimación (`ADR 0003`).
-  - **Bloque 5 — Flujo 9 (GDPR):** solicitud y descarga de exportación ZIP con OTP (verificación en `/mailpit/`, contenido `data.json`, CSVs, `access_log`, `README.txt`) y borrado permanente de cuenta con OTP + **email de confirmación** (`/account-deleted`).
+  - **Bloque 5 — Flujo 9 (GDPR):** solicitud y descarga de exportación ZIP con OTP (verificación en `/mailpit/`, contenido `data.json` —con `access_log` dentro—, CSVs, `README.txt`) y borrado permanente de cuenta con OTP + **email de confirmación** (`/account-deleted`).
 - **Preguntas técnicas a preparar:**
   - Matriz de borrado Art. 17 vs retención legal (`docs/gdpr/account-deletion-table.md`): qué se borra en cascada y qué se anonimiza (`SetNull`).
   - Prevención de deadlocks PostgreSQL `40P01` con orden fijo `users -> organizations` (`ADR 0004` y `LockHarness`), y las 4 reglas de concurrencia de `#238` (Cap. III.2).

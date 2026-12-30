@@ -90,7 +90,7 @@ make ps
   6. En **Ventana B** (`athlete1@demo.local`): comprobar que llega la notificación y aparecen las nuevas sesiones en `/training`.
 - **Flujo 5 — Métricas y Analytics Dashboard:**
   7. En **Ventana B** (`athlete1@demo.local`): marcar una sesión como completada con RPE, distancia alta (para disparar **Volume Alert >10%**) y tiempo.
-  8. Ir a `/dashboard` en **Ventana B**: enseñar evolución a 6 semanas, gráficos interactivos, filtros/rangos de fecha, Volume Alert y exportación CSV/PDF.
+  8. Ir a `/dashboard` en **Ventana B**: enseñar evolución a 6 semanas, gráficos interactivos, filtros/rangos de fecha, Volume Alert y exportación CSV/JSON.
   9. En **Ventana A** (`manager@demo.local`): abrir `/dashboard`, comprobar actualización en tiempo real (SSE) al seleccionar `athlete1@demo.local` (explicar `audit_log`), y cambiar el selector a `athlete3@demo.local` para mostrar que **el RPE permanece oculto sin consentimiento de salud**.
 
 ---
@@ -98,9 +98,9 @@ make ps
 ### BLOQUE 3 — `mvigara-` (~9 min) · Flujos 0 (legal), 2, 3 (org), 8 (club), Design System y Responsive
 - **Flujo 0 legal (Ventana A):**
   1. Hacer clic en los enlaces del footer a `/privacy` y `/terms` para verificar textos definitivos sin huecos.
-- **Flujo 2 — Admin crea, edita y borra club + nombra Manager (Ventana A = `admin@demo.local`):**
+- **Flujo 2 — Admin crea club y nombra Manager; Manager edita y programa borrado (Ventana A = `admin@demo.local`, luego `noclub@demo.local`):**
   2. Iniciar sesión como `admin@demo.local`, ir a `/club`, crear un club nuevo (`Club Defensa`) y asignar como Manager a `noclub@demo.local`.
-  3. **Obligatorio (Cap. IV.3):** editar `Club Defensa` (p. ej. descripción) y programar su **borrado a 30 días** (y cancelarlo o dejarlo programado) para demostrar *Create, edit, and delete organizations*.
+  3. **Obligatorio (Cap. IV.3):** iniciar sesión como `noclub@demo.local` (ya Manager de `Club Defensa`), editar el club (p. ej. descripción/zona horaria) y programar su **borrado a 30 días** (y cancelarlo o dejarlo programado) para demostrar *Create, edit, and delete organizations*.
 - **Flujo 3 (org) — Solicitudes, Grupos y Club Profile (Ventana A = `manager@demo.local` | Ventana B = `invited@demo.local`):**
   4. En **Ventana A** (`manager@demo.local`): en `/club`, aprobar la solicitud pendiente de `requesting@demo.local`.
   5. En **Ventana B** (`invited@demo.local`): aceptar la invitación a `Club Demo`.
@@ -158,7 +158,7 @@ make ps
 
 #### Parte D — `mvigara-`: Cierre GDPR (Flujo 9)
 - **Ventana B (`demo.nuevo@test.local`, creada en el Flujo 1):**
-  13. Ir a `/settings` → solicitar **exportación de datos (ZIP)** → coger el código OTP en `/mailpit/` → confirmar y descargar el ZIP (enseñar `data.json`, CSVs, `access_log` y `README.txt`).
+  13. Ir a `/settings` → solicitar **exportación de datos (ZIP)** → coger el código OTP en `/mailpit/` → confirmar y descargar el ZIP (enseñar `data.json` —que incluye `access_log`—, CSVs y `README.txt`).
   14. En `/settings` → solicitar **borrado permanente de cuenta** → coger el código OTP en `/mailpit/` → confirmar → comprobar redirección a `/account-deleted` y **email de confirmación** en `/mailpit/`.
 
 ---
@@ -173,6 +173,6 @@ make ps
 - [ ] `/contacts` operativo (añadir y eliminar Contact + online/offline + reconexión SSE).
 - [ ] Crear, editar y programar borrado de club operativos en `/club`.
 - [ ] Denuncia desde chat llega a `/admin/reports` y genera notificación al Admin.
-- [ ] Analytics cumple los 4 puntos del Major (gráficos interactivos, filtros/rangos, export CSV/PDF `#440`, SSE `#441`).
+- [ ] Analytics cumple los 4 puntos del Major (gráficos interactivos, filtros/rangos, export CSV/JSON `#440`, SSE `#441`).
 - [ ] Notificaciones llegan en tiempo real cubriendo creación, edición y borrado.
 - [ ] Cerrar issues `#14`, `#17`, `#238` y `#448`.
