@@ -78,15 +78,41 @@ if [[ -z "$DEST_DIR" ]]; then
   DEST_DIR="$(dirname "$REPO_ROOT")/ft_transcendence_42_eval"
 fi
 
-# Comprueba que el destino no esté dentro del propio repositorio
+# Comprueba que el destino sea seguro (ni /, ni $HOME, ni dentro del repo, ni padre del repo)
+if [[ "$DEST_DIR" == "/" ]]; then
+  echo "Error: la carpeta destino no puede ser '/'." >&2
+  exit 1
+fi
 mkdir -p "$(dirname "$DEST_DIR")"
 DEST_ABS="$(cd "$(dirname "$DEST_DIR")" && pwd)/$(basename "$DEST_DIR")"
-case "$DEST_ABS" in
-  "$REPO_ROOT"|"$REPO_ROOT"/*)
-    echo "Error: la carpeta destino ($DEST_ABS) no puede estar dentro del repo ($REPO_ROOT)." >&2
+DEST_ABS="${DEST_ABS%/}"
+DEST_ABS="${DEST_ABS:-/}"
+
+if [[ "$DEST_ABS" == "/" ]] || [[ -n "${HOME:-}" && "$DEST_ABS" == "${HOME%/}" ]]; then
+  echo "Error: la carpeta destino ($DEST_ABS) es un directorio protegido." >&2
+  exit 1
+fi
+
+case "$DEST_ABS/" in
+  "$REPO_ROOT/"*)
+    echo "Error: la carpeta destino ($DEST_ABS) no puede ser ni estar dentro del repo ($REPO_ROOT)." >&2
     exit 1
     ;;
 esac
+
+case "$REPO_ROOT/" in
+  "$DEST_ABS/"*)
+    echo "Error: la carpeta destino ($DEST_ABS) contiene al propio repo ($REPO_ROOT)." >&2
+    exit 1
+    ;;
+esac
+
+cd "$REPO_ROOT"
+
+# Valida --ref antes de borrar nada en destino
+RESOLVED_FULL_SHA="$(git rev-parse --verify "${GIT_REF}^{commit}")"
+RESOLVED_SHA="$(git rev-parse --short "$RESOLVED_FULL_SHA")"
+BRANCH_NAME="$(git rev-parse --abbrev-ref "$GIT_REF" 2>/dev/null || echo "HEAD")"
 
 if [[ -e "$DEST_ABS" ]]; then
   if [[ "$FORCE" -eq 1 ]]; then
@@ -96,8 +122,6 @@ if [[ -e "$DEST_ABS" ]]; then
     exit 1
   fi
 fi
-
-cd "$REPO_ROOT"
 
 # En modo --with-git necesitamos autor configurado en Git (útil en PCs nuevos del campus 42)
 if [[ "$WITH_GIT" -eq 1 ]]; then
@@ -137,9 +161,6 @@ EXCLUDED_TRACKED_PATHS=(
 
 DESIGN_MD_REL="ideas/stitch_athlete_training_dashboard/kinetic_obsidian/DESIGN.md"
 
-RESOLVED_SHA="$(git rev-parse --short "$GIT_REF")"
-BRANCH_NAME="$(git rev-parse --abbrev-ref "$GIT_REF")"
-
 if [[ "$GIT_REF" == "HEAD" && "$BRANCH_NAME" != "main" ]]; then
   echo "⚠️  Aviso: estás exportando la rama '$BRANCH_NAME' (no 'main'). Usa --ref main si quieres main."
 fi
@@ -148,13 +169,8 @@ echo "==> Exportando StrideSync ($GIT_REF @ $RESOLVED_SHA) hacia: $DEST_ABS"
 
 if [[ "$WITH_GIT" -eq 1 ]]; then
   echo "==> Modo --with-git: clonando historial completo de commits del equipo..."
-  if [[ "$BRANCH_NAME" == "HEAD" ]]; then
-    git clone --no-hardlinks "$REPO_ROOT" "$DEST_ABS"
-    git -C "$DEST_ABS" checkout --detach "$RESOLVED_SHA"
-    git -C "$DEST_ABS" checkout -B main
-  else
-    git clone --no-hardlinks --branch "$BRANCH_NAME" --single-branch "$REPO_ROOT" "$DEST_ABS"
-  fi
+  git clone --no-hardlinks "$REPO_ROOT" "$DEST_ABS"
+  git -C "$DEST_ABS" checkout -q -B main "$RESOLVED_FULL_SHA"
 
   # Quita el remoto local para evitar push accidental
   git -C "$DEST_ABS" remote remove origin
@@ -317,7 +333,7 @@ ls -1A "$DEST_ABS" | sed 's/^/     - /'
 if [[ "$WITH_GIT" -eq 1 ]]; then
   echo ""
   echo "   Commits por miembro (Cap. III.2):"
-  git -C "$DEST_ABS" shortlog -sn --no-merges | sed 's/^/     /'
+  git -C "$DEST_ABS" shortlog -sn --no-merges HEAD | sed 's/^/     /'
   echo ""
   echo "   Para subir a Vogsphere (42):"
   echo "     cd \"$DEST_ABS\""
