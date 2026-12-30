@@ -13,14 +13,22 @@ export function InvitationAnswerButtons({ requestId }: { requestId: string }) {
   );
 
   return (
-    <form action={action} className="flex flex-col gap-2">
+    <form action={action} className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0">
       {state && !state.success && <Alert variant="error">{state.error}</Alert>}
       <input type="hidden" name="requestId" value={requestId} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" name="decision" value="accept" disabled={pending}>
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <Button type="submit" name="decision" value="accept" size="sm" className="w-full sm:w-auto" disabled={pending}>
           Aceptar
         </Button>
-        <Button type="submit" name="decision" value="reject" variant="ghost" disabled={pending}>
+        <Button
+          type="submit"
+          name="decision"
+          value="reject"
+          variant="ghost"
+          size="sm"
+          className="w-full sm:w-auto"
+          disabled={pending}
+        >
           Rechazar
         </Button>
       </div>

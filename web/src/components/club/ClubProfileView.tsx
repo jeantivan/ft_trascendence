@@ -43,12 +43,17 @@ export function ClubProfileView({ orgId, profile }: ClubProfileViewProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Button variant="ghost" href={`/club?orgId=${encodeURIComponent(orgId)}`}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full sm:w-auto"
+          href={`/club?orgId=${encodeURIComponent(orgId)}`}
+        >
           Volver al club
         </Button>
         {profile.isOwnProfile && (
-          <Button variant="ghost" href="/settings?tab=privacidad">
+          <Button variant="ghost" size="sm" className="w-full sm:w-auto" href="/settings?tab=privacidad">
             Configurar privacidad
           </Button>
         )}
@@ -61,7 +66,7 @@ export function ClubProfileView({ orgId, profile }: ClubProfileViewProps) {
             <div className="flex flex-wrap items-center gap-2">
               <h1
                 id="club-profile-heading"
-                className="font-heading text-headline-lg-mobile font-semibold text-text-primary md:text-headline-lg"
+                className="wrap-anywhere font-heading text-headline-lg-mobile font-semibold text-text-primary md:text-headline-lg"
               >
                 {displayName}
               </h1>
@@ -109,7 +114,7 @@ export function ClubProfileView({ orgId, profile }: ClubProfileViewProps) {
               }
               action={
                 profile.isOwnProfile ? (
-                  <Button variant="ghost" href="/settings?tab=privacidad">
+                  <Button variant="ghost" size="sm" className="w-full sm:w-auto" href="/settings?tab=privacidad">
                     Ir a privacidad en Ajustes
                   </Button>
                 ) : undefined

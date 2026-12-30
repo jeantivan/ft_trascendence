@@ -12,10 +12,10 @@ export default function Error({ retry }: { retry: () => void }) {
       description="Ha fallado algo en nuestro lado y no hemos podido cargar esta página. Reintenta; si sigue fallando, vuelve al Dashboard."
       tone="red"
     >
-      <Button variant="destructive" onClick={() => retry()}>
+      <Button variant="destructive" size="sm" className="w-full sm:w-auto" onClick={() => retry()}>
         Reintentar
       </Button>
-      <Button href="/dashboard" variant="ghost">
+      <Button href="/dashboard" variant="ghost" size="sm" className="w-full sm:w-auto">
         Volver al Dashboard
       </Button>
     </ErrorPage>

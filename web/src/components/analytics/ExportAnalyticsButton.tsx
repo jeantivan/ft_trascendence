@@ -114,10 +114,12 @@ export function ExportAnalyticsButton({
   const isBusy = pendingFormat !== null;
 
   return (
-    <div className="flex flex-col items-start gap-2 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
         <Button
           variant="ghost"
+          size="sm"
+          className="w-full sm:w-auto"
           disabled={isBusy}
           onClick={() => void handleExport("csv")}
         >
@@ -125,6 +127,8 @@ export function ExportAnalyticsButton({
         </Button>
         <Button
           variant="ghost"
+          size="sm"
+          className="w-full sm:w-auto"
           disabled={isBusy}
           onClick={() => void handleExport("json")}
         >

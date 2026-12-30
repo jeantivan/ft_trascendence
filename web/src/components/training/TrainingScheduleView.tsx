@@ -246,7 +246,7 @@ export function TrainingScheduleView({
 
           {hasActiveFilters && (
             <div className="flex justify-end">
-              <Button variant="ghost" className="px-4" onClick={resetFilters}>
+              <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={resetFilters}>
                 Limpiar filtros
               </Button>
             </div>
@@ -262,7 +262,7 @@ export function TrainingScheduleView({
           title="Ninguna sesión coincide con los filtros"
           description="Prueba a cambiar o limpiar los filtros de origen, grupo o atleta."
           action={
-            <Button variant="ghost" onClick={resetFilters}>
+            <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={resetFilters}>
               Limpiar filtros
             </Button>
           }
@@ -381,10 +381,11 @@ export function TrainingScheduleView({
                             )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center lg:shrink-0">
                           {!isManager && session.athleteStatus === "pending" && (
                             <Button
-                              className="px-4"
+                              size="sm"
+                              className="col-span-2 w-full sm:w-auto"
                               onClick={() => onLogSession?.(session)}
                             >
                               Registrar métricas
@@ -396,7 +397,8 @@ export function TrainingScheduleView({
                               session.athleteStatus === "incomplete") && (
                               <Button
                                 variant="ghost"
-                                className="px-4"
+                                size="sm"
+                                className="col-span-2 w-full sm:w-auto"
                                 onClick={() => onEditSessionLog?.(session)}
                               >
                                 Editar registro
@@ -407,14 +409,16 @@ export function TrainingScheduleView({
                             <>
                               <Button
                                 variant="ghost"
-                                className="px-4"
+                                size="sm"
+                                className="w-full sm:w-auto"
                                 onClick={() => onEditFree(session)}
                               >
                                 Editar
                               </Button>
                               <Button
                                 variant="destructive"
-                                className="px-4"
+                                size="sm"
+                                className="w-full sm:w-auto"
                                 onClick={() => onDeleteSession(session)}
                               >
                                 Eliminar
@@ -423,7 +427,7 @@ export function TrainingScheduleView({
                           )}
 
                           {isManager && session.origin === "free" && (
-                            <span className="inline-flex items-center gap-1.5 text-body-sm text-text-secondary">
+                            <span className="col-span-2 inline-flex items-center gap-1.5 text-body-sm text-text-secondary">
                               <Icon name="eye" size={16} />
                               <span>Solo lectura</span>
                             </span>
@@ -432,7 +436,8 @@ export function TrainingScheduleView({
                           {isManager && session.origin === "template" && (
                             <Button
                               variant="ghost"
-                              className="px-4"
+                              size="sm"
+                              className="col-span-2 w-full sm:w-auto"
                               disabled={!canAdaptGroupSession}
                               onClick={() => onCreateCustomized(session)}
                             >
@@ -444,7 +449,8 @@ export function TrainingScheduleView({
                             <>
                               <Button
                                 variant="ghost"
-                                className="px-4"
+                                size="sm"
+                                className="w-full sm:w-auto"
                                 disabled={editDisabled}
                                 onClick={() => onEditManagerSession(session)}
                               >
@@ -452,7 +458,8 @@ export function TrainingScheduleView({
                               </Button>
                               <Button
                                 variant="destructive"
-                                className="px-4"
+                                size="sm"
+                                className="w-full sm:w-auto"
                                 disabled={deleteDisabled}
                                 onClick={() => onDeleteSession(session)}
                               >
