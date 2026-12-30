@@ -52,7 +52,9 @@ export function EmptyState({
           {iconNode}
         </div>
       )}
-      <h2 className="font-heading text-headline-sm text-text-primary">{title}</h2>
+      <h2 className="max-w-full wrap-anywhere font-heading text-headline-sm text-text-primary">
+        {title}
+      </h2>
       {description && (
         <p
           className={cn(
