@@ -65,6 +65,8 @@ export function AnalyticsFiltersBar({
   const showReset = hasActiveAnalyticsFilters(filters);
   const [prevRangeKey, setPrevRangeKey] = useState(committedRangeKey);
   const [prevHadActiveFilters, setPrevHadActiveFilters] = useState(showReset);
+  const [keepCustomDraftOnNextSync, setKeepCustomDraftOnNextSync] =
+    useState(false);
   const [periodValue, setPeriodValue] = useState<PeriodSelectValue>(
     filters.mode === "custom"
       ? "custom"
@@ -81,12 +83,37 @@ export function AnalyticsFiltersBar({
 
   // Tracks the most recent committed or in-flight filters so back-to-back changes
   // (e.g. period -> sessionType before the server responds) do not overwrite each other.
+  // Depends on primitive filter values (not object identity) so an unrelated RSC
+  // router.refresh() with the same URL does not clobber an in-flight navigation.
   const latestFiltersRef = useRef(filters);
-  useEffect(() => {
-    latestFiltersRef.current = filters;
-  }, [filters]);
+  const filtersMode = filters.mode;
+  const filtersWeeks = filters.mode === "preset" ? filters.weeks : undefined;
+  const filtersFrom = filters.mode === "custom" ? filters.from : undefined;
+  const filtersTo = filters.mode === "custom" ? filters.to : undefined;
+  const filtersSessionType = filters.sessionType;
 
-  const externalResetToDefaults = prevHadActiveFilters && !showReset;
+  useEffect(() => {
+    latestFiltersRef.current =
+      filtersMode === "custom"
+        ? {
+            mode: "custom",
+            from: filtersFrom ?? "",
+            to: filtersTo ?? "",
+            ...(filtersSessionType !== undefined
+              ? { sessionType: filtersSessionType }
+              : {}),
+          }
+        : {
+            mode: "preset",
+            weeks: filtersWeeks ?? 6,
+            ...(filtersSessionType !== undefined
+              ? { sessionType: filtersSessionType }
+              : {}),
+          };
+  }, [filtersMode, filtersWeeks, filtersFrom, filtersTo, filtersSessionType]);
+
+  const externalResetToDefaults =
+    prevHadActiveFilters && !showReset && !keepCustomDraftOnNextSync;
   if (committedRangeKey !== prevRangeKey || externalResetToDefaults) {
     setPrevRangeKey(committedRangeKey);
     setPeriodValue(
@@ -97,9 +124,15 @@ export function AnalyticsFiltersBar({
     setFromDraft(filters.mode === "custom" ? filters.from : "");
     setToDraft(filters.mode === "custom" ? filters.to : "");
     setCustomError(null);
+    if (keepCustomDraftOnNextSync) {
+      setKeepCustomDraftOnNextSync(false);
+    }
   }
   if (prevHadActiveFilters !== showReset) {
     setPrevHadActiveFilters(showReset);
+    if (keepCustomDraftOnNextSync) {
+      setKeepCustomDraftOnNextSync(false);
+    }
   }
 
   const fromError =
@@ -125,6 +158,9 @@ export function AnalyticsFiltersBar({
     const nextValue = event.target.value as PeriodSelectValue;
     setPeriodValue(nextValue);
     setCustomError(null);
+    if (keepCustomDraftOnNextSync) {
+      setKeepCustomDraftOnNextSync(false);
+    }
 
     if (nextValue === "custom") {
       return;
@@ -146,6 +182,10 @@ export function AnalyticsFiltersBar({
     const nextSessionType =
       rawValue === "" ? undefined : (rawValue as SessionType);
 
+    if (periodValue === "custom") {
+      setKeepCustomDraftOnNextSync(true);
+    }
+
     // Preserve the latest committed or in-flight period (never unapplied draft dates).
     navigateWithFilters(
       withAnalyticsSessionType(latestFiltersRef.current, nextSessionType),
@@ -161,6 +201,9 @@ export function AnalyticsFiltersBar({
     }
 
     setCustomError(null);
+    if (keepCustomDraftOnNextSync) {
+      setKeepCustomDraftOnNextSync(false);
+    }
     const currentSessionType = latestFiltersRef.current.sessionType;
     navigateWithFilters({
       mode: "custom",
@@ -182,6 +225,7 @@ export function AnalyticsFiltersBar({
     setFromDraft("");
     setToDraft("");
     setCustomError(null);
+    setKeepCustomDraftOnNextSync(false);
     navigateWithFilters(defaults);
   }
 

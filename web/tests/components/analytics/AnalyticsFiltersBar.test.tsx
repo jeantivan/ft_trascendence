@@ -258,4 +258,69 @@ describe("AnalyticsFiltersBar", () => {
     expect(screen.getByLabelText("Periodo")).toHaveValue("6");
     expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
   });
+
+  it("preserves a pending sessionType change when period is changed before the server responds", () => {
+    render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Tipo de sesión"), {
+      target: { value: "rodaje" },
+    });
+    fireEvent.change(screen.getByLabelText("Periodo"), {
+      target: { value: "12" },
+    });
+
+    expect(push).toHaveBeenNthCalledWith(
+      1,
+      "/dashboard?orgId=org-1&sessionType=rodaje",
+      { scroll: false },
+    );
+    expect(push).toHaveBeenNthCalledWith(
+      2,
+      "/dashboard?orgId=org-1&weeks=12&sessionType=rodaje",
+      { scroll: false },
+    );
+  });
+
+  it("preserves unapplied custom draft when clearing sessionType to all on default 6-week preset", () => {
+    const { rerender } = render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6, sessionType: "rodaje" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Periodo"), {
+      target: { value: "custom" },
+    });
+    fireEvent.change(screen.getByLabelText("Desde"), {
+      target: { value: "2026-10-05" },
+    });
+    fireEvent.change(screen.getByLabelText("Hasta"), {
+      target: { value: "2026-11-08" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Tipo de sesión"), {
+      target: { value: "" },
+    });
+
+    expect(push).toHaveBeenCalledWith("/dashboard?orgId=org-1", {
+      scroll: false,
+    });
+
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveValue("custom");
+    expect(screen.getByLabelText("Desde")).toHaveValue("2026-10-05");
+    expect(screen.getByLabelText("Hasta")).toHaveValue("2026-11-08");
+  });
 });
