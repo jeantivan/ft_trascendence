@@ -13,7 +13,7 @@ export function InvitationAnswerButtons({ requestId }: { requestId: string }) {
   );
 
   return (
-    <form action={action} className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0">
+    <form action={action} className="flex w-full flex-col gap-2 sm:w-auto">
       {state && !state.success && <Alert variant="error">{state.error}</Alert>}
       <input type="hidden" name="requestId" value={requestId} />
       <div className="grid grid-cols-2 gap-2 sm:flex">

@@ -164,7 +164,7 @@ function PersonList<T extends ContactListItem>({
               {badge?.(person)}
             </div>
           </div>
-          {actions && <div className="flex w-full sm:w-auto sm:shrink-0">{actions(person)}</div>}
+          {actions && <div className="flex w-full sm:w-auto">{actions(person)}</div>}
         </li>
       ))}
     </ul>

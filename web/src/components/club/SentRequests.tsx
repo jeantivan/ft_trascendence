@@ -23,7 +23,7 @@ export function SentRequests({ requests }: { requests: UserMembershipRequest[] }
                   <p className="wrap-anywhere font-heading font-semibold">{request.orgName}</p>
                   <p className="text-sm text-text-secondary">Enviada el {formatDate(request.createdAt)}</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
+                <div className="flex flex-wrap items-center gap-3">
                   <Badge variant={status.variant}>{status.label}</Badge>
                   {request.status === "pending" && <WithdrawRequestButton requestId={request.id} />}
                 </div>

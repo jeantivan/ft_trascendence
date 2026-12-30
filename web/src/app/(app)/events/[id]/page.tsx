@@ -77,15 +77,15 @@ function SpotRequestList({
               key={request.athleteId}
               className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
             >
-              <span className="font-heading text-body-sm wrap-anywhere text-text-primary">
+              <span className="min-w-0 font-heading text-body-sm wrap-anywhere text-text-primary">
                 {nickLabel(request.nick)}
               </span>
               {verbs.length > 0 && (
                 <div
                   className={
                     verbs.length === 2
-                      ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:flex-wrap sm:justify-end"
-                      : "flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0 sm:justify-end"
+                      ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+                      : "flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"
                   }
                 >
                   {verbs.map((verb) => {
