@@ -132,7 +132,7 @@ export function EventForm(props: EventFormProps) {
           />
         </FormField>
 
-        <Button type="submit" disabled={pending} className="self-start">
+        <Button type="submit" size="sm" disabled={pending} className="w-full sm:w-auto sm:self-start">
           {pending ? texts.pending : texts.submit}
         </Button>
       </form>

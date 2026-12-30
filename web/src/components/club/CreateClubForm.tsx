@@ -128,8 +128,9 @@ export function CreateClubForm({ candidates }: { candidates: ManagerCandidate[] 
 
         <Button
           type="submit"
+          size="sm"
           disabled={pending || candidates.length === 0 || name.trim().length === 0 || managerId === ""}
-          className="self-start"
+          className="w-full sm:w-auto sm:self-start"
         >
           {pending ? "Creando..." : "Crear club"}
         </Button>

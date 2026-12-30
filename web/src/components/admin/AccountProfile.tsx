@@ -13,7 +13,7 @@ export function AccountProfile({ account }: { account: AccountDetail }) {
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
         <dt className="text-text-secondary">Nick</dt>
-        <dd>{account.nick ?? <span className="text-text-secondary">Sin nick</span>}</dd>
+        <dd className="min-w-0 wrap-anywhere">{account.nick ?? <span className="text-text-secondary">Sin nick</span>}</dd>
         <dt className="text-text-secondary">Rol</dt>
         <dd>{globalRoleLabel(account.roleGlobal)}</dd>
         <dt className="text-text-secondary">Estado</dt>
@@ -31,7 +31,7 @@ export function AccountProfile({ account }: { account: AccountDetail }) {
         ) : (
           <ul aria-labelledby="account-clubs" className="flex flex-col gap-1 text-sm">
             {account.clubs.map((club) => (
-              <li key={club.id}>
+              <li key={club.id} className="wrap-anywhere">
                 {club.name} <span className="text-text-secondary">· {clubRoleLabel(club.role)}</span>
               </li>
             ))}

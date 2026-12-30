@@ -180,6 +180,7 @@ function AdminClubCard({
         {club.deleteAt ? (
           <Button
             variant="ghost"
+            size="sm"
             disabled={pending}
             onClick={() => setDeletionModal("cancel")}
             className="w-full shrink-0 sm:w-auto"
@@ -189,6 +190,7 @@ function AdminClubCard({
         ) : (
           <Button
             variant="destructive"
+            size="sm"
             disabled={pending}
             onClick={() => setDeletionModal("schedule")}
             className="w-full shrink-0 sm:w-auto"
@@ -259,6 +261,7 @@ function AdminClubCard({
           </div>
           <Button
             type="submit"
+            size="sm"
             disabled={pending || selectedUserId === "" || candidateOptions.length === 0}
             className="w-full shrink-0 sm:w-auto"
           >

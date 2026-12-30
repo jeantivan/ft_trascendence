@@ -63,7 +63,7 @@ export function EditClubButton({
 
   return (
     <>
-      <Button variant="ghost" onClick={openModal}>
+      <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={openModal}>
         Editar club
       </Button>
       <Modal

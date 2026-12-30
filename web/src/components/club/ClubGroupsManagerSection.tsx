@@ -240,6 +240,7 @@ function GroupMembersModal({
               </FormField>
             </div>
             <Button
+              size="sm"
               className="w-full sm:w-auto"
               disabled={pending || selected === ""}
               onClick={() => change(addGroupMemberAction, selected, () => setSelected(""))}
@@ -310,6 +311,7 @@ export function ClubGroupsManagerSection({ orgId, groups, membersByGroup, athlet
           <Badge variant="neutral">{groups.length}</Badge>
         </div>
         <Button
+          size="sm"
           className="w-full sm:w-auto"
           onClick={() => {
             setNotice(null);

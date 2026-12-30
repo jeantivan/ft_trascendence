@@ -15,13 +15,13 @@ export function ReportedConversationView({ conversation }: { conversation: Repor
   return (
     <div className="flex flex-col gap-6">
       <Card as="section" aria-labelledby="report-info" className="flex flex-col gap-3">
-        <h2 id="report-info" className="font-heading text-xl font-semibold">
+        <h2 id="report-info" className="wrap-anywhere font-heading text-xl font-semibold">
           {chatLabel(conversation.chat)}
         </h2>
         <ul className="flex flex-col gap-1 text-sm">
           {conversation.reports.map((report, index) => (
             <li key={index} className="flex flex-wrap items-center gap-2">
-              <span>{report.reporterNick ?? <span className="text-text-secondary">Sin nick o cuenta borrada</span>}</span>
+              <span className="wrap-anywhere">{report.reporterNick ?? <span className="text-text-secondary">Sin nick o cuenta borrada</span>}</span>
               <Badge variant="neutral">{reasonLabel(report.reason)}</Badge>
               <span className="text-text-secondary">{formatDate(report.createdAt)}</span>
             </li>
@@ -48,7 +48,7 @@ export function ReportedConversationView({ conversation }: { conversation: Repor
               }`}
             >
               <p className="flex flex-wrap items-center gap-2 text-text-secondary">
-                <span className="font-medium text-text-primary">
+                <span className="wrap-anywhere font-medium text-text-primary">
                   {message.authorNick ?? "Sin nick o cuenta borrada"}
                 </span>
                 <span>{formatDate(message.createdAt)}</span>

@@ -179,7 +179,7 @@ export function ProfileAvatarSection({ initialImage, nick }: ProfileAvatarSectio
         <Avatar image={displayedImage} alt={nick} size="lg" className="border border-volt" />
 
         <div className="flex w-full flex-1 flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
             <input
               ref={fileInputRef}
               type="file"
@@ -191,6 +191,8 @@ export function ProfileAvatarSection({ initialImage, nick }: ProfileAvatarSectio
             />
             <Button
               variant="ghost"
+              size="sm"
+              className="w-full sm:w-auto"
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -198,6 +200,8 @@ export function ProfileAvatarSection({ initialImage, nick }: ProfileAvatarSectio
             </Button>
             <Button
               variant="destructive"
+              size="sm"
+              className="w-full sm:w-auto"
               disabled={busy || currentImage === null || selectedFile !== null}
               onClick={handleRemoveAvatar}
             >
@@ -211,11 +215,11 @@ export function ProfileAvatarSection({ initialImage, nick }: ProfileAvatarSectio
                 <Badge variant="info">Vista previa</Badge>
                 <span className="truncate text-text-secondary">{selectedFile.name}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="primary" onClick={handleConfirmUpload}>
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+                <Button variant="primary" size="sm" className="w-full sm:w-auto" onClick={handleConfirmUpload}>
                   Subir imagen
                 </Button>
-                <Button variant="ghost" onClick={handleCancelPreview}>
+                <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={handleCancelPreview}>
                   Cancelar
                 </Button>
               </div>

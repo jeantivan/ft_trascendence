@@ -61,9 +61,9 @@ export function SpotRequestButton({ eventId, action }: { eventId: string; action
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col gap-2 sm:w-auto">
       {error && <Alert variant="error">{error}</Alert>}
-      <Button variant={button.variant} disabled={pending} onClick={send}>
+      <Button variant={button.variant} size="sm" className="w-full sm:w-auto" disabled={pending} onClick={send}>
         {pending ? button.pendingLabel : button.label}
       </Button>
     </div>

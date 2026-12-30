@@ -299,7 +299,8 @@ export function TrainingWorkspace({
             </div>
             <Button
               variant="ghost"
-              className="shrink-0 px-4"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
               onClick={() => setVolumeAlert(null)}
             >
               Entendido

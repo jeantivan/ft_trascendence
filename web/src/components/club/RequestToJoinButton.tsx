@@ -14,9 +14,9 @@ export function RequestToJoinButton({ orgId }: { orgId: string }) {
   );
 
   return (
-    <form action={action} className="flex flex-col gap-2">
+    <form action={action} className="flex w-full flex-col gap-2 sm:w-auto">
       {state && !state.success && <Alert variant="error">{state.error}</Alert>}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" size="sm" className="w-full sm:w-auto" disabled={pending}>
         {pending ? "Solicitando..." : "Solicitar"}
       </Button>
     </form>

@@ -37,7 +37,7 @@ export function ErrorNavButton({
   }
 
   return (
-    <Button href={href} variant={variant} onClick={handleClick}>
+    <Button href={href} variant={variant} size="sm" className="w-full sm:w-auto" onClick={handleClick}>
       {children}
     </Button>
   );
