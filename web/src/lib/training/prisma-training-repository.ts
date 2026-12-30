@@ -47,6 +47,7 @@ import {
   type CreateSessionLogInput,
   type CreateTrainingTemplateInput,
   type CustomizedSessionCreateCallback,
+  type FreeSessionLoggedUpdateCallback,
   type FreeSessionWithLogData,
   type GetOwnSessionLogInput,
   type GetSessionLogForAthleteInput,
@@ -239,9 +240,9 @@ async function enforceOrGrantHealthConsent(
     requiresHealthData: boolean;
     grantHealthConsent: boolean;
   }
-): Promise<void> {
+): Promise<boolean> {
   if (!options.requiresHealthData && !options.grantHealthConsent) {
-    return;
+    return false;
   }
   if (!lockedUser) {
     throw new TrainingNotFoundError();
@@ -267,13 +268,15 @@ async function enforceOrGrantHealthConsent(
         resource: "health_consent",
         resourceId: null,
       });
+      return true;
     }
-    return;
+    return false;
   }
 
   if (options.requiresHealthData && lockedUser.healthConsentAt === null) {
     throw new HealthConsentRequiredError();
   }
+  return false;
 }
 
 // Locks the TrainingSession row FOR KEY SHARE so:
@@ -295,6 +298,7 @@ async function lockSessionForLog(
       id,
       org_id AS "orgId",
       origin,
+      session_type AS "sessionType",
       group_id AS "groupId",
       athlete_id AS "athleteId",
       target_distance_m AS "targetDistanceM",
@@ -393,6 +397,7 @@ interface LockedSessionRow {
   id: string;
   orgId: string;
   origin: SessionOrigin;
+  sessionType: SessionType;
   groupId: string | null;
   athleteId: string | null;
   targetDistanceM: number | null;
@@ -420,6 +425,7 @@ async function lockSessionForWrite(
       id,
       org_id AS "orgId",
       origin,
+      session_type AS "sessionType",
       group_id AS "groupId",
       athlete_id AS "athleteId",
       target_distance_m AS "targetDistanceM",
@@ -1395,7 +1401,8 @@ export class PrismaTrainingRepository implements TrainingRepository {
     orgId: string,
     athleteId: string,
     sessionId: string,
-    input: UpdateFreeSessionInput
+    input: UpdateFreeSessionInput,
+    afterLoggedUpdate?: FreeSessionLoggedUpdateCallback
   ): Promise<TrainingSessionData> {
     if (!isDbId(orgId) || !isDbId(athleteId) || !isDbId(sessionId)) {
       throw new TrainingNotFoundError();
@@ -1423,6 +1430,26 @@ export class PrismaTrainingRepository implements TrainingRepository {
         where: { id: session.id },
         data: buildSessionUpdateData(input, scheduledAt),
       });
+
+      if (updated.sessionType !== session.sessionType && afterLoggedUpdate) {
+        // Data minimization: select only id (never rpe or extra) so changing the
+        // sessionType of a logged Free Session can refresh /dashboard in real time.
+        const existingLog = await tx.sessionLog.findUnique({
+          where: {
+            sessionId_athleteId: {
+              sessionId: session.id,
+              athleteId: normalizedAthleteId,
+            },
+          },
+          select: { id: true },
+        });
+        if (existingLog) {
+          await afterLoggedUpdate(
+            { sessionLogId: existingLog.id, sessionId: session.id },
+            tx
+          );
+        }
+      }
 
       return toSessionData(updated);
     });
@@ -1573,10 +1600,14 @@ export class PrismaTrainingRepository implements TrainingRepository {
         );
       }
 
-      await enforceOrGrantHealthConsent(tx, lockedUser, {
-        requiresHealthData,
-        grantHealthConsent,
-      });
+      const healthConsentGranted = await enforceOrGrantHealthConsent(
+        tx,
+        lockedUser,
+        {
+          requiresHealthData,
+          grantHealthConsent,
+        }
+      );
 
       const performedAt = await resolvePerformedAt(
         tx,
@@ -1613,7 +1644,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       }
 
       const logData = toSessionLogData(created);
-      await afterWrite?.(logData, tx);
+      await afterWrite?.(logData, tx, { healthConsentGranted });
       return logData;
     });
   }
@@ -1698,10 +1729,14 @@ export class PrismaTrainingRepository implements TrainingRepository {
         extra: nextExtra,
       });
 
-      await enforceOrGrantHealthConsent(tx, lockedUser, {
-        requiresHealthData,
-        grantHealthConsent,
-      });
+      const healthConsentGranted = await enforceOrGrantHealthConsent(
+        tx,
+        lockedUser,
+        {
+          requiresHealthData,
+          grantHealthConsent,
+        }
+      );
 
       const resolvedPerformedAt =
         input.performedAt !== undefined
@@ -1761,7 +1796,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       });
 
       const logData = toSessionLogData(updated);
-      await afterWrite?.(logData, tx, previous);
+      await afterWrite?.(logData, tx, previous, { healthConsentGranted });
       return logData;
     });
   }
@@ -1860,10 +1895,14 @@ export class PrismaTrainingRepository implements TrainingRepository {
         input.session.scheduledAt
       );
 
-      await enforceOrGrantHealthConsent(tx, lockedUser, {
-        requiresHealthData,
-        grantHealthConsent,
-      });
+      const healthConsentGranted = await enforceOrGrantHealthConsent(
+        tx,
+        lockedUser,
+        {
+          requiresHealthData,
+          grantHealthConsent,
+        }
+      );
 
       const createdSessionRow = await tx.trainingSession.create({
         data: {
@@ -1906,7 +1945,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       });
       const log = toSessionLogData(createdLogRow);
 
-      await afterWrite?.(log, tx);
+      await afterWrite?.(log, tx, { healthConsentGranted });
       return { session, log };
     });
   }

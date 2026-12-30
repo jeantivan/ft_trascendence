@@ -406,6 +406,7 @@ describe("resolveRecipients for health_consent_updated (#441)", () => {
   const SOLO_ATHLETE = HID("07");
   const BLOCKED_SUBJECT = HID("08");
   const ADMIN_H = HID("09");
+  const CROSS_CLUB_ATHLETE_AND_MANAGER = HID("10");
   const USERS_H = [
     SUBJECT_ATHLETE,
     CLUB_ATH_MANAGER,
@@ -416,6 +417,7 @@ describe("resolveRecipients for health_consent_updated (#441)", () => {
     SOLO_ATHLETE,
     BLOCKED_SUBJECT,
     ADMIN_H,
+    CROSS_CLUB_ATHLETE_AND_MANAGER,
   ];
   const CLUB_AS_ATHLETE = HID("a1");
   const CLUB_AS_MANAGER = HID("a2");
@@ -454,6 +456,8 @@ describe("resolveRecipients for health_consent_updated (#441)", () => {
         { userId: SUBJECT_ATHLETE, orgId: CLUB_FORMER, role: "athlete" },
         { userId: UNRELATED_MANAGER, orgId: CLUB_FORMER, role: "manager" },
         { userId: BLOCKED_SUBJECT, orgId: CLUB_AS_ATHLETE, role: "athlete" },
+        { userId: CROSS_CLUB_ATHLETE_AND_MANAGER, orgId: CLUB_AS_ATHLETE, role: "athlete" },
+        { userId: CROSS_CLUB_ATHLETE_AND_MANAGER, orgId: CLUB_UNRELATED, role: "manager" },
       ],
     });
     await prisma.membership.delete({
@@ -479,6 +483,7 @@ describe("resolveRecipients for health_consent_updated (#441)", () => {
     expect(canReceive(CLUB_ATH_OTHER_ATHLETE)).toBe(false);
     expect(canReceive(CLUB_WHERE_MGR_CO_MANAGER)).toBe(false);
     expect(canReceive(UNRELATED_MANAGER)).toBe(false);
+    expect(canReceive(CROSS_CLUB_ATHLETE_AND_MANAGER)).toBe(false);
     expect(canReceive(ADMIN_H)).toBe(false);
   });
 

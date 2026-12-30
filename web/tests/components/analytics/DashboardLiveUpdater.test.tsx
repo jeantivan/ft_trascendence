@@ -217,4 +217,45 @@ describe("DashboardLiveUpdater", () => {
     });
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("resets updating indicator when switching away from an athlete mid-refresh and returning back", () => {
+    const { rerender } = render(
+      <NotificationsProvider>
+        <DashboardLiveUpdater orgId={ORG_ID} athleteId={ATHLETE_ID} />
+      </NotificationsProvider>,
+    );
+    const source = FakeEventSource.instances[0];
+
+    // Event arrives for Athlete A -> indicator switches to "Actualizando…"
+    act(() => {
+      source.emit(ANALYTICS_UPDATED_CHANNEL, {
+        orgId: ORG_ID,
+        athleteId: ATHLETE_ID,
+        sessionId: SESSION_ID,
+      });
+    });
+    expect(screen.getByText("Actualizando…")).toBeInTheDocument();
+
+    // Manager switches to Athlete B before debounce/indicator timers complete
+    rerender(
+      <NotificationsProvider>
+        <DashboardLiveUpdater orgId={ORG_ID} athleteId={OTHER_ATHLETE_ID} />
+      </NotificationsProvider>,
+    );
+    expect(screen.getByText("En vivo")).toBeInTheDocument();
+
+    // Pending refresh from Athlete A was cancelled on switch
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(refresh).not.toHaveBeenCalled();
+
+    // Manager switches back to Athlete A -> must not be stuck on "Actualizando…"
+    rerender(
+      <NotificationsProvider>
+        <DashboardLiveUpdater orgId={ORG_ID} athleteId={ATHLETE_ID} />
+      </NotificationsProvider>,
+    );
+    expect(screen.getByText("En vivo")).toBeInTheDocument();
+  });
 });

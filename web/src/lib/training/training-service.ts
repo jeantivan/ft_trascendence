@@ -3,7 +3,10 @@ import type { Prisma } from "@/generated/prisma/client";
 import { isAboveVolumeAlertThreshold } from "@/lib/analytics/volume-trend";
 import type { AuditEntry } from "@/lib/gdpr/audit";
 import { normalizeId } from "@/lib/org/schemas";
-import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import {
+  ANALYTICS_UPDATED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
+} from "@/lib/realtime/channels";
 import { publish } from "@/lib/realtime/publish";
 import {
   assignTrainingTemplateSchema,
@@ -710,7 +713,14 @@ export class TrainingService {
       normalizedOrgId,
       normalizedActorId,
       normalizedSessionId,
-      parseResult.data
+      parseResult.data,
+      async (updated, tx) => {
+        await this.publishEventFn(tx, ANALYTICS_UPDATED_CHANNEL, {
+          orgId: normalizedOrgId,
+          athleteId: normalizedActorId,
+          sessionId: updated.sessionId,
+        });
+      }
     );
   }
 
@@ -758,6 +768,7 @@ export class TrainingService {
     mutationType: typeof SESSION_LOG_CREATED | typeof SESSION_LOG_UPDATED;
     previous?: SessionLogPreviousVolumeState;
     beforeTrendForMovedWeek?: VolumeTrend | null;
+    healthConsentGranted?: boolean;
     tx: Prisma.TransactionClient;
   }): Promise<{ volumeTrend: VolumeTrend | null; volumeAlertCrossed: boolean }> {
     const {
@@ -766,6 +777,7 @@ export class TrainingService {
       mutationType,
       previous,
       beforeTrendForMovedWeek,
+      healthConsentGranted,
       tx,
     } = params;
     const payload = {
@@ -824,6 +836,12 @@ export class TrainingService {
       athleteId: log.athleteId,
       sessionId: log.sessionId,
     });
+
+    if (healthConsentGranted) {
+      await this.publishEventFn(tx, HEALTH_CONSENT_UPDATED_CHANNEL, {
+        athleteId: log.athleteId,
+      });
+    }
 
     return { volumeTrend, volumeAlertCrossed };
   }
@@ -951,11 +969,12 @@ export class TrainingService {
         extra: normalizeSessionLogExtra(data.extra),
         grantHealthConsent: data.grantHealthConsent,
       },
-      async (createdLog, tx) => {
+      async (createdLog, tx, meta) => {
         volumeResult = await this.handleSessionLogAfterWrite({
           orgId: normalizedOrgId,
           log: createdLog,
           mutationType: SESSION_LOG_CREATED,
+          healthConsentGranted: meta?.healthConsentGranted,
           tx,
         });
       }
@@ -1019,13 +1038,14 @@ export class TrainingService {
           ? { grantHealthConsent: data.grantHealthConsent }
           : {}),
       },
-      async (updatedLog, tx, previous) => {
+      async (updatedLog, tx, previous, meta) => {
         volumeResult = await this.handleSessionLogAfterWrite({
           orgId: normalizedOrgId,
           log: updatedLog,
           mutationType: SESSION_LOG_UPDATED,
           previous,
           beforeTrendForMovedWeek,
+          healthConsentGranted: meta?.healthConsentGranted,
           tx,
         });
       },
@@ -1136,11 +1156,12 @@ export class TrainingService {
           grantHealthConsent: data.grantHealthConsent,
         },
       },
-      async (createdLog, tx) => {
+      async (createdLog, tx, meta) => {
         volumeResult = await this.handleSessionLogAfterWrite({
           orgId: normalizedOrgId,
           log: createdLog,
           mutationType: SESSION_LOG_CREATED,
+          healthConsentGranted: meta?.healthConsentGranted,
           tx,
         });
       }

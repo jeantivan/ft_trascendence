@@ -211,15 +211,26 @@ export type SessionLogBeforeUpdateCallback = (
   tx: Prisma.TransactionClient
 ) => Promise<void>;
 
+export interface SessionLogWriteMeta {
+  healthConsentGranted: boolean;
+}
+
 export type SessionLogMutationCallback = (
   log: SessionLogData,
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  meta?: SessionLogWriteMeta
 ) => Promise<void>;
 
 export type SessionLogUpdateCallback = (
   log: SessionLogData,
   tx: Prisma.TransactionClient,
-  previous: SessionLogPreviousVolumeState
+  previous: SessionLogPreviousVolumeState,
+  meta?: SessionLogWriteMeta
+) => Promise<void>;
+
+export type FreeSessionLoggedUpdateCallback = (
+  updated: { sessionLogId: string; sessionId: string },
+  tx: Prisma.TransactionClient
 ) => Promise<void>;
 
 export type SessionLogDeleteCallback = (
@@ -483,7 +494,8 @@ export interface TrainingRepository {
     orgId: string,
     athleteId: string,
     sessionId: string,
-    input: UpdateFreeSessionInput
+    input: UpdateFreeSessionInput,
+    afterLoggedUpdate?: FreeSessionLoggedUpdateCallback
   ): Promise<TrainingSessionData>;
   deleteFreeSession(
     orgId: string,

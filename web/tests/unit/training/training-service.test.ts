@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntry } from "@/lib/gdpr/audit";
-import { ANALYTICS_UPDATED_CHANNEL } from "@/lib/realtime/channels";
+import {
+  ANALYTICS_UPDATED_CHANNEL,
+  HEALTH_CONSENT_UPDATED_CHANNEL,
+} from "@/lib/realtime/channels";
 import type { RealtimeEvent } from "@/lib/realtime/hub";
 import {
   InMemoryTrainingRepository,
@@ -2275,6 +2278,174 @@ describe("TrainingService", () => {
         })
       ).rejects.toThrow("publish_failed");
       expect(repo.getSessionLog(groupSession.id, ATHLETE_1)).toBeNull();
+    });
+
+    it("publishes health_consent_updated alongside analytics_updated only when inline grantHealthConsent transitions consent", async () => {
+      repo.setHealthConsent(ATHLETE_1, null);
+      repo.setHealthConsent(ATHLETE_2, null);
+      const groupSession = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "rodaje",
+        scheduledAt: new Date("2026-12-18T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+
+      // First inline consent via createSessionLog -> publishes both channels
+      await service.createSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        completed: true,
+        rpe: 7,
+        distanceM: 10000,
+        durationS: 3000,
+        grantHealthConsent: true,
+      });
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: { orgId: ORG_A, athleteId: ATHLETE_1, sessionId: groupSession.id },
+        },
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+          payload: { athleteId: ATHLETE_1 },
+        },
+      ]);
+
+      // Already consented -> updateSessionLog with grantHealthConsent emits only analytics_updated
+      publishedEvents = [];
+      await service.updateSessionLog(ATHLETE_1, ORG_A, groupSession.id, {
+        rpe: 8,
+        grantHealthConsent: true,
+      });
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: { orgId: ORG_A, athleteId: ATHLETE_1, sessionId: groupSession.id },
+        },
+      ]);
+
+      // Fresh athlete without consent -> updateSessionLog with grantHealthConsent emits both
+      const groupSession2 = repo.seedSession({
+        orgId: ORG_A,
+        origin: "template",
+        sessionType: "fartlek",
+        scheduledAt: new Date("2026-12-19T08:00:00.000Z"),
+        groupId: GROUP_1,
+      });
+      await service.createSessionLog(ATHLETE_2, ORG_A, groupSession2.id, {
+        completed: true,
+        distanceM: 5000,
+      });
+      publishedEvents = [];
+      await service.updateSessionLog(ATHLETE_2, ORG_A, groupSession2.id, {
+        rpe: 6,
+        grantHealthConsent: true,
+      });
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: { orgId: ORG_A, athleteId: ATHLETE_2, sessionId: groupSession2.id },
+        },
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+          payload: { athleteId: ATHLETE_2 },
+        },
+      ]);
+
+      // Fresh athlete without consent -> createFreeSessionWithLog with grantHealthConsent emits both
+      const ATHLETE_3 = "13400000-0000-4000-8000-000000000033";
+      repo.addMember(ORG_A, ATHLETE_3, "athlete");
+      publishedEvents = [];
+      const freeWithConsent = await service.createFreeSessionWithLog(ATHLETE_3, ORG_A, {
+        sessionType: "intervalos",
+        scheduledAt: "2026-12-20",
+        completed: true,
+        rpe: 8,
+        distanceM: 7000,
+        durationS: 2100,
+        grantHealthConsent: true,
+      });
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: {
+            orgId: ORG_A,
+            athleteId: ATHLETE_3,
+            sessionId: freeWithConsent.session.id,
+          },
+        },
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: HEALTH_CONSENT_UPDATED_CHANNEL,
+          payload: { athleteId: ATHLETE_3 },
+        },
+      ]);
+    });
+
+    it("publishes analytics_updated on logged Free Session sessionType edit and cascaded delete, and stays silent for unlogged Free Sessions", async () => {
+      // Unlogged Free Session: update and delete do not publish analytics_updated
+      const unlogged = await service.createFreeSession(ATHLETE_1, ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-12-20",
+        targetDistanceM: 5000,
+      });
+      await service.updateFreeSession(ATHLETE_1, ORG_A, unlogged.id, {
+        sessionType: "intervalos",
+      });
+      await service.deleteFreeSession(ATHLETE_1, ORG_A, unlogged.id);
+      expect(publishedEvents).toHaveLength(0);
+
+      // Logged Free Session: updating target metrics without changing sessionType stays silent
+      const logged = await service.createFreeSessionWithLog(ATHLETE_1, ORG_A, {
+        sessionType: "rodaje",
+        scheduledAt: "2026-12-21",
+        targetDistanceM: 8000,
+        completed: true,
+        distanceM: 8000,
+        durationS: 2400,
+      });
+      publishedEvents = [];
+
+      await service.updateFreeSession(ATHLETE_1, ORG_A, logged.session.id, {
+        targetDistanceM: 9000,
+      });
+      expect(publishedEvents).toHaveLength(0);
+
+      // Changing sessionType on logged Free Session emits analytics_updated
+      await service.updateFreeSession(ATHLETE_1, ORG_A, logged.session.id, {
+        sessionType: "cuestas",
+      });
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: {
+            orgId: ORG_A,
+            athleteId: ATHLETE_1,
+            sessionId: logged.session.id,
+          },
+        },
+      ]);
+
+      // Cascaded deleteFreeSession on logged Free Session emits analytics_updated
+      publishedEvents = [];
+      await service.deleteFreeSession(ATHLETE_1, ORG_A, logged.session.id);
+      expect(publishedEvents).toEqual([
+        {
+          tx: IN_MEMORY_TX_TOKEN,
+          channel: ANALYTICS_UPDATED_CHANNEL,
+          payload: {
+            orgId: ORG_A,
+            athleteId: ATHLETE_1,
+            sessionId: logged.session.id,
+          },
+        },
+      ]);
     });
   });
 });
