@@ -44,6 +44,7 @@ import {
   type CreateSessionLogInput,
   type CreateTrainingTemplateInput,
   type CustomizedSessionCreateCallback,
+  type FreeSessionLoggedUpdateCallback,
   type FreeSessionWithLogData,
   type GetOwnSessionLogInput,
   type GetSessionLogForAthleteInput,
@@ -1133,19 +1134,40 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     orgId: string,
     athleteId: string,
     sessionId: string,
-    input: UpdateFreeSessionInput
+    input: UpdateFreeSessionInput,
+    afterLoggedUpdate?: FreeSessionLoggedUpdateCallback
   ): Promise<TrainingSessionData> {
     const normalizedOrgId = normalizeId(orgId);
+    const normalizedAthleteId = normalizeId(athleteId);
     const { index, session } = this.resolveAthleteWritableFreeSession(
       normalizedOrgId,
-      athleteId,
+      normalizedAthleteId,
       sessionId
     );
 
     this.assertMergedMetricsConsistent(session, input);
 
+    const previous = this.copiedSessions[index];
     const updated = this.applySessionUpdate(normalizedOrgId, session, input);
     this.copiedSessions[index] = updated;
+
+    if (updated.sessionType !== session.sessionType && afterLoggedUpdate) {
+      const existingLog = this.sessionLogs.get(
+        `${session.id}:${normalizedAthleteId}`
+      );
+      if (existingLog) {
+        try {
+          await afterLoggedUpdate(
+            { sessionLogId: existingLog.id, sessionId: session.id },
+            IN_MEMORY_TX_TOKEN
+          );
+        } catch (error) {
+          this.copiedSessions[index] = previous;
+          throw error;
+        }
+      }
+    }
+
     return { ...updated };
   }
 
@@ -1241,9 +1263,9 @@ export class InMemoryTrainingRepository implements TrainingRepository {
   private applyHealthConsentCheck(
     athleteId: string,
     options: { requiresHealthData: boolean; grantHealthConsent: boolean }
-  ): () => void {
+  ): { healthConsentGranted: boolean; rollback: () => void } {
     if (!options.requiresHealthData && !options.grantHealthConsent) {
-      return () => {};
+      return { healthConsentGranted: false, rollback: () => {} };
     }
     const normalizedAthleteId = normalizeId(athleteId);
     const previousConsent = this.healthConsents.get(normalizedAthleteId);
@@ -1265,22 +1287,25 @@ export class InMemoryTrainingRepository implements TrainingRepository {
           resource: "health_consent",
           resourceId: null,
         });
-        return () => {
-          if (previousConsent) {
-            this.healthConsents.set(normalizedAthleteId, previousConsent);
-          } else {
-            this.healthConsents.delete(normalizedAthleteId);
-          }
-          this.healthConsentAudits.pop();
+        return {
+          healthConsentGranted: true,
+          rollback: () => {
+            if (previousConsent) {
+              this.healthConsents.set(normalizedAthleteId, previousConsent);
+            } else {
+              this.healthConsents.delete(normalizedAthleteId);
+            }
+            this.healthConsentAudits.pop();
+          },
         };
       }
-      return () => {};
+      return { healthConsentGranted: false, rollback: () => {} };
     }
 
     if (options.requiresHealthData && !previousConsent) {
       throw new HealthConsentRequiredError();
     }
-    return () => {};
+    return { healthConsentGranted: false, rollback: () => {} };
   }
 
   private findClubSession(
@@ -1361,10 +1386,11 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       rpe: input.rpe,
       extra,
     });
-    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
-      requiresHealthData,
-      grantHealthConsent: input.grantHealthConsent === true,
-    });
+    const { healthConsentGranted, rollback: rollbackConsent } =
+      this.applyHealthConsentCheck(normalizedAthleteId, {
+        requiresHealthData,
+        grantHealthConsent: input.grantHealthConsent === true,
+      });
 
     const record: SessionLogData = {
       id: randomUUID(),
@@ -1386,7 +1412,8 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     try {
       await afterWrite?.(
         { ...record, extra: record.extra ? { ...record.extra } : null },
-        IN_MEMORY_TX_TOKEN
+        IN_MEMORY_TX_TOKEN,
+        { healthConsentGranted }
       );
     } catch (error) {
       this.sessionLogs.delete(logKey);
@@ -1450,10 +1477,11 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       rpe: input.rpe,
       extra: normalizedExtra,
     });
-    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
-      requiresHealthData,
-      grantHealthConsent: input.grantHealthConsent === true,
-    });
+    const { healthConsentGranted, rollback: rollbackConsent } =
+      this.applyHealthConsentCheck(normalizedAthleteId, {
+        requiresHealthData,
+        grantHealthConsent: input.grantHealthConsent === true,
+      });
 
     const previous: SessionLogPreviousVolumeState = {
       completed: existing.completed,
@@ -1487,7 +1515,8 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       await afterWrite?.(
         { ...updated, extra: updated.extra ? { ...updated.extra } : null },
         IN_MEMORY_TX_TOKEN,
-        previous
+        previous,
+        { healthConsentGranted }
       );
     } catch (error) {
       this.sessionLogs.set(logKey, existing);
@@ -1558,10 +1587,11 @@ export class InMemoryTrainingRepository implements TrainingRepository {
       rpe: input.log.rpe,
       extra,
     });
-    const rollbackConsent = this.applyHealthConsentCheck(normalizedAthleteId, {
-      requiresHealthData,
-      grantHealthConsent: input.log.grantHealthConsent === true,
-    });
+    const { healthConsentGranted, rollback: rollbackConsent } =
+      this.applyHealthConsentCheck(normalizedAthleteId, {
+        requiresHealthData,
+        grantHealthConsent: input.log.grantHealthConsent === true,
+      });
 
     const timezone = this.orgTimezones.get(normalizedOrgId) ?? "Europe/Madrid";
     const session: TrainingSessionData = {
@@ -1601,7 +1631,8 @@ export class InMemoryTrainingRepository implements TrainingRepository {
     try {
       await afterWrite?.(
         { ...log, extra: log.extra ? { ...log.extra } : null },
-        IN_MEMORY_TX_TOKEN
+        IN_MEMORY_TX_TOKEN,
+        { healthConsentGranted }
       );
     } catch (error) {
       this.copiedSessions.pop();

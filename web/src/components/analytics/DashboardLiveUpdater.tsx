@@ -47,9 +47,7 @@ function DashboardLiveSubscriber({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const currentKey = `${orgId}:${athleteId}`;
-  const [updatingKey, setUpdatingKey] = useState<string | null>(null);
-  const isUpdating = updatingKey === currentKey;
+  const [isUpdating, setIsUpdating] = useState(false);
 
   useEffect(() => {
     routerRef.current = router;
@@ -68,14 +66,14 @@ function DashboardLiveSubscriber({
     }
 
     function scheduleRefresh() {
-      setUpdatingKey(currentKey);
+      setIsUpdating(true);
       clearTimers();
       debounceTimerRef.current = setTimeout(() => {
         debounceTimerRef.current = null;
         routerRef.current.refresh();
         statusTimerRef.current = setTimeout(() => {
           statusTimerRef.current = null;
-          setUpdatingKey(null);
+          setIsUpdating(false);
         }, SYNCING_INDICATOR_MS);
       }, REFRESH_DEBOUNCE_MS);
     }
@@ -106,7 +104,7 @@ function DashboardLiveSubscriber({
       unsubResync();
       clearTimers();
     };
-  }, [subscribe, orgId, athleteId, currentKey]);
+  }, [subscribe, orgId, athleteId]);
 
   return (
     <Badge
@@ -137,8 +135,11 @@ export function DashboardLiveUpdater({
     return null;
   }
 
+  const subscriberKey = `${orgId.trim().toLowerCase()}:${athleteId.trim().toLowerCase()}`;
+
   return (
     <DashboardLiveSubscriber
+      key={subscriberKey}
       orgId={orgId}
       athleteId={athleteId}
       subscribe={notifications.subscribe}
