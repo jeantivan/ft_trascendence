@@ -323,4 +323,38 @@ describe("AnalyticsFiltersBar", () => {
     expect(screen.getByLabelText("Desde")).toHaveValue("2026-10-05");
     expect(screen.getByLabelText("Hasta")).toHaveValue("2026-11-08");
   });
+
+  it("resets an unapplied custom selection on external reset even after changing sessionType", () => {
+    const { rerender } = render(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6, sessionType: "rodaje" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Periodo"), {
+      target: { value: "custom" },
+    });
+    fireEvent.change(screen.getByLabelText("Tipo de sesión"), {
+      target: { value: "cuestas" },
+    });
+
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6, sessionType: "cuestas" }}
+      />,
+    );
+    expect(screen.getByLabelText("Periodo")).toHaveValue("custom");
+
+    // External reset (e.g. EmptyState's "Restablecer filtros").
+    rerender(
+      <AnalyticsFiltersBar
+        orgId="org-1"
+        filters={{ mode: "preset", weeks: 6 }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Periodo")).toHaveValue("6");
+  });
 });

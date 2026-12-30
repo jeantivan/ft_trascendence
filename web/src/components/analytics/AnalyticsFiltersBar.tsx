@@ -182,7 +182,7 @@ export function AnalyticsFiltersBar({
     const nextSessionType =
       rawValue === "" ? undefined : (rawValue as SessionType);
 
-    if (periodValue === "custom") {
+    if (periodValue === "custom" && nextSessionType === undefined) {
       setKeepCustomDraftOnNextSync(true);
     }
 
