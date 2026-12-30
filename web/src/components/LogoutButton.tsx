@@ -6,7 +6,7 @@ export function LogoutButton() {
     <form action={logoutAction}>
       <button
         type="submit"
-        className="flex w-full items-center gap-2.5 rounded px-3 py-2 text-sm text-text-muted transition-colors hover:bg-surface-overlay hover:text-red-400"
+        className="flex min-h-11 w-full items-center gap-2.5 rounded px-3 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-overlay hover:text-rpe-max focus-visible:outline-2 focus-visible:outline-volt md:min-h-0"
       >
         <Icon name="logout" size={18} />
         <span>Cerrar sesión</span>

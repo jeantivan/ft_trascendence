@@ -15,7 +15,7 @@ interface Props {
 export function AccountsList({ accounts, page, hasNextPage }: Props) {
   return (
     <div className="flex flex-col gap-4">
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-x-auto p-0 sm:p-0">
         {accounts.length === 0 ? (
           <p className="p-6 text-text-secondary">No hay cuentas en esta página.</p>
         ) : (

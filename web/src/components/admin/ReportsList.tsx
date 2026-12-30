@@ -13,7 +13,7 @@ export function ReportsList({ rows }: { rows: PendingReportRow[] }) {
     return <EmptyState icon="check" title="No hay denuncias pendientes" size="sm" />;
   }
   return (
-    <Card className="overflow-x-auto p-0">
+    <Card className="overflow-x-auto p-0 sm:p-0">
       <table className="w-full text-left text-sm">
         <thead className="border-b border-border-subtle text-text-secondary">
           <tr>

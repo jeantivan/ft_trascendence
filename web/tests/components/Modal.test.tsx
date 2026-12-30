@@ -142,4 +142,21 @@ describe("Modal", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("gives the close button a 44px touch target with volt keyboard focus and stacks footer actions on mobile", () => {
+    render(
+      <Modal
+        open
+        onClose={vi.fn()}
+        title="Registrar métricas"
+        footer={<button type="button">Guardar</button>}
+      >
+        <p>Cuerpo</p>
+      </Modal>
+    );
+    const closeButton = screen.getByRole("button", { name: "Cerrar" });
+    expect(closeButton).toHaveClass("min-h-11", "min-w-11", "focus-visible:outline-volt");
+    const footer = screen.getByRole("button", { name: "Guardar" }).parentElement;
+    expect(footer).toHaveClass("flex-col-reverse", "sm:flex-row");
+  });
 });

@@ -67,7 +67,8 @@ export function ReportMessageButton({ messageId }: Props) {
     <>
       <Button
         variant="ghost"
-        className="h-auto px-2 py-1 text-body-sm"
+        size="sm"
+        className="px-2 py-1 sm:min-h-0"
         disabled={reported}
         onClick={() => setOpen(true)}
       >

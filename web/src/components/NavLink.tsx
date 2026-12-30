@@ -11,7 +11,7 @@ export function NavLink({ href, label, icon, showUnreadCount }: NavItem) {
   const isActive = pathname === href || pathname.startsWith(`${href}/`);
 
   const base =
-    "flex items-center gap-3 rounded px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-volt";
+    "flex min-h-11 items-center gap-3 rounded px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-volt md:min-h-0";
   const state = isActive
     ? "border-l-2 border-volt bg-surface-overlay font-heading font-semibold text-volt"
     : "text-text-secondary hover:bg-surface-overlay hover:text-text-primary";

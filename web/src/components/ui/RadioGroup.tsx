@@ -120,7 +120,7 @@ export function RadioGroup({
                       : "cursor-pointer hover:border-border-strong hover:bg-surface-overlay",
                   )
                 : cn(
-                    "flex items-start gap-3 rounded py-1",
+                    "flex min-h-11 items-center gap-3 rounded py-2 sm:min-h-0 sm:items-start sm:py-1",
                     isOptionDisabled
                       ? "cursor-not-allowed opacity-50"
                       : "cursor-pointer",

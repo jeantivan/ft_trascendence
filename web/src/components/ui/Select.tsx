@@ -14,7 +14,7 @@ export type SelectProps = ComponentProps<"select"> & {
 };
 
 const base =
-  'peer h-12 w-full min-w-0 appearance-none rounded border bg-surface-overlay pl-3 pr-10 text-text-primary has-[option[value=""]:checked]:text-text-muted focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'peer min-h-12 w-full min-w-0 appearance-none rounded border bg-surface-overlay py-2 pl-3 pr-10 text-text-primary has-[option[value=""]:checked]:text-text-muted focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 // DESIGN.md no define el foco con error: se propone rojo, como en Input.
 const normal = "border-border-subtle focus:border-volt focus-visible:outline-volt";

@@ -14,7 +14,7 @@ describe("Input", () => {
   it("keeps its base style and lets className override it", () => {
     render(<Input placeholder="x" className="px-margin" />);
     const input = screen.getByPlaceholderText("x");
-    expect(input).toHaveClass("h-12", "border-border-subtle", "bg-surface-overlay", "px-margin");
+    expect(input).toHaveClass("min-h-12", "border-border-subtle", "bg-surface-overlay", "px-margin");
     expect(input).not.toHaveClass("px-3");
   });
 

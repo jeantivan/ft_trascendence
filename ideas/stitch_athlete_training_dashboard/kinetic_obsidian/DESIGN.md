@@ -240,9 +240,9 @@ The shape system adopts a confident, refined athletic profile using level 2 roun
 ## Components
 
 ### Buttons
-- **Primary Kinetic Action:** Volt background (`#CCFF00`), jet obsidian text (`#090D12`), Space Grotesk Bold, 48px height. On hover: subtle scale `1.01` and glow `0px 0px 18px rgba(204, 255, 0, 0.35)`.
+- **Primary Kinetic Action:** Volt background (`#CCFF00`), jet obsidian text (`#090D12`), Space Grotesk Bold, `48px` minimum height (`size="md"`, default; compact `size="sm"` uses `44px` minimum on mobile and `36px` on desktop for dense action rows). On hover: subtle scale `1.01` and glow `0px 0px 18px rgba(204, 255, 0, 0.35)`.
 - **Secondary Ghost Action:** Transparent background with hairline border `#374563`, text `#F8FAFC`. On hover: border `#CCFF00`, text `#CCFF00`, surface tint `rgba(204, 255, 0, 0.05)`.
-- **Destructive/Emergency:** `#1E2638` surface, border `#EF4444`, text `#EF4444`.
+- **Destructive/Emergency:** `#090D12` (`surface-base`) surface (WCAG AA 5.18:1 contrast), border `#EF4444`, text `#EF4444`.
 
 ### Data Tags & Badges
 - **Session Type Badges:** Pill-shaped, uppercase `label-caps`. Rendered with a 15% opacity background of the session accent color and an opaque matching border.
