@@ -212,7 +212,7 @@ A modular 12-column grid system anchors the dashboard experience on desktop, sca
 - **Desktop Navigation & Shell:** Persistent left rail (width: `260px` or collapsed icon rail at `72px`) for switching between Club Hub, Training Calendar, Group Rosters, and Real-Life Events. Main content caps at `1440px` with fluid column scaling.
 - **Spacing Cadence:** Based on an uncompromising 4px/8px incremental scale. Element gaps inside metric widgets adhere strictly to `space-sm` (8px) and `space-md` (16px).
 - **Responsive Adaptation:**
-  - *Mobile (<768px):* Calendar transforms from monthly grid to horizontal daily snap carousel. Margins compress to `1rem`. Badges and action buttons expand to thumb-friendly touch targets (min height 48px).
+  - *Mobile (<768px):* Calendar transforms from monthly grid to horizontal daily snap carousel. Margins compress to `1rem`. Badges and action buttons expand to thumb-friendly touch targets (min height 44px for compact `sm` actions, 48px for default `md` buttons).
   - *Tablet (768px - 1024px):* 2-column split (Left: Weekly plan & metrics; Right: Next Event & Group roster).
   - *Desktop (>1024px):* 3-tier view with persistent metric summary, high-density weekly timetable, and expandable chat/feedback side drawer.
 
