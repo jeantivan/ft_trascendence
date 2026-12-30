@@ -114,10 +114,11 @@ fi
 # - .agent, .agents, .claude, AGENTS.md, docs/agents: skills/reglas de agentes IA
 # - .scratch: borradores de planificación inicial
 # - ideas: maquetas HTML/PNG de Stitch (6,9 MB de trabajo previo)
+# - defensa: guías y chuletas internas de preparación de la defensa oral
 # - scripts/export-42-repo.sh: este propio script auxiliar
 #
-# Nota: .env, .env*.local, *.pem, *.key, *.crt, transcendence.md, defensa/,
-# MEMORY.md, CLAUDE.local.md, web/AGENTS.md, web/CLAUDE.md, docs/lock-harness.local.md,
+# Nota: .env, .env*.local, *.pem, *.key, *.crt, transcendence.md, MEMORY.md,
+# CLAUDE.local.md, web/AGENTS.md, web/CLAUDE.md, docs/lock-harness.local.md,
 # .local/, .playwright-mcp/, node_modules/, web/node_modules/, web/.next/,
 # web/src/generated/, .DS_Store NO están versionados en Git, por lo que al exportar
 # desde Git (archive/clone) nunca entran en el destino.
@@ -132,6 +133,7 @@ EXCLUDED_TRACKED_PATHS=(
   "docs/agents"
   "docs/lock-harness.local.md"
   "ideas"
+  "defensa"
   "scripts/export-42-repo.sh"
 )
 
