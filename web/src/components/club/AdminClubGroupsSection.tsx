@@ -70,14 +70,16 @@ export function AdminClubGroupsSection({
           {groups.map((group) => (
             <li
               key={group.id}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
+              className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-body-sm font-medium text-text-primary">{group.name}</span>
-                <span className="text-body-sm text-text-secondary">{formatGroupMeta(group)}</span>
+                <span className="wrap-anywhere text-body-sm font-medium text-text-primary">{group.name}</span>
+                <span className="wrap-anywhere text-body-sm text-text-secondary">{formatGroupMeta(group)}</span>
               </div>
               <Button
                 variant="destructive"
+                size="sm"
+                className="w-full sm:w-auto sm:shrink-0"
                 disabled={pending}
                 aria-label={`Eliminar grupo ${group.name}`}
                 onClick={() => {

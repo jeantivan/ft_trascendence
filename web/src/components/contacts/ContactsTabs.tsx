@@ -49,14 +49,23 @@ export function ContactsTabs({
           // Only here: the status is for accepted Contacts, never requests or groupmates (#371)
           badge={(person) => <OnlineBadge online={isOnline(person.id)} />}
           actions={(person) => (
-            <>
+            <div
+              className={
+                person.conversationId !== null
+                  ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+                  : "flex w-full sm:w-auto"
+              }
+            >
               {person.conversationId !== null && (
-                <Button variant="ghost" href={dmHref(person.conversationId)}>
+                <Button variant="ghost" size="sm" href={dmHref(person.conversationId)}>
                   Mensajes
                 </Button>
               )}
-              <DeleteContactButton contact={person} />
-            </>
+              <DeleteContactButton
+                contact={person}
+                className={person.conversationId === null ? "w-full sm:w-auto" : undefined}
+              />
+            </div>
           )}
         />
         {pastConversations.length > 0 && <PastConversationList conversations={pastConversations} />}
@@ -144,14 +153,18 @@ function PersonList<T extends ContactListItem>({
       {people.map((person) => (
         <li
           key={person.id}
-          className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+          className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <Avatar image={person.image} alt="" size="md" />
-            <span className="font-medium text-text-primary">{formatRunnerNick(person.nick)}</span>
-            {badge?.(person)}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-medium wrap-anywhere text-text-primary">
+                {formatRunnerNick(person.nick)}
+              </span>
+              {badge?.(person)}
+            </div>
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions(person)}</div>}
+          {actions && <div className="flex w-full sm:w-auto">{actions(person)}</div>}
         </li>
       ))}
     </ul>
@@ -170,16 +183,23 @@ function PastConversationList({ conversations }: { conversations: PastConversati
         {conversations.map(({ conversationId, other }) => (
           <li
             key={conversationId}
-            className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+            className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <Avatar image={null} alt="" size="md" />
-              <span className="font-medium text-text-primary">
-                {other === null ? "Cuenta eliminada" : formatRunnerNick(other.nick)}
-              </span>
-              <Badge variant="neutral">Solo lectura</Badge>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium wrap-anywhere text-text-primary">
+                  {other === null ? "Cuenta eliminada" : formatRunnerNick(other.nick)}
+                </span>
+                <Badge variant="neutral">Solo lectura</Badge>
+              </div>
             </div>
-            <Button variant="ghost" href={dmHref(conversationId)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              href={dmHref(conversationId)}
+              className="w-full sm:w-auto sm:shrink-0"
+            >
               Ver historial
             </Button>
           </li>

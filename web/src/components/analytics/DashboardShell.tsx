@@ -43,7 +43,7 @@ export function DashboardShell({
           hasRightSlot && "flex flex-wrap items-end justify-between gap-4",
         )}
       >
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
               Dashboard
@@ -51,7 +51,7 @@ export function DashboardShell({
             {liveStatus}
           </div>
           {subtitle && (
-            <p className="mt-1 text-body-sm text-text-secondary">{subtitle}</p>
+            <p className="mt-1 wrap-anywhere text-body-sm text-text-secondary">{subtitle}</p>
           )}
         </div>
 

@@ -42,7 +42,7 @@ export function EventCard({
       <div className="flex items-start justify-between gap-2">
         {/* h3: the sections Próximos and Pasados are the h2. Only the title links to the Event
             page (#350): the card holds a button, and a button inside a link is not valid HTML */}
-        <h3 className="font-heading text-headline-sm text-text-primary">
+        <h3 className="min-w-0 wrap-anywhere font-heading text-headline-sm text-text-primary">
           <Link
             href={`/events/${event.id}`}
             className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-volt"
@@ -64,7 +64,7 @@ export function EventCard({
           {formatEventTime(event.startsAt, timezone)}
         </time>
       </p>
-      <p className="text-body-sm text-text-secondary">{event.location}</p>
+      <p className="wrap-anywhere text-body-sm text-text-secondary">{event.location}</p>
       <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2">
         <LiveAttendeesCount eventId={event.id} initialCount={event.approvedCount} />
         {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}

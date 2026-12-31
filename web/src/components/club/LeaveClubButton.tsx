@@ -45,7 +45,7 @@ export function LeaveClubButton({
 
   return (
     <>
-      <Button variant="destructive" onClick={openModal}>
+      <Button variant="destructive" size="sm" className="w-full sm:w-auto" onClick={openModal}>
         Abandonar club
       </Button>
       <Modal

@@ -73,25 +73,40 @@ function SpotRequestList({
         <ul className="flex flex-col gap-2">
           {requests.map((request) => (
             // key: one Spot Request per Athlete and Event, so the athleteId tells the rows apart
-            <li key={request.athleteId} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-heading text-body-sm text-text-primary">{nickLabel(request.nick)}</span>
-              <div className="flex flex-wrap gap-2">
-                {verbs.map((verb) => {
-                  const button = REVIEW_BUTTONS[verb];
-                  return (
-                    <EventActionButton
-                      key={verb}
-                      label={button.label}
-                      pendingLabel={button.pendingLabel}
-                      failed={button.failed}
-                      question={button.question?.(request.nick)}
-                      // bind fixes the arguments on the server: the button calls the action with
-                      // none. The action checks them again, with the Manager's permission
-                      action={reviewSpotAction.bind(null, { eventId, athleteId: request.athleteId, action: verb })}
-                    />
-                  );
-                })}
-              </div>
+            <li
+              key={request.athleteId}
+              className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <span className="min-w-0 font-heading text-body-sm wrap-anywhere text-text-primary">
+                {nickLabel(request.nick)}
+              </span>
+              {verbs.length > 0 && (
+                <div
+                  className={
+                    verbs.length === 2
+                      ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+                      : "flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"
+                  }
+                >
+                  {verbs.map((verb) => {
+                    const button = REVIEW_BUTTONS[verb];
+                    return (
+                      <EventActionButton
+                        key={verb}
+                        size="sm"
+                        className={verbs.length === 1 ? "w-full sm:w-auto" : undefined}
+                        label={button.label}
+                        pendingLabel={button.pendingLabel}
+                        failed={button.failed}
+                        question={button.question?.(request.nick)}
+                        // bind fixes the arguments on the server: the button calls the action with
+                        // none. The action checks them again, with the Manager's permission
+                        action={reviewSpotAction.bind(null, { eventId, athleteId: request.athleteId, action: verb })}
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -104,7 +119,7 @@ function SpotRequestList({
 function FeedbackHeader({ who, createdAt, timezone }: { who: string; createdAt: Date; timezone: string }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <span className="font-heading text-body-sm text-text-primary">{who}</span>
+      <span className="font-heading text-body-sm wrap-anywhere text-text-primary">{who}</span>
       <time dateTime={createdAt.toISOString()} className="font-heading text-body-sm text-text-muted tabular-nums">
         {formatEventTime(createdAt, timezone)}
       </time>
@@ -222,7 +237,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         <span aria-hidden="true" className="text-text-muted">
           /
         </span>
-        <span aria-current="page" className="font-heading text-session-fartlek">
+        <span aria-current="page" className="font-heading wrap-anywhere text-session-fartlek">
           {event.title}
         </span>
       </nav>
@@ -233,7 +248,10 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             Cancelado
           </Badge>
         )}
-        <h1 id="event-title" className="font-heading text-headline-lg-mobile text-text-primary md:text-headline-lg">
+        <h1
+          id="event-title"
+          className="font-heading text-headline-lg-mobile wrap-anywhere text-text-primary md:text-headline-lg"
+        >
           {event.title}
         </h1>
         <p className="flex items-center gap-2 text-text-secondary">
@@ -243,7 +261,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             {formatEventTime(event.startsAt, data.timezone)}
           </time>
         </p>
-        <p className="text-body-md text-text-secondary">{event.location}</p>
+        <p className="text-body-md wrap-anywhere text-text-secondary">{event.location}</p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
           <LiveAttendeesCount eventId={event.id} initialCount={event.approvedCount} />
           {/* Cancelled: only "Cancelado". A spot in an Event that will not happen means nothing */}
@@ -256,13 +274,25 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             deleteEvent does not look at now. The Admin has no button: event.delete lets them in,
             but no page offers it */}
         {data.role === "manager" && (
-          <div className="flex flex-wrap gap-2">
+          <div
+            className={
+              canManage
+                ? "grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap"
+                : "flex w-full flex-wrap gap-2 sm:w-auto"
+            }
+          >
             {/* initial and templateSessions: only in the Manager's read, as the form is only theirs */}
             {canManage && (
-              <EditEventButton eventId={event.id} initial={data.initial} templateSessions={data.templateSessions} />
+              <EditEventButton
+                size="sm"
+                eventId={event.id}
+                initial={data.initial}
+                templateSessions={data.templateSessions}
+              />
             )}
             {canManage && (
               <EventActionButton
+                size="sm"
                 label="Cancelar Event"
                 pendingLabel="Cancelando..."
                 question="¿Cancelar este Event?"
@@ -271,6 +301,8 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               />
             )}
             <EventActionButton
+              size="sm"
+              className={canManage ? "col-span-2 sm:col-span-1" : "w-full sm:w-auto"}
               label="Borrar Event"
               pendingLabel="Borrando..."
               question="¿Borrar este Event?"

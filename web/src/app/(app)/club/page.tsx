@@ -61,9 +61,13 @@ async function renderDirectoryView({
 // Shared by the Manager and the Athlete view of a club: pick another of my clubs, or see them all
 function ClubSwitcher({ myClubs, currentOrgId }: { myClubs: UserClub[]; currentOrgId: string }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <ClubSelector clubs={myClubs} currentOrgId={currentOrgId} path="/club" />
-      <Button variant="ghost" href={`/club?view=directory&orgId=${encodeURIComponent(currentOrgId)}`}>
+      <Button
+        variant="ghost"
+        href={`/club?view=directory&orgId=${encodeURIComponent(currentOrgId)}`}
+        className="w-full sm:w-auto"
+      >
         Ver todos los clubes
       </Button>
     </div>

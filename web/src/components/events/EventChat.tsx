@@ -254,7 +254,7 @@ export function EventChat({
               <Avatar image={message.authorImage} alt="" size="sm" />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-heading text-body-sm font-medium text-text-primary">
+                  <span className="wrap-anywhere font-heading text-body-sm font-medium text-text-primary">
                     {message.authorId === null ? "Cuenta eliminada" : nickLabel(message.authorNick ?? "")}
                   </span>
                   <div className="flex items-center gap-2">

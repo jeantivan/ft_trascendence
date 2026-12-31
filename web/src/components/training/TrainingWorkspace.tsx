@@ -276,9 +276,9 @@ export function TrainingWorkspace({
       {volumeAlert?.orgId === activeClub.id && (
         <Alert variant="warning">
           <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="warning">
+                <Badge variant="warning" className="max-w-full whitespace-normal">
                   {volumeAlert.trend.deltaPercent !== null
                     ? `Volume Alert · +${formatVolumeAlertDelta(volumeAlert.trend.deltaPercent)}% vs. semana anterior`
                     : "Volume Alert"}
@@ -299,7 +299,8 @@ export function TrainingWorkspace({
             </div>
             <Button
               variant="ghost"
-              className="shrink-0 px-4"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
               onClick={() => setVolumeAlert(null)}
             >
               Entendido

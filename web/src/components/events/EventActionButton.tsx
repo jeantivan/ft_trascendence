@@ -20,6 +20,8 @@ export function EventActionButton({
   blocked,
   failed,
   action,
+  size = "md",
+  className,
 }: {
   // On the button and on the Modal's confirm button: "Expulsar"
   label: string;
@@ -34,6 +36,8 @@ export function EventActionButton({
   failed: string;
   // Called with no arguments: the caller binds its Event and Athlete
   action: () => Promise<EventActionResult>;
+  size?: "md" | "sm";
+  className?: string;
 }) {
   const [confirming, setConfirming] = useState(false);
   // pending: from the confirmation until the answer, the button is disabled (#238, rule 1)
@@ -79,23 +83,24 @@ export function EventActionButton({
   // shows, blocked goes away and the old warning moves below the row until the button sends again
   const refused = blocked !== undefined && error === blocked;
 
-  // Without a box of its own (<>): the button and its Alert are items of the caller's flex-wrap
-  // row. In a box, a long text widened it and stretched the button (#352)
+  // Without a box of its own (<>): in a flex-wrap container (e.g. "Borrar Event") the button
+  // and its Alert are direct items of the row; in a 2-column mobile grid the Alert spans both
+  // columns. In a wrapper box, a long text widened it and stretched the button (#352)
   return (
     <>
       {refused ? (
-        // In the button's place, as wide as its text. When it does not fit beside the buttons, as
-        // on a phone, it goes to the next line, and min-w-0 lets the text break there. As tall as
-        // a button (h-12): the Alert takes no className, so [&>div] reaches its root from here.
-        // With py-2 it measures 44px (its 24px icon sets the height) and the grid's one cell
-        // stretches it to 48, centred
-        <div className="grid min-h-12 min-w-0 [&>div]:items-center [&>div]:py-2">
+        // Takes the button's place: col-span-2 keeps it full-width on its own row inside a
+        // 2-column mobile action grid (#471), while from sm upward (or in flex-wrap) min-w-0
+        // lets the text wrap beside the remaining buttons without pushing the row out
+        <div className="col-span-2 grid min-h-11 min-w-0 sm:col-span-1 [&>div]:items-center [&>div]:py-2">
           <Alert variant="error">{error}</Alert>
         </div>
       ) : (
         // Red for what cannot be undone; volt for admitting, the main action of a pending request
         <Button
           variant={question === undefined ? "primary" : "destructive"}
+          size={size}
+          className={className}
           disabled={pending}
           onClick={press}
         >
@@ -122,10 +127,10 @@ export function EventActionButton({
           <p className="text-body-md text-text-secondary">No se puede deshacer.</p>
         </Modal>
       )}
-      {/* The other errors keep the button: below the row. basis-full: a line of its own. order-last:
-          after every button of the row, also those that come later in the HTML */}
+      {/* The other errors keep the button: below the row. col-span-2 + basis-full: a line of its
+          own in both mobile grid and desktop flex. order-last: after every button of the row */}
       {error && !refused && (
-        <div className="order-last basis-full">
+        <div className="order-last col-span-2 basis-full">
           <Alert variant="error">{error}</Alert>
         </div>
       )}

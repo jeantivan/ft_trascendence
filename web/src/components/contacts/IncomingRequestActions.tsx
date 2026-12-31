@@ -34,12 +34,12 @@ export function IncomingRequestActions({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={pending} onClick={() => answer("accept")}>
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+        <Button size="sm" disabled={pending} onClick={() => answer("accept")}>
           {running === "accept" ? "Aceptando..." : "Aceptar"}
         </Button>
-        <Button variant="ghost" disabled={pending} onClick={() => answer("reject")}>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => answer("reject")}>
           {running === "reject" ? "Rechazando..." : "Rechazar"}
         </Button>
       </div>

@@ -10,15 +10,15 @@ export function PendingInvitations({ invitations }: { invitations: UserMembershi
 
   return (
     <section aria-labelledby="invitations-heading" className="flex flex-col gap-4">
-      <h2 id="invitations-heading" className="font-heading text-xl font-semibold">
+      <h2 id="invitations-heading" className="font-heading text-headline-md text-text-primary">
         Invitaciones recibidas
       </h2>
       <ul className="flex flex-col gap-3">
         {invitations.map((invitation) => (
           <li key={invitation.id}>
-            <Card className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-col gap-1">
-                <p className="font-heading font-semibold">{invitation.orgName}</p>
+            <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="wrap-anywhere font-heading font-semibold">{invitation.orgName}</p>
                 <p className="text-sm text-text-secondary">Te invitó el {formatDate(invitation.createdAt)}</p>
               </div>
               <InvitationAnswerButtons requestId={invitation.id} />

@@ -56,7 +56,7 @@ export function FeedbackForm({
       {/* The nick is seen, as in the rows with Feedback; "Feedback para" is for screen readers.
           The space goes outside the span: inside it, Testing Library's accessible name dropped it
           ("Feedback paralucia") */}
-      <label htmlFor={id} className="font-heading text-body-sm text-text-primary">
+      <label htmlFor={id} className="wrap-anywhere font-heading text-body-sm text-text-primary">
         <span className="sr-only">Feedback para</span> {athleteNick}
       </label>
       <Textarea
@@ -69,7 +69,7 @@ export function FeedbackForm({
         // Red border while the Alert shows an error (Textarea.md); the next try clears both
         aria-invalid={Boolean(error)}
       />
-      <Button type="submit" disabled={pending} className="self-start">
+      <Button type="submit" size="sm" disabled={pending} className="w-full sm:w-auto sm:self-start">
         {pending ? "Enviando..." : "Enviar Feedback"}
       </Button>
     </form>

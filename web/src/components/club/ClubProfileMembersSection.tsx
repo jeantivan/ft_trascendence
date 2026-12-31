@@ -37,20 +37,20 @@ export function ClubProfileMembersSection({ orgId, members }: ClubProfileMembers
             return (
               <li
                 key={member.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-subtle bg-surface-overlay p-4"
+                className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-overlay p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <Avatar image={member.image} alt="" size="md" />
                   <div className="flex min-w-0 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-medium text-text-primary">{displayName}</span>
+                      <span className="wrap-anywhere font-medium text-text-primary">{displayName}</span>
                       <Badge variant={roleMeta.variant}>{roleMeta.label}</Badge>
                     </div>
                     <p className="text-body-sm text-text-secondary">Miembro desde el {formatDate(member.joinedAt)}</p>
                   </div>
                 </div>
 
-                <Button variant="ghost" href={profileHref}>
+                <Button variant="ghost" size="sm" className="w-full sm:w-auto sm:shrink-0" href={profileHref}>
                   Ver perfil
                 </Button>
               </li>

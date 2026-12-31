@@ -74,7 +74,7 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
         </time>
         {failed && <Alert variant="error">No se ha podido marcar como leída. Inténtalo de nuevo.</Alert>}
         {notification.readAt === null && (
-          <Button variant="ghost" disabled={sending} onClick={handleMarkRead}>
+          <Button variant="ghost" size="sm" className="w-full sm:w-auto" disabled={sending} onClick={handleMarkRead}>
             Marcar como leída
           </Button>
         )}
@@ -87,7 +87,7 @@ function NotificationRow({ notification }: { notification: NotificationItem }) {
 // was sent. Never its body: the API does not send it
 function WithdrawnMessageLine({ detail, read }: { detail: NotificationDetail; read: boolean }) {
   // Secondary color only while unread: a read card is dimmed as a whole (text-text-muted of the Card)
-  const className = cn("text-body-sm", !read && "text-text-secondary");
+  const className = cn("text-body-sm wrap-anywhere", !read && "text-text-secondary");
   const sentAt = <time dateTime={detail.sentAt}>{DATE_FORMAT.format(new Date(detail.sentAt))}</time>;
   if (detail.chat === "dm") {
     return <p className={className}>Mensaje privado enviado el {sentAt}.</p>;

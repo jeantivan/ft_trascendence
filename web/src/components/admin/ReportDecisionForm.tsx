@@ -34,14 +34,14 @@ export function ReportDecisionForm({ messageId }: { messageId: string }) {
     <div className="flex flex-col gap-4">
       {message && <Alert variant="error">{message}</Alert>}
 
-      <div className="flex flex-wrap gap-2">
-        <form action={dismissAction}>
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <form action={dismissAction} className="w-full sm:w-auto">
           <input type="hidden" name="messageId" value={messageId} />
-          <Button type="submit" variant="ghost" disabled={busy}>
+          <Button type="submit" variant="ghost" size="sm" className="w-full sm:w-auto" disabled={busy}>
             {dismissing ? "Desestimando..." : "Desestimar denuncias"}
           </Button>
         </form>
-        <Button variant="destructive" disabled={busy} onClick={() => setConfirming(true)}>
+        <Button variant="destructive" size="sm" className="w-full sm:w-auto" disabled={busy} onClick={() => setConfirming(true)}>
           {withdrawing ? "Retirando..." : "Retirar mensaje"}
         </Button>
       </div>
@@ -53,11 +53,11 @@ export function ReportDecisionForm({ messageId }: { messageId: string }) {
             apartado 7 de los Términos y cómo recurrir.
           </p>
           <input type="hidden" name="messageId" value={messageId} />
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirming(false)}>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+            <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={() => setConfirming(false)}>
               Cancelar
             </Button>
-            <Button type="submit" variant="destructive">
+            <Button type="submit" variant="destructive" size="sm" className="w-full sm:w-auto">
               Retirar
             </Button>
           </div>

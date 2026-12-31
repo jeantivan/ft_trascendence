@@ -31,9 +31,9 @@ export function ErrorPage({ code, label, title, description, tone, children }: E
         Error {code} • {label}
       </span>
       <h1 className={`mt-4 font-heading text-8xl font-bold tracking-tighter md:text-[140px] md:leading-35 ${tones[tone].number}`}>{code}</h1>
-      <h2 className="mt-6 max-w-2xl font-heading text-3xl font-bold text-text-primary">{title}</h2>
+      <h2 className="mt-6 max-w-2xl wrap-anywhere font-heading text-3xl font-bold text-text-primary">{title}</h2>
       <p className="mt-3 max-w-2xl text-lg text-text-secondary">{description}</p>
-      <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">{children}</div>
+      <div className="mt-8 flex w-full max-w-xs flex-col items-stretch gap-3 sm:w-auto sm:max-w-none sm:flex-row sm:items-center">{children}</div>
     </main>
   );
 }

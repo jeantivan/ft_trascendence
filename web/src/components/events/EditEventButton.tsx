@@ -12,17 +12,21 @@ export function EditEventButton({
   eventId,
   initial,
   templateSessions,
+  size = "md",
+  className,
 }: {
   eventId: string;
   initial: EventFormValues;
   templateSessions: TemplateSessionOption[];
+  size?: "md" | "sm";
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
       {/* Ghost: DESIGN.md's secondary action. Editing is not final, as cancelling or deleting */}
-      <Button variant="ghost" onClick={() => setOpen(true)}>
+      <Button variant="ghost" size={size} className={className} onClick={() => setOpen(true)}>
         Editar
       </Button>
       {/* No footer: the form has its own "Guardar cambios" */}

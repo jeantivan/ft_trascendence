@@ -36,7 +36,7 @@ export function AccountNickForm({ accountId, nick }: { accountId: string; nick: 
           autoComplete="off"
         />
       </FormField>
-      <Button type="submit" disabled={saving} className="self-start">
+      <Button type="submit" size="sm" disabled={saving} className="w-full sm:w-auto sm:self-start">
         {saving ? "Guardando..." : "Guardar nick"}
       </Button>
     </form>

@@ -27,13 +27,13 @@ export default async function DmPage({ params }: { params: Promise<{ id: string 
         <span aria-hidden="true" className="text-text-muted">
           /
         </span>
-        <span aria-current="page" className="font-heading text-session-fartlek">
+        <span aria-current="page" className="wrap-anywhere font-heading text-session-fartlek">
           {title}
         </span>
       </nav>
       <div className="flex flex-wrap items-center gap-3">
         <Avatar image={other?.image ?? null} alt="" size="md" />
-        <h1 className="font-heading text-headline-lg">{title}</h1>
+        <h1 className="min-w-0 wrap-anywhere font-heading text-headline-lg-mobile md:text-headline-lg">{title}</h1>
         {other !== null && data.access === "write" && (
           <DmOnlineBadge userId={other.id} onlineIds={data.onlineIds} />
         )}

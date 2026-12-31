@@ -158,13 +158,15 @@ function AdminClubCard({
           <div className="flex flex-wrap items-center gap-2">
             <h3
               id={`club-title-${club.id}`}
-              className="font-heading text-headline-sm text-text-primary"
+              className="font-heading text-headline-sm wrap-anywhere text-text-primary"
             >
               {club.name}
             </h3>
             {club.deleteAt && <Badge variant="warning">Borrado programado</Badge>}
           </div>
-          {club.description && <p className="text-body-sm text-text-secondary">{club.description}</p>}
+          {club.description && (
+            <p className="text-body-sm wrap-anywhere text-text-secondary">{club.description}</p>
+          )}
           <p className="text-body-sm text-text-secondary">
             Zona horaria: {club.timezone} · {club.memberCount}{" "}
             {club.memberCount === 1 ? "miembro" : "miembros"}
@@ -178,18 +180,20 @@ function AdminClubCard({
         {club.deleteAt ? (
           <Button
             variant="ghost"
+            size="sm"
             disabled={pending}
             onClick={() => setDeletionModal("cancel")}
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
           >
             Cancelar borrado
           </Button>
         ) : (
           <Button
             variant="destructive"
+            size="sm"
             disabled={pending}
             onClick={() => setDeletionModal("schedule")}
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
           >
             Programar borrado
           </Button>
@@ -212,16 +216,18 @@ function AdminClubCard({
             {club.managers.map((manager) => (
               <li
                 key={manager.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3"
+                className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-body-sm text-text-primary">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-body-sm wrap-anywhere text-text-primary">
                     {formatCandidateLabel(manager)}
                   </span>
                   {manager.blocked && <Badge variant="warning">Bloqueado</Badge>}
                 </div>
                 <Button
                   variant="destructive"
+                  size="sm"
+                  className="w-full sm:w-auto sm:shrink-0"
                   disabled={pending}
                   onClick={() => setConfirmTarget(manager)}
                 >
@@ -255,8 +261,9 @@ function AdminClubCard({
           </div>
           <Button
             type="submit"
+            size="sm"
             disabled={pending || selectedUserId === "" || candidateOptions.length === 0}
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
           >
             {assignPending ? "Asignando..." : "Asignar Manager"}
           </Button>

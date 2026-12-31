@@ -38,8 +38,8 @@ export function ContactActionButton({ run, label, pendingLabel, variant }: Conta
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      <Button variant={variant} disabled={pending} onClick={onClick}>
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+      <Button variant={variant} size="sm" className="w-full sm:w-auto" disabled={pending} onClick={onClick}>
         {pending ? pendingLabel : label}
       </Button>
       {error && <Alert variant="error">{error}</Alert>}

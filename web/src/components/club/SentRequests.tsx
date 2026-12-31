@@ -18,9 +18,9 @@ export function SentRequests({ requests }: { requests: UserMembershipRequest[] }
           const status = REQUEST_STATUS[request.status];
           return (
             <li key={request.id}>
-              <Card className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                  <p className="font-heading font-semibold">{request.orgName}</p>
+              <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="wrap-anywhere font-heading font-semibold">{request.orgName}</p>
                   <p className="text-sm text-text-secondary">Enviada el {formatDate(request.createdAt)}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">

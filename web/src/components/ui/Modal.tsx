@@ -56,7 +56,7 @@ export function Modal({ open, onClose, title, closeLabel = "Cerrar", footer, chi
     >
       <div className="h-1 w-full shrink-0 bg-gradient-to-r from-session-cuestas via-session-fartlek to-session-rodaje" />
       <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border-subtle px-4 py-4 sm:px-6">
-        <h2 id={titleId} className="font-heading text-headline-md">
+        <h2 id={titleId} className="min-w-0 font-heading text-headline-md wrap-anywhere">
           {title}
         </h2>
         <button

@@ -26,10 +26,10 @@ export function ClubDirectory({
         <ul className="flex flex-col gap-3">
           {clubs.map((club) => (
             <li key={club.id}>
-              <Card className="flex flex-wrap items-center justify-between gap-4">
+              <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div className="flex min-w-0 flex-col gap-1">
-                  <p className="font-heading font-semibold">{club.name}</p>
-                  {club.description && <p className="text-sm text-text-secondary">{club.description}</p>}
+                  <p className="wrap-anywhere font-heading font-semibold">{club.name}</p>
+                  {club.description && <p className="wrap-anywhere text-sm text-text-secondary">{club.description}</p>}
                   <p className="text-sm text-text-secondary">
                     {club.memberCount} {club.memberCount === 1 ? "miembro" : "miembros"}
                   </p>

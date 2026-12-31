@@ -13,10 +13,10 @@ export function WithdrawRequestButton({ requestId }: { requestId: string }) {
   );
 
   return (
-    <form action={action} className="flex flex-col gap-2">
+    <form action={action} className="flex w-full flex-col gap-2 sm:w-auto">
       {state && !state.success && <Alert variant="error">{state.error}</Alert>}
       <input type="hidden" name="requestId" value={requestId} />
-      <Button type="submit" variant="ghost" disabled={pending}>
+      <Button type="submit" variant="ghost" size="sm" className="w-full sm:w-auto" disabled={pending}>
         {pending ? "Retirando..." : "Retirar"}
       </Button>
     </form>
