@@ -26,7 +26,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
     await prisma.$disconnect();
   });
 
-  it("devuelve el perfil con los métodos de acceso y sin secretos", async () => {
+  it("returns the profile with sign-in methods and no secrets", async () => {
     const user = await prisma.user.create({
       data: {
         email,
@@ -61,7 +61,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
     expect(JSON.stringify(profile)).not.toContain("oauth-access-token");
   });
 
-  it("devuelve null si el usuario no existe", async () => {
+  it("returns null if the user does not exist", async () => {
     await expect(repository.findProfile("00000000-0000-4000-8000-000000000000")).resolves.toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       return { user, other, org };
     }
 
-    it("devuelve los ajustes y el consentimiento del usuario", async () => {
+    it("returns the user's settings and consent", async () => {
       const { user } = await createFixture();
 
       const data = await repository.findAccountData(user.id);
@@ -95,7 +95,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       });
     });
 
-    it("devuelve los clubes del usuario con el nombre y su rol", async () => {
+    it("returns the user's clubs with name and role", async () => {
       const { user, other, org } = await createFixture();
       await prisma.membership.create({ data: { userId: user.id, orgId: org.id, role: "athlete", joinedAt: at(2) } });
       await prisma.membership.create({ data: { userId: other.id, orgId: org.id, role: "manager" } });
@@ -105,7 +105,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(data?.memberships).toEqual([{ orgId: org.id, orgName, role: "athlete", joinedAt: at(2) }]);
     });
 
-    it("devuelve solo los grupos del usuario", async () => {
+    it("returns only the user's groups", async () => {
       const { user, other, org } = await createFixture();
       const mine = await prisma.group.create({
         data: { orgId: org.id, name: "mine", level: "intermedio", objective: "maratón" },
@@ -121,7 +121,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       ]);
     });
 
-    it("devuelve null en los dos consentimientos si no los dio", async () => {
+    it("returns null for both consents if not granted", async () => {
       const user = await prisma.user.create({ data: { email } });
 
       const data = await repository.findAccountData(user.id);
@@ -129,7 +129,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(data?.consents).toEqual({ healthConsentAt: null, healthConsentVersion: null });
     });
 
-    it("devuelve los Events con plaza pedida en cualquier estado, también cancelados", async () => {
+    it("returns Events with spot requests in any state, including cancelled ones", async () => {
       const { user, other, org } = await createFixture();
       const makeEvent = (title: string, day: number, cancelledAt: Date | null = null) =>
         prisma.event.create({
@@ -158,7 +158,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       ]);
     });
 
-    it("devuelve el Feedback recibido sin manager, también el de un Event borrado", async () => {
+    it("returns received Feedback without manager, including for a deleted Event", async () => {
       const { user, other, org } = await createFixture();
       const event = await prisma.event.create({
         data: { orgId: org.id, title: "run", location: "Retiro", startsAt: at(10) },
@@ -185,7 +185,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(JSON.stringify(data)).not.toContain(other.id);
     });
 
-    it("devuelve los contactos como user_a o user_b sin datos del otro usuario", async () => {
+    it("returns contacts as user_a or user_b without the other user's data", async () => {
       const { user, other } = await createFixture();
       const third = await prisma.user.create({ data: { email: "export-user-repository-third@example.com" } });
       const [a, b] = [user.id, other.id].sort();
@@ -209,7 +209,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       await prisma.user.deleteMany({ where: { email: "export-user-repository-fourth@example.com" } });
     });
 
-    it("devuelve las notificaciones del usuario sin payload y con id bigint", async () => {
+    it("returns the user's notifications without payload and with bigint id", async () => {
       const { user, other } = await createFixture();
       const first = await prisma.notification.create({
         data: { userId: user.id, type: "spot_approved", payload: { eventId: "secret-payload" }, createdAt: at(3) },
@@ -228,7 +228,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(typeof data?.notifications[0].id).toBe("bigint");
     });
 
-    it("devuelve null si el usuario no existe", async () => {
+    it("returns null if the user does not exist", async () => {
       await expect(repository.findAccountData("00000000-0000-4000-8000-000000000000")).resolves.toBeNull();
     });
   });
@@ -248,7 +248,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       return { user, other, org, currentGroup, leftGroup, foreignGroup };
     }
 
-    it("devuelve las sesiones individuales, las de sus grupos y las de grupos que dejó si tiene registro", async () => {
+    it("returns individual sessions, current group sessions, and former group sessions that have a log", async () => {
       const { user, other, org, currentGroup, leftGroup, foreignGroup } = await createFixture();
       const at = (day: number) => new Date(`2026-11-${day}T08:00:00.000Z`);
       const individual = await prisma.trainingSession.create({
@@ -294,7 +294,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       ]);
     });
 
-    it("devuelve la sesión que su copia personalizada modifica", async () => {
+    it("returns the session overridden by a customized copy", async () => {
       const { user, org, currentGroup } = await createFixture();
       const groupSession = await prisma.trainingSession.create({
         data: { ...base, orgId: org.id, groupId: currentGroup.id, scheduledAt: new Date("2026-11-10T08:00:00.000Z") },
@@ -316,7 +316,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(sessions.find((session) => session.id === copy.id)?.customizesSessionId).toBe(groupSession.id);
     });
 
-    it("devuelve la sesión original de su copia aunque haya dejado el grupo", async () => {
+    it("returns the original session of a customized copy even after leaving the group", async () => {
       const { user, org, currentGroup } = await createFixture();
       const groupSession = await prisma.trainingSession.create({
         data: { ...base, orgId: org.id, groupId: currentGroup.id, scheduledAt: new Date("2026-11-10T08:00:00.000Z") },
@@ -338,7 +338,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(sessions.map((session) => session.id).sort()).toEqual([groupSession.id, copy.id].sort());
     });
 
-    it("no devuelve la sesión individual de otro atleta aunque tenga un registro suyo", async () => {
+    it("does not return another athlete's individual session even if a log exists", async () => {
       const { user, other, org } = await createFixture();
       const othersSession = await prisma.trainingSession.create({
         data: { ...base, orgId: org.id, athleteId: other.id, scheduledAt: new Date("2026-11-10T08:00:00.000Z") },
@@ -350,7 +350,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       await expect(repository.findSessions(user.id)).resolves.toEqual([]);
     });
 
-    it("devuelve una lista vacía si no tiene sesiones", async () => {
+    it("returns an empty list if the user has no sessions", async () => {
       const { user } = await createFixture();
 
       await expect(repository.findSessions(user.id)).resolves.toEqual([]);
@@ -374,7 +374,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       return { user, other, groupSession, individual };
     }
 
-    it("devuelve solo sus registros, por fecha, con extra tal cual y sin los de otro atleta en la misma sesión", async () => {
+    it("returns only their own logs, ordered by date, with raw extra and excluding other athletes on the same session", async () => {
       const { user, other, groupSession, individual } = await createFixture();
       const later = await prisma.sessionLog.create({
         data: { sessionId: individual.id, athleteId: user.id, completed: false, rpe: 5, durationS: 600, performedAt: at(12), extra: { incompletion_reason: "time_constraints" } },
@@ -392,7 +392,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       ]);
     });
 
-    it("tras purgeHealthData, session_logs.csv sale con rpe y frecuencias vacíos y el resto intacto", async () => {
+    it("after purgeHealthData, session_logs.csv leaves rpe and heart rates empty while keeping the rest intact", async () => {
       const { user, groupSession, individual } = await createFixture();
       await prisma.sessionLog.create({
         data: { sessionId: groupSession.id, athleteId: user.id, completed: true, rpe: 7, distanceM: 10200, durationS: 3600, performedAt: at(11), extra: { avg_heart_rate_bpm: 148, max_heart_rate_bpm: 175 } },
@@ -415,7 +415,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       );
     });
 
-    it("devuelve una lista vacía si no tiene registros", async () => {
+    it("returns an empty list if the user has no logs", async () => {
       const { user } = await createFixture();
 
       await expect(repository.findSessionLogs(user.id)).resolves.toEqual([]);
@@ -445,7 +445,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       return { user, other, dm, eventChat };
     }
 
-    it("devuelve todos sus mensajes, en DM y en chats de Event, también si ya no participa, por fecha e id", async () => {
+    it("returns all their messages in DMs and Event chats, even if no longer a participant, ordered by date and id", async () => {
       const { user, dm, eventChat } = await createFixture();
       const second = await prisma.message.create({
         data: { conversationId: eventChat.id, authorId: user.id, body: "en el Event", createdAt: at(20) },
@@ -464,7 +464,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       ]);
     });
 
-    it("no devuelve mensajes de otras personas ni los que quedaron sin autor", async () => {
+    it("does not return other people's messages or authorless messages", async () => {
       const { user, other, dm, eventChat } = await createFixture();
       const mine = await prisma.message.create({
         data: { conversationId: dm.id, authorId: user.id, body: "mío", createdAt: at(10) },
@@ -484,7 +484,7 @@ describe("Integration: createPrismaExportUserRepository", () => {
       expect(messages.map((message) => message.id)).toEqual([mine.id]);
     });
 
-    it("devuelve una lista vacía si no ha escrito mensajes", async () => {
+    it("returns an empty list if the user has written no messages", async () => {
       const { user } = await createFixture();
 
       await expect(repository.findMessages(user.id)).resolves.toEqual([]);

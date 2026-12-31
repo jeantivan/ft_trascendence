@@ -23,7 +23,7 @@ describe("ExportAnalyticsButton", () => {
     vi.unstubAllGlobals();
   });
 
-  it("descarga CSV con filtros activos y athleteId, y libera el ObjectURL", async () => {
+  it("downloads CSV with active filters and athleteId, and revokes the ObjectURL", async () => {
     fetchMock.mockResolvedValue(
       new Response("weekStart\r\n", {
         status: 200,
@@ -65,7 +65,7 @@ describe("ExportAnalyticsButton", () => {
     expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeEnabled();
   });
 
-  it("descarga JSON con preset activo", async () => {
+  it("downloads JSON with an active preset", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), {
         status: 200,
@@ -98,7 +98,7 @@ describe("ExportAnalyticsButton", () => {
     });
   });
 
-  it("desactiva ambos botones mientras dura la descarga (regla 1 de #238)", async () => {
+  it("disables both buttons while the download is in progress (rule 1 of #238)", async () => {
     let resolveFetch: ((response: Response) => void) | undefined;
     fetchMock.mockReturnValue(
       new Promise<Response>((resolve) => {
@@ -131,7 +131,7 @@ describe("ExportAnalyticsButton", () => {
     expect(screen.getByRole("button", { name: "Exportar JSON" })).toBeEnabled();
   });
 
-  it("libera ObjectURL incluso si el click sintético lanza un error", async () => {
+  it("revokes the ObjectURL even if the synthetic click throws an error", async () => {
     clickSpy.mockImplementation(() => {
       throw new Error("download blocked");
     });
@@ -163,7 +163,7 @@ describe("ExportAnalyticsButton", () => {
     [403, /no tienes permisos/i],
     [404, /no se encontraron métricas/i],
     [500, /no se pudo completar/i],
-  ])("muestra Alert de error ante HTTP %i", async (status, expectedText) => {
+  ])("shows an error Alert on HTTP %i", async (status, expectedText) => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "fail" }), { status }),
     );
@@ -183,7 +183,7 @@ describe("ExportAnalyticsButton", () => {
     expect(screen.getByRole("button", { name: "Exportar CSV" })).toBeEnabled();
   });
 
-  it("muestra Alert de error ante fallo de red", async () => {
+  it("shows an error Alert on network failure", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
 
     render(

@@ -12,7 +12,7 @@ const LEAVING_ID = "88888888-8888-4888-8888-888888888881";
 const ADMIN_ID = "88888888-8888-4888-8888-888888888882";
 
 // The account_deleted audit row (docs/gdpr/account-deletion-table.md, Privacy Policy section 7)
-describe("borrado de cuenta: auditoría", { timeout: 30_000 }, () => {
+describe("account deletion: audit", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   const auditRows = () => db.auditLog.findMany({ where: { actorId: LEAVING_ID, action: "account_deleted" } });
@@ -30,7 +30,7 @@ describe("borrado de cuenta: auditoría", { timeout: 30_000 }, () => {
     await db.$disconnect();
   });
 
-  it("deja una fila account_deleted solo con ids, y sigue ahí tras borrar la cuenta", async () => {
+  it("writes an account_deleted row with ids only, which remains after deleting the account", async () => {
     expect(await deleteWithFreshOtp(LEAVING_ID, db)).toEqual({ deleted: true });
 
     expect(await db.user.findUnique({ where: { id: LEAVING_ID } })).toBeNull();
@@ -45,14 +45,14 @@ describe("borrado de cuenta: auditoría", { timeout: 30_000 }, () => {
     });
   });
 
-  it("no deja fila si se rechaza el código", async () => {
+  it("writes no row if the code is rejected", async () => {
     expect(await deleteAccountWithOtp(LEAVING_ID, "000000", db)).toEqual({ deleted: false, reason: "invalid_code" });
 
     expect(await db.user.findUnique({ where: { id: LEAVING_ID } })).not.toBeNull();
     expect(await auditRows()).toHaveLength(0);
   });
 
-  it("no deja fila si la transacción se revierte", async () => {
+  it("writes no row if the transaction rolls back", async () => {
     // Same failure as the rollback test in delete-account.db.test.ts: a Manager of a club with an Admin
     // to notify, every notification write throwing. The audit row is written before that point
     await db.user.create({ data: { id: ADMIN_ID, email: "audit-admin@example.test", roleGlobal: "admin" } });

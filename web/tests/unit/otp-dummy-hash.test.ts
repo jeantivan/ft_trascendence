@@ -12,8 +12,8 @@ vi.mock("@/lib/auth/password", async (importOriginal) => {
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 
-describe("rejectInvalid: hash falso en caché", () => {
-  it("se recupera si el primer hash falla", async () => {
+describe("rejectInvalid: cached dummy hash", () => {
+  it("recovers if the first hash fails", async () => {
     const repo = new InMemoryOtpRepository();
     vi.mocked(hashPassword).mockRejectedValueOnce(new Error("out of memory"));
 

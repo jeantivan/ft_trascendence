@@ -193,7 +193,7 @@ describe("/dashboard page", () => {
     vi.clearAllMocks();
   });
 
-  it("muestra vista limpia para Admin con enlaces a /admin/accounts y /club y sin datos de salud", async () => {
+  it("shows a clean Admin view with links to /admin/accounts and /club and no health data", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({ status: "admin" });
 
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
@@ -216,7 +216,7 @@ describe("/dashboard page", () => {
     expect(screen.queryByLabelText(/^RPE \d+$/i)).toBeNull();
   });
 
-  it("muestra estado vacío con enlace a /club cuando el usuario no pertenece a ningún club", async () => {
+  it("shows an empty state with a link to /club when the user belongs to no club", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({ status: "no-club" });
 
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
@@ -226,7 +226,7 @@ describe("/dashboard page", () => {
     expect(screen.getByRole("link", { name: /explorar clubes/i })).toHaveAttribute("href", "/club");
   });
 
-  it("muestra KPIs, Volume Alert, RPE medio, las 3 gráficas y tabla a 6 semanas para Athlete con consentimiento", async () => {
+  it("shows KPIs, Volume Alert, average RPE, all 3 charts and 6-week table for an Athlete with consent", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "athlete",
       clubs: [CLUB_1, CLUB_2],
@@ -276,7 +276,7 @@ describe("/dashboard page", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(7);
   });
 
-  it("oculta RPE medio y columna RPE cuando el Athlete no tiene consentimiento de salud, enlazando a /settings", async () => {
+  it("hides average RPE and the RPE column when the Athlete has no health consent, linking to /settings", async () => {
     const evolution = buildActiveEvolution({
       weeks: [
         { weekStart: "2026-10-19", isCurrentWeek: false, volumeMeters: 18000, completedSessionsCount: 2, averagePaceSecondsPerKm: 310, averageRpe: null },
@@ -334,7 +334,7 @@ describe("/dashboard page", () => {
     expect(within(table).queryByRole("columnheader", { name: /rpe medio/i })).toBeNull();
   });
 
-  it("muestra estado vacío con enlace a /training cuando el Athlete no tiene sesiones completadas en las últimas 6 semanas", async () => {
+  it("shows an empty state with a link to /training when the Athlete has no completed sessions in the last 6 weeks", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "athlete",
       clubs: [CLUB_1],
@@ -368,7 +368,7 @@ describe("/dashboard page", () => {
     expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
-  it("mantiene barra de filtros, muestra filterError y permite restablecer filtros en estado vacío filtrado para Athlete", async () => {
+  it("keeps the filters bar, shows filterError and allows resetting filters in the filtered empty state for an Athlete", async () => {
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "athlete",
       clubs: [CLUB_1],
@@ -409,7 +409,7 @@ describe("/dashboard page", () => {
     expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
-  it("muestra selector de atleta, Volume Alert de Manager, KPIs, RPE, gráficas y tabla para Manager cuando el atleta tiene consentimiento", async () => {
+  it("shows athlete selector, Manager Volume Alert, KPIs, RPE, charts and table for a Manager when the athlete has consent", async () => {
     const managerClub = { ...CLUB_1, role: "manager" as const };
     const athleteA = {
       id: "ath-1",
@@ -473,7 +473,7 @@ describe("/dashboard page", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(7);
   });
 
-  it("oculta RPE y muestra aviso de falta de consentimiento para Manager cuando hasHealthConsent es false", async () => {
+  it("hides RPE and shows a missing-consent notice for a Manager when hasHealthConsent is false", async () => {
     const managerClub = { ...CLUB_1, role: "manager" as const };
     const athleteB = {
       id: "ath-2",
@@ -540,7 +540,7 @@ describe("/dashboard page", () => {
     expect(within(table).queryByRole("columnheader", { name: /rpe medio/i })).toBeNull();
   });
 
-  it("muestra estado vacío con enlace a /club cuando el club del Manager aún no tiene atletas", async () => {
+  it("shows an empty state with a link to /club when the Manager's club has no athletes yet", async () => {
     const managerClub = { ...CLUB_1, role: "manager" as const };
     vi.mocked(getDashboardPageData).mockResolvedValue({
       status: "manager",

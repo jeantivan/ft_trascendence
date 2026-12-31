@@ -7,7 +7,7 @@ vi.mock("@/lib/auth/actions", () => ({
 }));
 
 describe("LogoutButton", () => {
-  it("renderiza un botón de envío dentro de un formulario", () => {
+  it("renders a submit button inside a form", () => {
     render(<LogoutButton />);
     const button = screen.getByRole("button", { name: /cerrar sesión/i });
     expect(button).toHaveAttribute("type", "submit");

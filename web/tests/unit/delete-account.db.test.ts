@@ -75,7 +75,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     await db.$disconnect();
   });
 
-  it("con el código correcto borra el usuario y sus datos en cascada, sin tocar a otro", async () => {
+  it("with the right code, deletes the user and their data in cascade without affecting another user", async () => {
     await seedOtp(STAYING_ID, "654321");
 
     expect(await deleteWithFreshOtp(LEAVING_ID, db)).toEqual({ deleted: true });
@@ -87,7 +87,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(await db.emailOtpCode.count({ where: { userId: STAYING_ID } })).toBe(1);
   });
 
-  it("con un código incorrecto no borra nada y gasta un intento", async () => {
+  it("with a wrong code, deletes nothing and spends one attempt", async () => {
     // Known codes: the wrong one is well formed (6 digits) but not the issued one
     await seedOtp(LEAVING_ID, "111111");
 
@@ -99,7 +99,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(otp.consumedAt).toBeNull();
   });
 
-  it("rechaza el código de otro usuario y no borra a ninguno", async () => {
+  it("rejects another user's code and deletes nobody", async () => {
     // Known and different codes, so the other user's code can never be the right one
     await seedOtp(LEAVING_ID, "111111");
     await seedOtp(STAYING_ID, "222222");
@@ -110,7 +110,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(await exists(STAYING_ID)).toBe(true);
   });
 
-  it("rechaza un código emitido para otro propósito y lo deja sin consumir", async () => {
+  it("rejects a code issued for another purpose and leaves it unconsumed", async () => {
     // A valid export_data code must not authorize a deletion
     const issued = await issueOtp(LEAVING_ID, "export_data", new PrismaOtpRepository(db));
     if (!issued.issued) throw new Error("test setup: OTP not issued");
@@ -122,7 +122,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(otp.consumedAt).toBeNull();
   });
 
-  it("rechaza un código ya caducado", async () => {
+  it("rejects an already expired code", async () => {
     await seedOtp(LEAVING_ID, "123456", { expiresAt: new Date(Date.now() - 1000) });
 
     expect(await deleteAccountWithOtp(LEAVING_ID, "123456", db)).toEqual({ deleted: false, reason: "invalid_code" });
@@ -130,7 +130,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(await exists(LEAVING_ID)).toBe(true);
   });
 
-  it("rechaza un código ya consumido", async () => {
+  it("rejects an already consumed code", async () => {
     await seedOtp(LEAVING_ID, "123456", { consumedAt: new Date() });
 
     expect(await deleteAccountWithOtp(LEAVING_ID, "123456", db)).toEqual({ deleted: false, reason: "invalid_code" });
@@ -138,7 +138,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(await exists(LEAVING_ID)).toBe(true);
   });
 
-  it("rechaza el código correcto cuando ya se agotaron los intentos", async () => {
+  it("rejects the right code when attempts are exhausted", async () => {
     const code = await issueDeleteCode(db, LEAVING_ID);
     await db.emailOtpCode.updateMany({ where: { userId: LEAVING_ID }, data: { attempts: OTP_MAX_ATTEMPTS } });
 
@@ -147,7 +147,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     expect(await exists(LEAVING_ID)).toBe(true);
   });
 
-  it("si falla el borrado, el código sigue sin consumir y el intento reservado permanece", async () => {
+  it("if deletion fails, the code remains unconsumed and the reserved attempt stays", async () => {
     // Makes the transaction fail after the code has been consumed: a Manager of a club with an Admin
     // to notify, with every notification write throwing
     await db.user.create({ data: { id: ADMIN_ID, email: "delete-account-admin@example.test", roleGlobal: "admin" } });
@@ -167,7 +167,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     }
   });
 
-  describe("ZIP de exportación", () => {
+  describe("export ZIP", () => {
     // A DataExport row plus its ZIP on disk, named exports/<id>.zip as generateExport does
     async function seedExport(userId: string): Promise<string> {
       const row = await db.dataExport.create({ data: { userId } });
@@ -176,7 +176,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       return row.id;
     }
 
-    it("borra el ZIP de la cuenta y deja el de otro usuario", async () => {
+    it("deletes the account's ZIP and leaves another user's untouched", async () => {
       const leavingExport = await seedExport(LEAVING_ID);
       const stayingExport = await seedExport(STAYING_ID);
 
@@ -187,7 +187,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       expect(existsSync(path.join(uploadsDir, "exports", `${stayingExport}.zip`))).toBe(true);
     });
 
-    it("borra también el .tmp de una exportación que aún se está generando", async () => {
+    it("also deletes the .tmp of an export still being generated", async () => {
       const row = await db.dataExport.create({ data: { userId: LEAVING_ID } });
       await mkdir(path.join(uploadsDir, "exports"), { recursive: true });
       await writeFile(path.join(uploadsDir, "exports", `${row.id}.zip.tmp`), "half");
@@ -197,7 +197,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       expect(existsSync(path.join(uploadsDir, "exports", `${row.id}.zip.tmp`))).toBe(false);
     });
 
-    it("con un código incorrecto no toca el ZIP ni la fila", async () => {
+    it("with a wrong code, touches neither the ZIP nor the row", async () => {
       await seedOtp(LEAVING_ID, "111111");
       const exportId = await seedExport(LEAVING_ID);
 
@@ -211,8 +211,8 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     });
   });
 
-  describe("archivos de avatar", () => {
-    it("borra los archivos de la cuenta tras el borrado y no deja filas", async () => {
+  describe("avatar files", () => {
+    it("deletes the account's files after deletion and leaves no rows", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       await seedAvatar(LEAVING_ID, "avatars/a.png");
       await seedAvatar(LEAVING_ID, "avatars/b.webp");
@@ -226,7 +226,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("un archivo que ya no existe cuenta como limpio", async () => {
+    it("a file that no longer exists counts as clean", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       await seedAvatar(LEAVING_ID, "avatars/gone.png", "missing");
 
@@ -236,7 +236,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("con un código incorrecto no toca el disco ni las filas", async () => {
+    it("with a wrong code, touches neither disk nor rows", async () => {
       await seedOtp(LEAVING_ID, "111111");
       await seedAvatar(LEAVING_ID, "avatars/a.png");
 
@@ -250,7 +250,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       expect(await exists(LEAVING_ID)).toBe(true);
     });
 
-    it("si falla la transacción no toca el disco ni las filas", async () => {
+    it("if the transaction fails, touches neither disk nor rows", async () => {
       // Same failure as the rollback test: a Manager of a club with an Admin to notify, notification writes throwing
       await db.user.create({ data: { id: ADMIN_ID, email: "delete-account-admin@example.test", roleGlobal: "admin" } });
       const org = await db.organization.create({ data: { name: "avatar-rollback-club", timezone: "Europe/Madrid" } });
@@ -269,7 +269,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
       }
     });
 
-    it("si un archivo no se puede borrar, la cuenta y sus filas se borran igualmente y el resultado indica limpieza incompleta", async () => {
+    it("if a file cannot be deleted, the account and its rows are still deleted and the result reports incomplete cleanup", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       // A directory cannot be unlinked: stands in for a disk error after the commit
       await seedAvatar(LEAVING_ID, "avatars/stuck", "directory");
@@ -289,7 +289,7 @@ describe("deleteAccountWithOtp", { timeout: 30_000 }, () => {
     });
   });
 
-  it("con dos solicitudes simultáneas con el mismo código, solo una completa el borrado", async () => {
+  it("with two concurrent requests using the same code, only one completes deletion", async () => {
     const code = await issueDeleteCode(db, LEAVING_ID);
 
     // allSettled: an unexpected exception in either request fails the test instead of passing as "rejected"

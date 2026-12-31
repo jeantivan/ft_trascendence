@@ -11,7 +11,7 @@ const props = {
 } as const;
 
 describe("ErrorPage", () => {
-  it("muestra el código, el título y la descripción", () => {
+  it("shows the code, title and description", () => {
     render(<ErrorPage {...props} />);
     expect(screen.getByRole("heading", { level: 1, name: "404" })).toBeInTheDocument();
     expect(
@@ -20,7 +20,7 @@ describe("ErrorPage", () => {
     expect(screen.getByText("La ruta no existe.")).toBeInTheDocument();
   });
 
-  it("renderiza los children", () => {
+  it("renders children", () => {
     render(
       <ErrorPage {...props}>
         <button>Probar</button>
@@ -29,7 +29,7 @@ describe("ErrorPage", () => {
     expect(screen.getByRole("button", { name: "Probar" })).toBeInTheDocument();
   });
 
-  it("no falla sin children", () => {
+  it("does not fail without children", () => {
     render(<ErrorPage {...props} />);
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();

@@ -22,7 +22,7 @@ const ADMIN_3 = "a1000000-0000-4000-8000-000000000003";
 const USER_IDS = [ADMIN_1, ADMIN_2, ADMIN_3, USER_1];
 
 // Real password hashing on every OTP: with other test files running in parallel the 5 s default is too tight
-describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 }, () => {
+describe("deleteAccountAsAdmin and the last-Admin rule", { timeout: 30_000 }, () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
   async function createUser(id: string, roleGlobal: "admin" | "user", blocked = false) {
@@ -97,7 +97,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     await db.$disconnect();
   });
 
-  it("el Admin borra la cuenta de otra persona sin OTP y su callback corre en la misma transacción", async () => {
+  it("Admin deletes another person's account without OTP and its callback runs in the same transaction", async () => {
     const result = await deleteAccountAsAdmin(USER_1, writeAudit(ADMIN_1, USER_1), db);
 
     expect(result).toEqual({ deleted: true });
@@ -105,7 +105,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     expect(await db.auditLog.count({ where: { actorId: ADMIN_1, subjectId: USER_1 } })).toBe(1);
   });
 
-  it("borra también el ZIP de exportación y su .tmp, pero no el de otra cuenta", async () => {
+  it("also deletes the export ZIP and its .tmp, but not another account's", async () => {
     const uploadsDir = await mkdtemp(path.join(tmpdir(), "delete-account-admin-exports-"));
     try {
       const mine = await db.dataExport.create({ data: { userId: USER_1 } });
@@ -126,7 +126,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
   });
 
   // Same effects as the OTP path (docs/gdpr/account-deletion-table.md): row, cascade, avatar files and Admin notice
-  it("borra lo mismo que el borrado con OTP: cascada, archivos de avatar y aviso por club sin Manager", async () => {
+  it("deletes the same data as OTP deletion: cascade, avatar files and club-without-Manager notice", async () => {
     const uploadsDir = await mkdtemp(path.join(tmpdir(), "delete-account-admin-uploads-"));
     try {
       await db.organization.create({ data: { id: ORG_1, name: "club-admin-test", timezone: "Europe/Madrid" } });
@@ -152,14 +152,14 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     }
   });
 
-  it("una cuenta que no existe devuelve not_found y revierte el callback", async () => {
+  it("a non-existent account returns not_found and rolls back the callback", async () => {
     const result = await deleteAccountAsAdmin(MISSING, writeAudit(ADMIN_1, MISSING), db);
 
     expect(result).toEqual({ deleted: false, reason: "not_found" });
     expect(await db.auditLog.count({ where: { subjectId: MISSING } })).toBe(0);
   });
 
-  it("el último Admin sin bloquear no se puede borrar por otro Admin", async () => {
+  it("the last unblocked Admin cannot be deleted by another Admin", async () => {
     // ADMIN_2 is blocked: it does not count as an Admin that stays
     await createUser(ADMIN_2, "admin", true);
 
@@ -170,7 +170,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     expect(await db.auditLog.count({ where: { subjectId: ADMIN_1 } })).toBe(0);
   });
 
-  it("un Admin bloqueado se puede borrar aunque no quede ningún Admin sin bloquear", async () => {
+  it("a blocked Admin can be deleted even if no unblocked Admin remains", async () => {
     await createUser(ADMIN_2, "admin", true);
 
     // onlyTheseAdmins blocks ADMIN_1 inside the transaction: ADMIN_2 is the only Admin row and it is blocked
@@ -180,7 +180,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     expect(await db.user.findUnique({ where: { id: ADMIN_2 } })).toBeNull();
   });
 
-  it("un id en mayúsculas encuentra la cuenta y sigue aplicando la regla del último Admin", async () => {
+  it("an uppercase id finds the account and still enforces the last-Admin rule", async () => {
     const asUser = await deleteAccountAsAdmin(USER_1.toUpperCase(), writeAudit(ADMIN_1, USER_1), onlyTheseAdmins([ADMIN_1]));
     expect(asUser).toEqual({ deleted: true });
 
@@ -188,7 +188,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     expect(asLastAdmin).toEqual({ deleted: false, reason: "last_admin" });
   });
 
-  it("el último Admin sin bloquear no se puede borrar a sí mismo con OTP, y el código no se gasta", async () => {
+  it("the last unblocked Admin cannot self-delete with OTP, and the code is not consumed", async () => {
     const guarded = onlyTheseAdmins([ADMIN_1]);
 
     const result = await deleteWithFreshOtp(ADMIN_1, db, guarded);
@@ -198,7 +198,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
     expect(await db.emailOtpCode.count({ where: { userId: ADMIN_1, consumedAt: { not: null } } })).toBe(0);
   });
 
-  it("un Admin se puede borrar si queda otro sin bloquear", async () => {
+  it("an Admin can be deleted if another unblocked Admin remains", async () => {
     await createUser(ADMIN_2, "admin");
 
     const result = await deleteAccountAsAdmin(ADMIN_1, writeAudit(ADMIN_2, ADMIN_1), db);
@@ -209,7 +209,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
 
   // The race behind the old flaky test: an Admin committed by another file after the snapshot must not
   // count as "another Admin that stays". Without REPEATABLE READ this deletes the last Admin.
-  it("un Admin creado por otro archivo a mitad del borrado no cuenta: sigue siendo el último", async () => {
+  it("an Admin created by another test file mid-deletion does not count: still the last one", async () => {
     const guarded = onlyTheseAdmins([ADMIN_1], () => createUser(ADMIN_3, "admin"));
 
     const result = await deleteAccountAsAdmin(ADMIN_1, writeAudit(ADMIN_1, ADMIN_1), guarded);
@@ -240,7 +240,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
   // nothing of ADMIN_2 while it waits and the test gets it. If it locked its own row (ADMIN_2)
   // first, the test would wait for it while it waits for ADMIN_1: a deadlock (40P01).
   // Admins from other files may be locked too (a short wait); it never changes the order.
-  it("lockAccountAndAdmins espera por la fila menor sin retener la propia, así que no hay deadlock", async () => {
+  it("lockAccountAndAdmins waits for the lower row without holding its own, avoiding deadlocks", async () => {
     await createUser(ADMIN_2, "admin");
     let locking!: Promise<unknown>;
 
@@ -262,7 +262,7 @@ describe("deleteAccountAsAdmin y la regla del último Admin", { timeout: 30_000 
   // Two Admins deleting each other at the same time: only one may go. The ordering is proven by the
   // test above; this one covers the rule after the lock (without it both would pass and nobody is
   // left) and depends on timing, so it is a smoke test, not the proof.
-  it("dos Admins que se borran a la vez no dejan el sistema sin Admin", async () => {
+  it("two Admins deleting each other simultaneously do not leave the system without an Admin", async () => {
     await createUser(ADMIN_2, "admin");
     const guarded = onlyTheseAdmins([ADMIN_1, ADMIN_2]);
 

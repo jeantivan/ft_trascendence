@@ -207,7 +207,7 @@ describe("ManagerDashboardView", () => {
     vi.clearAllMocks();
   });
 
-  it("muestra estado vacío con enlace a /club cuando el club aún no tiene atletas", () => {
+  it("shows an empty state with a link to /club when the club has no athletes yet", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A]}
@@ -235,7 +235,7 @@ describe("ManagerDashboardView", () => {
     expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
-  it("muestra selector de atleta, consentimiento activo, Volume Alert de Manager, KPIs, gráfica y tabla con RPE medio, y navega al cambiar atleta", () => {
+  it("shows athlete selector, active consent, Manager Volume Alert, KPIs, chart and table with average RPE, and navigates on athlete change", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A]}
@@ -291,7 +291,7 @@ describe("ManagerDashboardView", () => {
     );
   });
 
-  it("oculta todo RPE y muestra aviso de falta de consentimiento sin enlace a /settings cuando hasHealthConsent es false", () => {
+  it("hides all RPE and shows a missing-consent notice without a link to /settings when hasHealthConsent is false", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A]}
@@ -329,7 +329,7 @@ describe("ManagerDashboardView", () => {
     expect(within(table).queryByRole("columnheader", { name: /rpe medio/i })).toBeNull();
   });
 
-  it("mantiene selector de atleta, muestra estado vacío con enlace a /training y aviso de consentimiento si el atleta no tiene sesiones en 6 semanas", () => {
+  it("keeps athlete selector, shows empty state with link to /training and consent notice when the athlete has no sessions in 6 weeks", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A]}
@@ -361,7 +361,7 @@ describe("ManagerDashboardView", () => {
     expect(screen.queryByRole("button", { name: "Exportar JSON" })).toBeNull();
   });
 
-  it("muestra ClubSelector para Manager multiclub y navega a /dashboard?orgId=<clubB> sin athleteId al cambiar club", () => {
+  it("shows ClubSelector for a multi-club Manager and navigates to /dashboard?orgId=<clubB> without athleteId on club change", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A, CLUB_B]}
@@ -381,7 +381,7 @@ describe("ManagerDashboardView", () => {
     expect(push.mock.calls[0]?.[0]).not.toContain("athleteId");
   });
 
-  it("mantiene visible la barra de filtros en estado vacío filtrado, restablece conservando athleteId y muestra filterError", () => {
+  it("keeps the filters bar visible in filtered empty state, resets keeping athleteId and shows filterError", () => {
     render(
       <ManagerDashboardView
         clubs={[CLUB_A]}

@@ -23,7 +23,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       });
     }
 
-    it("reserveAttempt reserva cinco intentos y rechaza el sexto", async () => {
+    it("reserveAttempt reserves five attempts and rejects the sixth", async () => {
       const repo = createRepo();
       const { id } = await createCode(repo);
 
@@ -37,7 +37,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(record?.attempts).toBe(OTP_MAX_ATTEMPTS);
     });
 
-    it("reserveAttempt no reserva sobre un código consumido", async () => {
+    it("reserveAttempt does not reserve on a consumed code", async () => {
       const repo = createRepo();
       const { id } = await createCode(repo);
       expect(await repo.consumeIfUnused(id, NOW)).toBe(true);
@@ -50,7 +50,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(record?.consumedAt?.getTime()).toBe(NOW.getTime());
     });
 
-    it("consumeIfUnused rechaza un código exactamente en expiresAt", async () => {
+    it("consumeIfUnused rejects a code exactly at expiresAt", async () => {
       const repo = createRepo();
       const { id } = await createCode(repo);
 
@@ -63,7 +63,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(record?.consumedAt).toBeNull();
     });
 
-    it("reserveAttempt no reserva exactamente en expiresAt", async () => {
+    it("reserveAttempt does not reserve exactly at expiresAt", async () => {
       const repo = createRepo();
       const { id } = await createCode(repo);
 
@@ -75,7 +75,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(record?.consumedAt).toBeNull();
     });
 
-    it("reserveAttempt no reserva más de cinco intentos si llegan a la vez", async () => {
+    it("reserveAttempt does not reserve more than five attempts concurrently", async () => {
       const repo = createRepo();
       const { id } = await createCode(repo);
 
@@ -88,7 +88,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(record?.attempts).toBe(OTP_MAX_ATTEMPTS);
     });
 
-    it("findLatest devuelve el código con createdAt más reciente, no el último insertado", async () => {
+    it("findLatest returns the code with the most recent createdAt, not the last inserted", async () => {
       const repo = createRepo();
       const newer = await repo.create({
         userId: USER_ID,
@@ -112,7 +112,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(latest?.id).toBe(newer.id);
     });
 
-    it("findLatest desempata por id mayor cuando el createdAt es el mismo", async () => {
+    it("findLatest breaks ties by higher id when createdAt is identical", async () => {
       const repo = createRepo();
       // ids are random, so use several codes: the tie must not depend on insertion order
       const ids: string[] = [];
@@ -126,7 +126,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(latest?.id).toBe([...ids].sort().at(-1));
     });
 
-    it("create y findLatest devuelven copias: un cambio posterior no altera lo ya leído", async () => {
+    it("create and findLatest return copies: later mutation does not alter previously read data", async () => {
       const repo = createRepo();
       const created = await createCode(repo);
       const read = await repo.findLatest(USER_ID, "delete_account");
@@ -137,7 +137,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(read?.attempts).toBe(0);
     });
 
-    it("modificar un registro devuelto no cambia lo guardado", async () => {
+    it("mutating a returned record does not change stored data", async () => {
       const repo = createRepo();
       const created = await createCode(repo);
 
@@ -147,13 +147,13 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect(read?.attempts).toBe(0);
     });
 
-    it("findLatest devuelve null si el usuario no tiene ningún código", async () => {
+    it("findLatest returns null if the user has no code", async () => {
       const repo = createRepo();
 
       expect(await repo.findLatest(USER_ID, "delete_account")).toBeNull();
     });
 
-    it("findLatest no mezcla propósitos: cada uno devuelve su propio código", async () => {
+    it("findLatest does not mix purposes: each returns its own code", async () => {
       const repo = createRepo();
       const forDelete = await createCode(repo);
       const forExport = await repo.create({
@@ -169,14 +169,14 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
       expect((await repo.findLatest(USER_ID, "export_data"))?.id).toBe(forExport.id);
     });
 
-    it("findLatest no devuelve el código de otro usuario", async () => {
+    it("findLatest does not return another user's code", async () => {
       const repo = createRepo();
       await createCode(repo);
 
       expect(await repo.findLatest(OTHER_USER_ID, "delete_account")).toBeNull();
     });
 
-    it("reserveAttempt y consumeIfUnused devuelven false con un id desconocido", async () => {
+    it("reserveAttempt and consumeIfUnused return false for an unknown id", async () => {
       const repo = createRepo();
       await createCode(repo);
 
@@ -185,7 +185,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
     });
 
     describe("consumeIfUnusedFor", () => {
-      it("consume el código una vez y rechaza reutilizarlo", async () => {
+      it("consumes the code once and rejects reusing it", async () => {
         const repo = createRepo();
         const { id } = await createCode(repo);
 
@@ -196,7 +196,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
         expect(record?.consumedAt?.getTime()).toBe(NOW.getTime());
       });
 
-      it("rechaza el código de otro usuario y lo deja sin consumir", async () => {
+      it("rejects another user's code and leaves it unconsumed", async () => {
         const repo = createRepo();
         const { id } = await createCode(repo);
 
@@ -205,7 +205,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
         expect((await repo.findLatest(USER_ID, "delete_account"))?.consumedAt).toBeNull();
       });
 
-      it("rechaza otro propósito y lo deja sin consumir", async () => {
+      it("rejects another purpose and leaves it unconsumed", async () => {
         const repo = createRepo();
         const { id } = await createCode(repo);
 
@@ -214,7 +214,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
         expect((await repo.findLatest(USER_ID, "delete_account"))?.consumedAt).toBeNull();
       });
 
-      it("rechaza un código exactamente en expiresAt y lo deja sin consumir", async () => {
+      it("rejects a code exactly at expiresAt and leaves it unconsumed", async () => {
         const repo = createRepo();
         const { id } = await createCode(repo);
 
@@ -223,7 +223,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
         expect((await repo.findLatest(USER_ID, "delete_account"))?.consumedAt).toBeNull();
       });
 
-      it("devuelve false con un id desconocido", async () => {
+      it("returns false for an unknown id", async () => {
         const repo = createRepo();
         await createCode(repo);
 
@@ -232,7 +232,7 @@ export function runOtpRepositoryContract(name: string, createRepo: () => OtpRepo
     });
 
     describe("findCreatedSince", () => {
-      it("devuelve solo los códigos posteriores a since del mismo usuario y propósito, del más antiguo al más reciente", async () => {
+      it("returns only codes created after since for the same user and purpose, oldest to newest", async () => {
         const repo = createRepo();
         const atCutoff = await createCode(repo);
         const newer1 = await repo.create({

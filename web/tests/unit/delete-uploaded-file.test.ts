@@ -16,7 +16,7 @@ describe("deleteUploadedFile", () => {
     await rm(uploadsDir, { recursive: true, force: true });
   });
 
-  it("borra un fichero que existe", async () => {
+  it("deletes an existing file", async () => {
     await writeFile(path.join(uploadsDir, "avatar.png"), "img");
 
     await deleteUploadedFile("avatar.png", uploadsDir);
@@ -24,16 +24,16 @@ describe("deleteUploadedFile", () => {
     await expect(readFile(path.join(uploadsDir, "avatar.png"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("no falla si el fichero ya no existe", async () => {
+  it("does not fail if the file no longer exists", async () => {
     await expect(deleteUploadedFile("missing.png", uploadsDir)).resolves.toBeUndefined();
   });
 
   // Each case builds a path that points at a file outside uploadsDir
   it.each([
-    ["con ../", (outside: string) => `../${path.basename(outside)}`],
-    ["con ../ en medio", (outside: string) => `sub/../../${path.basename(outside)}`],
-    ["absoluta", (outside: string) => outside],
-  ])("rechaza una ruta %s y no toca el fichero de fuera", async (_name, buildPath) => {
+    ["a path with ../", (outside: string) => `../${path.basename(outside)}`],
+    ["a path with ../ in the middle", (outside: string) => `sub/../../${path.basename(outside)}`],
+    ["an absolute path", (outside: string) => outside],
+  ])("rejects %s and does not touch the outside file", async (_name, buildPath) => {
     const outside = path.join(path.dirname(uploadsDir), `${path.basename(uploadsDir)}-outside.txt`);
     await writeFile(outside, "keep me");
 
@@ -45,7 +45,7 @@ describe("deleteUploadedFile", () => {
     }
   });
 
-  it("rechaza un directorio hermano con el mismo prefijo que uploadsDir", async () => {
+  it("rejects a sibling directory sharing the uploadsDir prefix", async () => {
     // <uploadsDir>-evil is NOT inside <uploadsDir>, even though its name starts the same
     const sibling = `${uploadsDir}-evil`;
     await mkdir(sibling);
@@ -59,7 +59,7 @@ describe("deleteUploadedFile", () => {
     }
   });
 
-  it("rechaza una ruta absoluta aunque apunte dentro de uploadsDir y deja el fichero", async () => {
+  it("rejects an absolute path even if it points inside uploadsDir and keeps the file", async () => {
     const inside = path.join(uploadsDir, "avatar.png");
     await writeFile(inside, "keep me");
 
@@ -68,11 +68,11 @@ describe("deleteUploadedFile", () => {
     expect(await readFile(inside, "utf8")).toBe("keep me");
   });
 
-  it.each([["vacía", ""], ["'.'", "."]])("rechaza una ruta %s", async (_name, emptyPath) => {
+  it.each([["empty", ""], ["'.'", "."]])("rejects the path: %s", async (_name, emptyPath) => {
     await expect(deleteUploadedFile(emptyPath, uploadsDir)).rejects.toThrow();
   });
 
-  it("propaga los errores que no son ENOENT", async () => {
+  it("propagates errors other than ENOENT", async () => {
     // A directory cannot be unlinked: the error must reach the caller
     await mkdir(path.join(uploadsDir, "a-directory"));
 
