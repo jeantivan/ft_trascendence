@@ -192,10 +192,10 @@ CMD ["node", "server.js"]
 
 Si abres `nginx/app.conf`, verás decisiones muy pensadas que el evaluador suele preguntar:
 
-1. **HTTP/2 activado (`nginx/app.conf:39`):** en HTTP/1.1 Chrome solo permite 6 conexiones simultáneas al mismo servidor. Como cada pestaña abierta mantiene 1 conexión abierta en `/api/events` (SSE), la 7.ª pestaña se quedaría colgada. Con **HTTP/2**, todas las pestañas comparten una sola conexión TCP multiplexada.
-2. **Logs sin query string (`nginx/app.conf:19-33`):** definimos `log_format no_query` usando `$request_path` (todo lo anterior a `?`) y `add_header Referrer-Policy "strict-origin" always;` (línea 75). Así, cuando alguien descarga su ZIP GDPR desde `/api/gdpr/export/<id>/download?token=...`, **el token secreto jamás queda grabado en los logs de NGINX**. Y además en los bloques `location` con token (líneas 131–143) subimos `error_log` a `crit` porque el formato de error de NGINX no se puede personalizar.
+1. **HTTP/2 activado (`nginx/app.conf:40`):** en HTTP/1.1 Chrome solo permite 6 conexiones simultáneas al mismo servidor. Como cada pestaña abierta mantiene 1 conexión abierta en `/api/events` (SSE), la 7.ª pestaña se quedaría colgada. Con **HTTP/2**, todas las pestañas comparten una sola conexión TCP multiplexada.
+2. **Logs sin query string (`nginx/app.conf:19-33`):** definimos `log_format no_query` usando `$request_path` (todo lo anterior a `?`) y `add_header Referrer-Policy "strict-origin" always;` (línea 75). Así, cuando alguien descarga su ZIP GDPR desde `/api/gdpr/export/<id>/download?token=...`, **el token secreto jamás queda grabado en los logs de NGINX**. Y además en los bloques `location` con token (líneas 133–147) subimos `error_log` a `crit` porque el formato de error de NGINX no se puede personalizar.
 3. **DNS dinámico de Docker (`nginx/app.conf:83-84`):** `resolver 127.0.0.11 valid=10s; set $app_upstream http://app:3000;`. Si se recrea `app` y cambia su IP interna, NGINX resuelve la nueva IP en 10 s en vez de quedarse dando `502 Bad Gateway`.
-4. **SSE sin buffering (`nginx/app.conf:146-159`):**
+4. **SSE sin buffering (`nginx/app.conf:150-161`):**
 ```nginx
     location = /api/events {
         proxy_pass $app_upstream;

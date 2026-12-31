@@ -52,8 +52,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar isAdmin={isAdmin} user={sidebarUser} />
         <div className="flex min-w-0 flex-1 flex-col">
           <MobileNav isAdmin={isAdmin} user={sidebarUser} />
-          <main className="flex-1 p-4 md:p-8">{children}</main>
-          <footer className="flex gap-4 border-t border-border-subtle px-4 py-4 text-sm text-text-secondary md:px-8">
+          <main className="mx-auto w-full max-w-content flex-1 p-4 md:p-8">{children}</main>
+          <footer className="flex flex-wrap gap-4 border-t border-border-subtle px-4 py-4 text-sm text-text-secondary md:px-8">
             <LegalLinks />
           </footer>
         </div>
@@ -184,7 +184,7 @@ flowchart LR
 1. **`web/src/components/ui/Button.tsx`:**
    - **Por qué es polimórfico:** si le pasas `href="/events"`, renderiza un `<Link>` de Next.js (navegación); si no, un `<button type="button">` (nunca envía un formulario por accidente salvo que pongas explícitamente `type="submit"`).
    - **3 variantes semánticas:** `primary` (volt `#CCFF00`), `ghost` (borde sutil) y `destructive` (rojo `#EF4444` con foco rojo `focus-visible:outline-rpe-max`).
-   - *(En el PR `#474` de `#471` añadimos además `size="md" | "sm"` con `min-h-12` / `min-h-11` y fondo `bg-surface-base` `#090D12` en `destructive` para superar contraste **WCAG AA 5,18:1**.)*
+   - *(Incluye además `size="md" | "sm"` con `min-h-12` / `min-h-11` en móvil `< 640px` según `DESIGN.md`, y fondo `bg-surface-base` `#090D12` en `destructive` para superar contraste **WCAG AA 5,18:1**.)*
 
 2. **`web/src/components/ui/Card.tsx` (líneas 7–23):**
    - Fíjate en el comentario de la línea 7: escribimos los nombres completos (`"border-l-4 border-l-session-rodaje"`) en un mapa estático en vez de concatenar `` `border-l-session-${accent}` ``. ¿Por qué? Porque **Tailwind escanea el texto del código fuente en tiempo de compilación** para generar solo las clases que existen; si construyes el nombre dinámicamente con strings, Tailwind no la ve y no genera el CSS.
@@ -200,13 +200,13 @@ flowchart LR
 
 ### ¿Qué significa *Mobile-First* en Tailwind?
 En Tailwind, las clases **sin prefijo** aplican primero a **móvil** (`< 640px`), y los prefijos (`sm:` ≥ 640px, `md:` ≥ 768px, `lg:` ≥ 1024px) sobrescriben para pantallas más grandes:
-- Ejemplo en `AppLayout` (`web/src/app/(app)/layout.tsx:21`): `<main className="flex-1 p-4 md:p-8">` → `16px` de relleno en móvil para no desperdiciar ancho, `32px` en escritorio.
+- Ejemplo en `AppLayout` (`web/src/app/(app)/layout.tsx:21`): `<main className="mx-auto w-full max-w-content flex-1 p-4 md:p-8">` → `16px` de relleno en móvil para no desperdiciar ancho, `32px` en escritorio.
 - En móvil, `<Sidebar>` se oculta (`hidden md:flex`) y aparece **`<MobileNav>`** arriba con menú desplegable accesible.
 - **Accesibilidad clave que puedes mencionar:**
-  - Objetivos táctiles mínimos de **44 px** (`min-h-11`) en móvil.
+  - Objetivos táctiles mínimos de **44 px** (`min-h-11`) en móvil (`< 640px` para `size="sm"`, `48px` para `size="md"`).
   - Contraste **WCAG AA (> 4,5:1)** revisado en botones `destructive` y enlaces.
   - Foco visible por teclado (`focus-visible:outline-2 focus-visible:outline-volt`) y navegación completa con `Tab` y `Escape` en modales.
-  - Sin scroll horizontal en `375×812` (iPhone) ni en `1280×900` (escritorio).
+  - Sin scroll horizontal desde `320 px` (`320 / 360 / 375×812`) hasta escritorio (`1280×900`).
 
 ### Cómo enseñarlo en 30 segundos durante la defensa
 1. Abre **Chrome DevTools (`Cmd+Opt+I`) → icono de móvil (`Toggle Device Toolbar`, 375 px)** en `/club` y `/dashboard`.

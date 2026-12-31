@@ -12,9 +12,9 @@
    - *Enseñar:* `web/src/app/(app)/club/page.tsx`.
 2. **«¿Por qué SSE + PostgreSQL `LISTEN/NOTIFY` en lugar de WebSockets + Redis?»**
    - *Respuesta:* El subject pide *"WebSockets or similar technology"*. Con **SSE sobre NGINX HTTP/2 (`proxy_buffering off`)** mantenemos un único stream por pestaña sin montar otro servidor WebSocket ni Redis, tenemos reconexión nativa (`Last-Event-ID`), y `LISTEN/NOTIFY` solo emite eventos tras el **`COMMIT`** de PostgreSQL.
-   - *Enseñar:* `docs/adr/0001-tiempo-real-sse-un-stream-por-pestana.md` y `nginx/app.conf:146-159`.
+   - *Enseñar:* `docs/adr/0001-tiempo-real-sse-un-stream-por-pestana.md` y `nginx/app.conf:150-161`.
 3. **«¿Qué pasa si abro 10 pestañas a la vez con SSE?»**
-   - *Respuesta:* En HTTP/1.1 Chrome limitaría a 6 conexiones y la 7.ª se colgaría. Por eso activamos **`http2 on`** en `nginx/app.conf:39`: todas las pestañas se multiplexan en una sola conexión TCP.
+   - *Respuesta:* En HTTP/1.1 Chrome limitaría a 6 conexiones y la 7.ª se colgaría. Por eso activamos **`http2 on`** en `nginx/app.conf:40`: todas las pestañas se multiplexan en una sola conexión TCP.
 4. **«¿Cómo funciona `make test` sin borrar la base de datos de la app?»**
    - *Respuesta:* `docker-compose.test.yml` usa otro proyecto (`transcendence-test`), levanta un PostgreSQL 18 en memoria RAM (`tmpfs`), exige que el nombre de la BD acabe en `_test` (`web/vitest.config.mts`) y un `trap ... EXIT` en `Makefile:84` borra los contenedores al terminar aunque falle un test.
 5. **«Veo tablas `accounts`, `recovery_codes` y columnas `totp_*` en el diagrama ER. ¿Tenéis OAuth o 2FA?»**

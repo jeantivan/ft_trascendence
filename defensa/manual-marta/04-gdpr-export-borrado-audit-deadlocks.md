@@ -61,7 +61,7 @@ sequenceDiagram
    }
    ```
 
-2. **Token siempre en `?token=...`, nunca en la ruta (`docs/security/tokens.md` + `nginx/app.conf:131-134`):**
+2. **Token siempre en `?token=...`, nunca en la ruta (`docs/security/tokens.md` + `nginx/app.conf:133-136`):**
    - Al poner el token después de `?`, nuestro `log_format no_query` de NGINX lo recorta automáticamente de los logs de acceso, y el bloque `location ~ ^/api/gdpr/export/.+/download/?$` evita que salga en el log de errores.
 
 3. **Almacenamiento en volumen privado y descarga en *streaming* (`ADR 0002` + `download/route.ts`):**
